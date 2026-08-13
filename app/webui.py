@@ -197,7 +197,7 @@ PAGE = """<!DOCTYPE html>
     </div>
     <button id="go" disabled>Transcribe</button>
   </div>
-  <p class="note">medium is slow on CPU (can be 5–30+ min per 5-minute chunk). Try small first if speed matters. Explicit language beats auto-detect.</p>
+  <p class="note">medium is the accuracy/speed sweet spot; it's fast with a GPU build (Metal/CUDA — see INSTALL.md) but slow on plain CPU. Explicit language beats auto-detect.</p>
 
   <div id="status">
     <div id="stage"></div>

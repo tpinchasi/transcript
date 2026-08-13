@@ -5,6 +5,13 @@ Working recipe for transcribing long audio recordings fully offline, using
 beyond Homebrew + Hugging Face (both reachable even when the pip/Artifactory
 mirror is not).
 
+> **Historical note:** these are the original working-it-out notes; the
+> current setup guide is [INSTALL.md](INSTALL.md). One important correction:
+> the "5–30+ min per 5-minute chunk" figure below came from an x86 Homebrew
+> build running under Rosetta on an Apple Silicon Mac (CPU-only, no Metal).
+> The ARM-native build (`/opt/homebrew`) uses the GPU and is drastically
+> faster — see "GPU acceleration" in INSTALL.md.
+
 ## Why this path (context for future-me)
 
 - `pip install openai-whisper` / `pip install mlx-whisper` FAILED — the

@@ -158,11 +158,12 @@ options:
 | `medium`   | ~1.5GB | slow         | very good  |
 | `large-v3` | ~3GB   | slowest      | best       |
 
-`medium` (the default) is a good balance for most recordings. On a slower
-Mac, `medium` can take a long time on long recordings — expect roughly
-5–30 minutes of processing per 5 minutes of audio, depending on your
-machine and how demanding the audio is. Use `small` or `base` first if you
-just want a rough draft quickly.
+`medium` (the default) is a good balance for most recordings. The
+speed/accuracy table above assumes GPU acceleration (see the next
+section) — with it, `medium` handles long recordings comfortably. On
+plain CPU (or, worse, a Rosetta x86 build on an Apple Silicon Mac),
+`medium` can take many times the audio's duration; if you're stuck on
+CPU, use `small` or `base` first for a quick rough draft.
 
 Switch models with `-m`:
 
@@ -230,9 +231,11 @@ output remains.
   noise, music). It's usually contained to one 5-minute chunk since this
   script processes chunks independently — check which chunk looks wrong and
   consider re-running just that stretch with a different `-m` model size.
-- **It's taking forever** — the `medium`/`large-v3` models are slow on
-  CPU. Try `-m small` or `-m base` for a much faster (if less accurate)
-  pass.
+- **It's taking forever** — first check you're actually on a GPU build
+  (see "GPU acceleration" above); on Apple Silicon especially, verify
+  you're running `/opt/homebrew/bin/whisper-cli` and not a Rosetta build
+  from `/usr/local`. If you're genuinely stuck on CPU, try `-m small` or
+  `-m base` for a much faster (if less accurate) pass.
 - **(Windows) `install.bat` download fails** — GitHub release downloads
   redirect to `release-assets.githubusercontent.com`; if your network
   proxy blocks that host, download the two zips manually (URLs are at the
