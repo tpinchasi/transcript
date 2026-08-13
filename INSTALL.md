@@ -5,6 +5,31 @@ No cloud API keys, no account, no internet needed after the one-time model downl
 
 Tested on macOS. Requires Python 3.9+.
 
+## Quick install (recommended)
+
+One command installs and verifies everything, then tells you how to start:
+
+```bash
+./install.sh
+```
+
+Useful variants:
+
+```bash
+./install.sh --start          # install, then launch the web UI immediately
+./install.sh --model medium   # also pre-download a model so the first
+                              # transcription doesn't pause for a ~1.5GB download
+```
+
+Then start the app whenever you like:
+
+```bash
+./start.sh                    # web UI at http://localhost:8737
+```
+
+That's the whole setup. The sections below explain what the installer does
+and how to do each step manually if you prefer.
+
 ## 1. Install system dependencies
 
 ```bash
@@ -42,6 +67,28 @@ python3 --version
 ```
 
 ## 3. Run it
+
+### Web UI (easiest)
+
+```bash
+./start.sh
+```
+
+This opens `http://localhost:8737` in your browser. Drag in an audio or
+video file, pick the language and model, and hit **Transcribe**. You get a
+per-chunk progress bar, and the transcript appears live as each 5-minute
+chunk finishes — no need to wait for the whole file. Finished transcripts
+are saved to `transcripts/`, and there are Copy / Download buttons.
+
+The server listens on `127.0.0.1` only — nothing is exposed to the
+network, and the audio never leaves your machine. Options:
+
+```bash
+./start.sh --port 9000        # use a different port
+./start.sh --no-browser       # don't auto-open the browser
+```
+
+### CLI
 
 ```bash
 python3 app/transcribe.py path/to/recording.m4a -l he

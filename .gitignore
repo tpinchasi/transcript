@@ -3,3 +3,4 @@
 *.mp3
 *.bin
 chunks/
+__pycache__/
