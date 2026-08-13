@@ -33,22 +33,39 @@ die()  { printf '  \033[31m✗\033[0m %s\n' "$1" >&2; exit 1; }
 
 echo "Checking prerequisites..."
 
-# 1. Homebrew
-if ! command -v brew >/dev/null 2>&1; then
-  die "Homebrew not found. Install it first from https://brew.sh then re-run this script.
-    (This app deliberately avoids pip — Homebrew is the only package manager it needs.)"
+# 1. Homebrew — on Apple Silicon, insist on the ARM-native one at
+# /opt/homebrew. Intel-Homebrew binaries (/usr/local) run under Rosetta:
+# much slower, CPU-only (no Metal GPU support in whisper).
+BREW="$(command -v brew || true)"
+NATIVE_BIN=""
+if [[ "$(uname -sm)" == "Darwin arm64" ]]; then
+  if [[ -x /opt/homebrew/bin/brew ]]; then
+    BREW=/opt/homebrew/bin/brew
+    NATIVE_BIN=/opt/homebrew/bin
+  else
+    info "Apple Silicon Mac without native Homebrew — whisper will run under Rosetta (slower, no GPU)."
+    info "For Metal GPU support, install native Homebrew from https://brew.sh and re-run."
+  fi
 fi
-ok "Homebrew"
+[[ -n "$BREW" ]] || die "Homebrew not found. Install it first from https://brew.sh then re-run this script.
+    (This app deliberately avoids pip — Homebrew is the only package manager it needs.)"
+ok "Homebrew ($BREW)"
 
 # 2. whisper-cpp + ffmpeg
 for pkg in whisper-cpp ffmpeg; do
   bin="$pkg"; [[ "$pkg" == whisper-cpp ]] && bin="whisper-cli"
-  if command -v "$bin" >/dev/null 2>&1; then
+  if [[ -n "$NATIVE_BIN" && -x "$NATIVE_BIN/$bin" ]]; then
+    ok "$bin ($NATIVE_BIN/$bin, ARM-native with Metal GPU)"
+  elif [[ -z "$NATIVE_BIN" ]] && command -v "$bin" >/dev/null 2>&1; then
     ok "$bin ($(command -v "$bin"))"
   else
     info "installing $pkg via Homebrew..."
-    brew install "$pkg"
-    command -v "$bin" >/dev/null 2>&1 || die "$bin still not on PATH after 'brew install $pkg'. Try 'brew doctor'."
+    "$BREW" install "$pkg"
+    if [[ -n "$NATIVE_BIN" ]]; then
+      [[ -x "$NATIVE_BIN/$bin" ]] || die "$bin missing after '$BREW install $pkg'. Try '$BREW doctor'."
+    else
+      command -v "$bin" >/dev/null 2>&1 || die "$bin still not on PATH after 'brew install $pkg'. Try 'brew doctor'."
+    fi
     ok "$bin installed"
   fi
 done

@@ -170,6 +170,38 @@ Switch models with `-m`:
 python3 app/transcribe.py recording.m4a -l he -m small
 ```
 
+## GPU acceleration
+
+whisper.cpp uses the GPU **by default** whenever the installed build
+supports one — there's no flag to pass in this app.
+
+- **macOS (Apple Silicon)** — the ARM-native Homebrew build uses the
+  Metal GPU automatically. The catch: if Homebrew was installed under
+  Rosetta (Intel Homebrew at `/usr/local`), you get an x86 CPU-only
+  binary that's dramatically slower. `install.sh` detects this and
+  prefers the native Homebrew at `/opt/homebrew`, and the app itself
+  prefers `/opt/homebrew/bin` binaries on Apple Silicon regardless of
+  PATH order. In a quick benchmark on an M4 Pro, the native+Metal build
+  was ~8× faster than the Rosetta build on the tiny model — and the gap
+  widens on the larger, compute-bound models.
+- **Windows (NVIDIA)** — install the CUDA build instead:
+
+  ```bat
+  .\install.bat -Gpu
+  ```
+
+  Requires an NVIDIA GPU with a recent driver; the download is a few
+  hundred MB because it bundles the CUDA libraries. Safe to re-run over
+  a CPU install — it replaces `bin\whisper\`. No AMD/Intel-GPU build is
+  published for Windows, so those machines stay on CPU.
+- **Verify it's using the GPU** — run the engine directly and look for a
+  GPU line in the log, e.g. `ggml_metal_device_init: GPU name: ... M4 Pro`
+  (macOS) or CUDA device info (Windows):
+
+  ```bash
+  whisper-cli -m ~/.cache/whisper-models/ggml-tiny.bin -f some.wav 2>&1 | grep -i gpu
+  ```
+
 ## How it works
 
 1. Converts the input file to 16kHz mono WAV (`ffmpeg`).

@@ -11,6 +11,7 @@ combined transcript file. See ../SETUP.md for installation instructions.
 """
 
 import argparse
+import platform
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,13 @@ BIN_DIR = Path(__file__).resolve().parent.parent / "bin"
 
 
 def _find_tool(name: str, local_dir: Path) -> str | None:
+    # On Apple Silicon, prefer the ARM-native Homebrew binary even when an
+    # Intel-Homebrew one (/usr/local, runs under Rosetta, CPU-only) comes
+    # first on PATH — the native build is much faster and uses the GPU.
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        native = Path("/opt/homebrew/bin") / name
+        if native.exists():
+            return str(native)
     found = shutil.which(name)
     if found:
         return found

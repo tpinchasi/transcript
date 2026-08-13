@@ -4,6 +4,8 @@ One-command installer for the transcript app (Windows).
   .\install.bat                  install/verify everything
   .\install.bat -Model small     also pre-download a whisper model
   .\install.bat -Start           launch the web UI when done
+  .\install.bat -Gpu             use the CUDA build of whisper (NVIDIA GPU
+                                 + recent driver required; much faster)
 
 No admin rights and no PATH changes needed: portable binaries
 (whisper-cli, ffmpeg) are downloaded from GitHub releases into .\bin\,
@@ -14,7 +16,8 @@ No pip packages are used (see SETUP.md for why).
 param(
     [ValidateSet("", "tiny", "base", "small", "medium", "large-v3")]
     [string]$Model = "",
-    [switch]$Start
+    [switch]$Start,
+    [switch]$Gpu
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,6 +28,11 @@ $BinDir  = Join-Path $RepoDir "bin"
 
 # Pinned versions — bump deliberately, after testing.
 $WhisperUrl = "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip"
+if ($Gpu) {
+    # CUDA build: runs on the GPU (NVIDIA only, needs a recent driver).
+    # Bundles the CUDA DLLs, so the download is much larger (~hundreds of MB).
+    $WhisperUrl = "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-cublas-12.4.0-bin-x64.zip"
+}
 $FfmpegUrl  = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-8.1.zip"
 
 function Ok($msg)   { Write-Host "  [OK] $msg" -ForegroundColor Green }
@@ -84,10 +92,14 @@ if (-not $Python) {
 Ok ("Python ($($Python.Exe) $($Python.Args -join ' ')) - no pip packages needed, stdlib only".Trim())
 
 # 2. whisper-cli — portable binary into bin\whisper\
+# With -Gpu, always (re)install so a previous CPU install gets replaced.
 $WhisperExe = Join-Path $BinDir "whisper\whisper-cli.exe"
-if ((Test-Path $WhisperExe) -or (Get-Command whisper-cli -ErrorAction SilentlyContinue)) {
+if (-not $Gpu -and ((Test-Path $WhisperExe) -or (Get-Command whisper-cli -ErrorAction SilentlyContinue))) {
     Ok "whisper-cli"
 } else {
+    if ($Gpu -and (Test-Path (Join-Path $BinDir "whisper"))) {
+        Remove-Item -Recurse -Force (Join-Path $BinDir "whisper")
+    }
     $tmp = Download-Zip $WhisperUrl "whisper"
     # Zip layout: Release\whisper-cli.exe + the DLLs it needs. Keep them together.
     $release = Get-ChildItem -Path $tmp -Recurse -Filter "whisper-cli.exe" | Select-Object -First 1
@@ -95,7 +107,8 @@ if ((Test-Path $WhisperExe) -or (Get-Command whisper-cli -ErrorAction SilentlyCo
     New-Item -ItemType Directory -Force -Path (Join-Path $BinDir "whisper") | Out-Null
     Copy-Item -Path (Join-Path $release.DirectoryName "*") -Destination (Join-Path $BinDir "whisper") -Recurse -Force
     Remove-Item -Recurse -Force $tmp
-    Ok "whisper-cli installed to bin\whisper\"
+    if ($Gpu) { Ok "whisper-cli (CUDA build) installed to bin\whisper\" }
+    else      { Ok "whisper-cli installed to bin\whisper\" }
 }
 
 # 3. ffmpeg — portable binary into bin\ffmpeg\
