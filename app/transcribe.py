@@ -84,18 +84,24 @@ def ensure_model(model_name: str, progress=None) -> Path:
     if model_path.exists() and model_path.stat().st_size > 0:
         return model_path
     print(f"Downloading {model_name} model (one-time, may take a while)...")
-
-    def hook(blocks: int, block_size: int, total: int) -> None:
-        if progress and total > 0:
-            done_mb = blocks * block_size / 1048576
-            progress(
-                f"Downloading {model_name} model (one-time): "
-                f"{done_mb:.0f} / {total / 1048576:.0f} MB"
-            )
-
     url = MODEL_URLS[model_name]
     tmp_path = model_path.with_suffix(".bin.part")
-    urllib.request.urlretrieve(url, tmp_path, reporthook=hook)
+    # Read with an explicit socket timeout: a dropped connection then raises
+    # instead of hanging the download forever mid-stream.
+    with urllib.request.urlopen(url, timeout=60) as resp, open(tmp_path, "wb") as out:
+        total = int(resp.headers.get("Content-Length") or 0)
+        done = 0
+        while chunk := resp.read(1024 * 256):
+            out.write(chunk)
+            done += len(chunk)
+            if progress and total:
+                progress(
+                    f"Downloading {model_name} model (one-time): "
+                    f"{done / 1048576:.0f} / {total / 1048576:.0f} MB"
+                )
+    if total and done < total:
+        tmp_path.unlink(missing_ok=True)
+        raise OSError(f"model download incomplete ({done} of {total} bytes)")
     tmp_path.rename(model_path)
     return model_path
 
