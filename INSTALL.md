@@ -1,0 +1,130 @@
+# Installation guide
+
+This app transcribes audio files fully offline using [whisper.cpp](https://github.com/ggerganov/whisper.cpp).
+No cloud API keys, no account, no internet needed after the one-time model download.
+
+Tested on macOS. Requires Python 3.9+.
+
+## 1. Install system dependencies
+
+```bash
+brew install whisper-cpp ffmpeg
+```
+
+This installs:
+- `whisper-cli` — the transcription engine
+- `ffmpeg` — used to convert/chunk audio files
+
+Verify both are on your PATH:
+
+```bash
+which whisper-cli ffmpeg
+```
+
+Both commands should print a path. If either prints nothing, re-run
+`brew install` or check `brew doctor`.
+
+> **Note:** if your network blocks `pip install` for packages like
+> `openai-whisper` or `mlx-whisper` (common on locked-down corporate
+> networks), that's fine — this app doesn't use pip-installed whisper at
+> all. It only needs the `whisper-cli` binary from Homebrew, which uses a
+> different package registry.
+
+## 2. No Python packages required
+
+`app/transcribe.py` uses only the Python standard library — nothing to
+`pip install`. Any Python 3.9+ works.
+
+Check your Python version:
+
+```bash
+python3 --version
+```
+
+## 3. Run it
+
+```bash
+python3 app/transcribe.py path/to/recording.m4a -l he
+```
+
+- `-l he` sets the spoken language to Hebrew. Use the appropriate
+  [ISO 639-1 code](https://en.wikipedia.org/wiki/List_of_ISO_639_language_codes)
+  for your recording (e.g. `en` for English), or omit `-l` entirely to let
+  whisper auto-detect the language.
+- The first run downloads the model (~1.5GB for the default `medium` model)
+  to `~/.cache/whisper-models/` — this only happens once.
+- Output is written next to the input file by default
+  (`recording.m4a` → `recording.txt`), or specify `-o output.txt` to choose
+  your own path.
+
+Full usage:
+
+```bash
+python3 app/transcribe.py --help
+```
+
+```
+usage: transcribe.py [-h] [-o OUTPUT] [-l LANGUAGE] [-m {tiny,base,small,medium,large-v3}] input
+
+positional arguments:
+  input                 Path to the input audio/video file
+
+options:
+  -o, --output OUTPUT   Output .txt path (default: <input>.txt)
+  -l, --language LANG   Language code, e.g. 'he', 'en'. Omit to auto-detect.
+  -m, --model MODEL     Model size (default: medium)
+```
+
+## Choosing a model size
+
+| Model      | Size   | Speed        | Accuracy   |
+|------------|--------|--------------|------------|
+| `tiny`     | ~75MB  | fastest      | lowest     |
+| `base`     | ~148MB | fast         | low        |
+| `small`    | ~488MB | medium       | good       |
+| `medium`   | ~1.5GB | slow         | very good  |
+| `large-v3` | ~3GB   | slowest      | best       |
+
+`medium` (the default) is a good balance for most recordings. On a slower
+Mac, `medium` can take a long time on long recordings — expect roughly
+5–30 minutes of processing per 5 minutes of audio, depending on your
+machine and how demanding the audio is. Use `small` or `base` first if you
+just want a rough draft quickly.
+
+Switch models with `-m`:
+
+```bash
+python3 app/transcribe.py recording.m4a -l he -m small
+```
+
+## How it works
+
+1. Converts the input file to 16kHz mono WAV (`ffmpeg`).
+2. Splits it into 5-minute chunks (limits how much of the transcript is
+   lost if whisper gets stuck on a difficult stretch of audio, and keeps
+   memory/CPU usage per chunk bounded).
+3. Runs `whisper-cli` on each chunk in turn.
+4. Concatenates all chunk transcripts into one output file.
+
+Temporary files (converted WAV, chunks) are written to a temp directory
+that's automatically cleaned up after the run — only the final `.txt`
+output remains.
+
+## Troubleshooting
+
+- **`whisper-cli not found on PATH`** — re-run `brew install whisper-cpp`
+  and confirm `which whisper-cli` prints a path.
+- **`ffmpeg not found on PATH`** — re-run `brew install ffmpeg`.
+- **Transcript shows `(speaking in foreign language)` instead of real
+  text** — you're using an English-only model file. This shouldn't happen
+  with this script (it always downloads the multilingual variant), but if
+  you're troubleshooting manually, make sure you're not passing a
+  `ggml-*.en.bin` file to `whisper-cli`.
+- **Output looks garbled or repeats the same phrase over and over** — this
+  is a known whisper failure mode on some audio (long silences, background
+  noise, music). It's usually contained to one 5-minute chunk since this
+  script processes chunks independently — check which chunk looks wrong and
+  consider re-running just that stretch with a different `-m` model size.
+- **It's taking forever** — the `medium`/`large-v3` models are slow on
+  CPU. Try `-m small` or `-m base` for a much faster (if less accurate)
+  pass.

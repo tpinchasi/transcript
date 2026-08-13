@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""
+Offline audio transcription CLI, built on whisper.cpp.
+
+Usage:
+    python3 transcribe.py INPUT_AUDIO [-o OUTPUT.txt] [-l he] [-m medium]
+
+Takes any audio/video file ffmpeg can read, converts it, splits it into
+chunks, transcribes each chunk with whisper-cli, and writes a single
+combined transcript file. See ../SETUP.md for installation instructions.
+"""
+
+import argparse
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
+
+MODEL_URLS = {
+    "tiny": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",
+    "base": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
+    "small": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
+    "medium": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin",
+    "large-v3": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin",
+}
+MODEL_DIR = Path.home() / ".cache" / "whisper-models"
+CHUNK_SECONDS = 300
+
+
+def find_whisper_cli() -> str:
+    path = shutil.which("whisper-cli")
+    if not path:
+        sys.exit(
+            "whisper-cli not found on PATH. Install it first:\n"
+            "  brew install whisper-cpp\n"
+            "See SETUP.md for full instructions."
+        )
+    return path
+
+
+def find_ffmpeg() -> str:
+    path = shutil.which("ffmpeg")
+    if not path:
+        sys.exit("ffmpeg not found on PATH. Install it first:\n  brew install ffmpeg")
+    return path
+
+
+def ensure_model(model_name: str) -> Path:
+    if model_name not in MODEL_URLS:
+        sys.exit(f"Unknown model '{model_name}'. Choose from: {', '.join(MODEL_URLS)}")
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    model_path = MODEL_DIR / f"ggml-{model_name}.bin"
+    if model_path.exists() and model_path.stat().st_size > 0:
+        return model_path
+    print(f"Downloading {model_name} model (one-time, may take a while)...")
+    url = MODEL_URLS[model_name]
+    tmp_path = model_path.with_suffix(".bin.part")
+    urllib.request.urlretrieve(url, tmp_path)
+    tmp_path.rename(model_path)
+    return model_path
+
+
+def convert_to_wav(ffmpeg: str, input_path: Path, work_dir: Path) -> Path:
+    wav_path = work_dir / "audio.wav"
+    print("Converting audio to 16kHz mono WAV...")
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-i", str(input_path),
+            "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le",
+            str(wav_path),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return wav_path
+
+
+def split_into_chunks(ffmpeg: str, wav_path: Path, work_dir: Path) -> list[Path]:
+    chunks_dir = work_dir / "chunks"
+    chunks_dir.mkdir()
+    print(f"Splitting into {CHUNK_SECONDS // 60}-minute chunks...")
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-i", str(wav_path),
+            "-f", "segment", "-segment_time", str(CHUNK_SECONDS), "-c", "copy",
+            str(chunks_dir / "chunk_%03d.wav"),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return sorted(chunks_dir.glob("chunk_*.wav"))
+
+
+def transcribe_chunk(
+    whisper_cli: str, model_path: Path, chunk_path: Path, language: str | None
+) -> str:
+    out_prefix = chunk_path.with_suffix("")
+    cmd = [
+        whisper_cli, "-m", str(model_path), "-f", str(chunk_path),
+        "-otxt", "-of", str(out_prefix),
+        "--entropy-thold", "2.4", "--no-timestamps",
+    ]
+    if language:
+        cmd += ["-l", language]
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    txt_path = out_prefix.with_suffix(".txt")
+    return txt_path.read_text(encoding="utf-8") if txt_path.exists() else ""
+
+
+def transcribe(
+    input_path: Path, output_path: Path, model_name: str, language: str | None
+) -> None:
+    whisper_cli = find_whisper_cli()
+    ffmpeg = find_ffmpeg()
+    model_path = ensure_model(model_name)
+
+    with tempfile.TemporaryDirectory(prefix="transcribe_") as tmp:
+        work_dir = Path(tmp)
+        wav_path = convert_to_wav(ffmpeg, input_path, work_dir)
+        chunks = split_into_chunks(ffmpeg, wav_path, work_dir)
+
+        parts = []
+        for i, chunk_path in enumerate(chunks, 1):
+            print(f"Transcribing chunk {i}/{len(chunks)}...")
+            parts.append(transcribe_chunk(whisper_cli, model_path, chunk_path, language))
+
+    output_path.write_text("\n".join(parts), encoding="utf-8")
+    print(f"Done. Transcript written to {output_path}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Transcribe an audio file offline using whisper.cpp.")
+    parser.add_argument("input", type=Path, help="Path to the input audio/video file")
+    parser.add_argument("-o", "--output", type=Path, default=None, help="Output .txt path (default: <input>.txt)")
+    parser.add_argument("-l", "--language", default=None, help="Language code, e.g. 'he', 'en'. Omit to auto-detect.")
+    parser.add_argument("-m", "--model", default="medium", choices=sorted(MODEL_URLS), help="Model size (default: medium)")
+    args = parser.parse_args()
+
+    if not args.input.exists():
+        sys.exit(f"Input file not found: {args.input}")
+    output_path = args.output or args.input.with_suffix(".txt")
+    transcribe(args.input, output_path, args.model, args.language)
+
+
+if __name__ == "__main__":
+    main()
