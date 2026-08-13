@@ -74,7 +74,9 @@ def find_ffmpeg() -> str:
     return path
 
 
-def ensure_model(model_name: str) -> Path:
+def ensure_model(model_name: str, progress=None) -> Path:
+    """Download the model if needed. `progress`, if given, is called with a
+    human-readable status string as the download advances (used by the web UI)."""
     if model_name not in MODEL_URLS:
         sys.exit(f"Unknown model '{model_name}'. Choose from: {', '.join(MODEL_URLS)}")
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
@@ -82,9 +84,18 @@ def ensure_model(model_name: str) -> Path:
     if model_path.exists() and model_path.stat().st_size > 0:
         return model_path
     print(f"Downloading {model_name} model (one-time, may take a while)...")
+
+    def hook(blocks: int, block_size: int, total: int) -> None:
+        if progress and total > 0:
+            done_mb = blocks * block_size / 1048576
+            progress(
+                f"Downloading {model_name} model (one-time): "
+                f"{done_mb:.0f} / {total / 1048576:.0f} MB"
+            )
+
     url = MODEL_URLS[model_name]
     tmp_path = model_path.with_suffix(".bin.part")
-    urllib.request.urlretrieve(url, tmp_path)
+    urllib.request.urlretrieve(url, tmp_path, reporthook=hook)
     tmp_path.rename(model_path)
     return model_path
 

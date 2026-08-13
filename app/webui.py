@@ -67,8 +67,8 @@ def run_job(job_id: str, audio_bytes: bytes, filename: str, language: str | None
         whisper_cli = find_whisper_cli()
         ffmpeg = find_ffmpeg()
 
-        update(stage="Preparing model (first use of a model downloads ~GBs)...")
-        model_path = ensure_model(model_name)
+        update(stage="Preparing model...")
+        model_path = ensure_model(model_name, progress=lambda msg: update(stage=msg))
 
         with tempfile.TemporaryDirectory(prefix="transcribe_web_") as tmp:
             work_dir = Path(tmp)
