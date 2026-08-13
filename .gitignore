@@ -4,3 +4,4 @@
 *.bin
 chunks/
 __pycache__/
+bin/

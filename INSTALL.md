@@ -3,17 +3,25 @@
 This app transcribes audio files fully offline using [whisper.cpp](https://github.com/ggerganov/whisper.cpp).
 No cloud API keys, no account, no internet needed after the one-time model download.
 
-Tested on macOS. Requires Python 3.9+.
+Works on macOS and Windows. Requires Python 3.9+.
 
 ## Quick install (recommended)
 
-One command installs and verifies everything, then tells you how to start:
+One command installs and verifies everything, then tells you how to start.
+
+**macOS:**
 
 ```bash
 ./install.sh
 ```
 
-Useful variants:
+**Windows** (cmd or PowerShell, or double-click `install.bat`):
+
+```bat
+.\install.bat
+```
+
+Useful variants (same flags on Windows, spelled `-Model medium` / `-Start`):
 
 ```bash
 ./install.sh --start          # install, then launch the web UI immediately
@@ -24,7 +32,8 @@ Useful variants:
 Then start the app whenever you like:
 
 ```bash
-./start.sh                    # web UI at http://localhost:8737
+./start.sh                    # macOS — web UI at http://localhost:8737
+.\start.bat                   # Windows — same thing
 ```
 
 That's the whole setup. The sections below explain what the installer does
@@ -32,13 +41,15 @@ and how to do each step manually if you prefer.
 
 ## 1. Install system dependencies
 
+The app needs two external tools:
+- `whisper-cli` — the transcription engine (from whisper.cpp)
+- `ffmpeg` — used to convert/chunk audio files
+
+### macOS
+
 ```bash
 brew install whisper-cpp ffmpeg
 ```
-
-This installs:
-- `whisper-cli` — the transcription engine
-- `ffmpeg` — used to convert/chunk audio files
 
 Verify both are on your PATH:
 
@@ -48,6 +59,18 @@ which whisper-cli ffmpeg
 
 Both commands should print a path. If either prints nothing, re-run
 `brew install` or check `brew doctor`.
+
+### Windows
+
+`install.bat` handles this automatically: it downloads portable prebuilt
+binaries from GitHub releases (whisper.cpp's `whisper-bin-x64.zip` and
+BtbN's ffmpeg build) into the repo's `bin\` folder, where the app finds
+them without any PATH changes or admin rights. If Python is missing, it
+installs it via winget.
+
+Manual alternative: put `whisper-cli.exe` (plus its DLLs) in
+`bin\whisper\` and `ffmpeg.exe` in `bin\ffmpeg\`, or install both tools
+anywhere on your PATH — the app checks PATH first, then `bin\`.
 
 > **Note:** if your network blocks `pip install` for packages like
 > `openai-whisper` or `mlx-whisper` (common on locked-down corporate
@@ -71,7 +94,8 @@ python3 --version
 ### Web UI (easiest)
 
 ```bash
-./start.sh
+./start.sh        # macOS
+.\start.bat       # Windows
 ```
 
 This opens `http://localhost:8737` in your browser. Drag in an audio or
@@ -87,6 +111,8 @@ network, and the audio never leaves your machine. Options:
 ./start.sh --port 9000        # use a different port
 ./start.sh --no-browser       # don't auto-open the browser
 ```
+
+(Same flags work on Windows: `.\start.bat --port 9000`.)
 
 ### CLI
 
@@ -175,3 +201,12 @@ output remains.
 - **It's taking forever** — the `medium`/`large-v3` models are slow on
   CPU. Try `-m small` or `-m base` for a much faster (if less accurate)
   pass.
+- **(Windows) `install.bat` download fails** — GitHub release downloads
+  redirect to `release-assets.githubusercontent.com`; if your network
+  proxy blocks that host, download the two zips manually (URLs are at the
+  top of `install.ps1`) and place `whisper-cli.exe` + its DLLs in
+  `bin\whisper\` and `ffmpeg.exe` in `bin\ffmpeg\`.
+- **(Windows) "running scripts is disabled on this system"** — use the
+  `.bat` wrappers (`install.bat` / `start.bat`) rather than invoking the
+  `.ps1` files directly; they bypass the PowerShell execution policy for
+  just that run.

@@ -27,23 +27,42 @@ MODEL_URLS = {
 }
 MODEL_DIR = Path.home() / ".cache" / "whisper-models"
 CHUNK_SECONDS = 300
+# Windows installs drop portable binaries here (see install.ps1); on macOS
+# the Homebrew binaries are found on PATH and this directory doesn't exist.
+BIN_DIR = Path(__file__).resolve().parent.parent / "bin"
+
+
+def _find_tool(name: str, local_dir: Path) -> str | None:
+    found = shutil.which(name)
+    if found:
+        return found
+    for candidate in (local_dir / f"{name}.exe", local_dir / name):
+        if candidate.exists():
+            return str(candidate)
+    return None
 
 
 def find_whisper_cli() -> str:
-    path = shutil.which("whisper-cli")
+    path = _find_tool("whisper-cli", BIN_DIR / "whisper")
     if not path:
         sys.exit(
-            "whisper-cli not found on PATH. Install it first:\n"
-            "  brew install whisper-cpp\n"
-            "See SETUP.md for full instructions."
+            "whisper-cli not found. Install it first:\n"
+            "  macOS:    ./install.sh   (or: brew install whisper-cpp)\n"
+            "  Windows:  .\\install.bat\n"
+            "See INSTALL.md for full instructions."
         )
     return path
 
 
 def find_ffmpeg() -> str:
-    path = shutil.which("ffmpeg")
+    path = _find_tool("ffmpeg", BIN_DIR / "ffmpeg")
     if not path:
-        sys.exit("ffmpeg not found on PATH. Install it first:\n  brew install ffmpeg")
+        sys.exit(
+            "ffmpeg not found. Install it first:\n"
+            "  macOS:    ./install.sh   (or: brew install ffmpeg)\n"
+            "  Windows:  .\\install.bat\n"
+            "See INSTALL.md for full instructions."
+        )
     return path
 
 
