@@ -13,6 +13,8 @@ mirror is unreliable (see ../SETUP.md). Reuses the transcription logic
 from transcribe.py; finished transcripts are saved to ../transcripts/.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import re

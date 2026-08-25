@@ -16,7 +16,7 @@ foreach ($c in $candidates) {
     try {
         & $c.Exe @a -c "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)" 2>$null
         if ($LASTEXITCODE -eq 0) {
-            & $c.Exe @a (Join-Path $RepoDir "app\webui.py") @Rest
+            & $c.Exe @a -u (Join-Path $RepoDir "app\webui.py") @Rest
             exit $LASTEXITCODE
         }
     } catch {}

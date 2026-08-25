@@ -6,8 +6,8 @@
 #   ./install.sh --model small   also pre-download a whisper model
 #   ./install.sh --start         launch the web UI when done
 #
-# Installs nothing beyond the two Homebrew packages the app needs
-# (whisper-cpp, ffmpeg). No pip — the app is stdlib-only by design,
+# Installs Homebrew packages the app needs (whisper-cpp, ffmpeg, and
+# Python if macOS doesn't already have 3.9+). No pip — the app is
 # because corporate pip mirrors are often broken (see SETUP.md).
 
 set -euo pipefail
@@ -33,14 +33,16 @@ die()  { printf '  \033[31m✗\033[0m %s\n' "$1" >&2; exit 1; }
 
 echo "Checking prerequisites..."
 
-# 1. Homebrew — on Apple Silicon, insist on the ARM-native one at
-# /opt/homebrew. Intel-Homebrew binaries (/usr/local) run under Rosetta:
-# much slower, CPU-only (no Metal GPU support in whisper).
-BREW="$(command -v brew || true)"
+# Homebrew isn't always on PATH (Cursor, GUI apps, non-login shells).
+# scripts/env.sh finds it in the usual locations and prepends it to PATH.
+# shellcheck source=scripts/env.sh
+source "$REPO_DIR/scripts/env.sh"
+
+# On Apple Silicon, insist on ARM Homebrew at /opt/homebrew. Intel-Homebrew
+# binaries (/usr/local) run under Rosetta: much slower, CPU-only (no Metal).
 NATIVE_BIN=""
 if [[ "$(uname -sm)" == "Darwin arm64" ]]; then
   if [[ -x /opt/homebrew/bin/brew ]]; then
-    BREW=/opt/homebrew/bin/brew
     NATIVE_BIN=/opt/homebrew/bin
   else
     info "Apple Silicon Mac without native Homebrew — whisper will run under Rosetta (slower, no GPU)."
@@ -70,16 +72,21 @@ for pkg in whisper-cpp ffmpeg; do
   fi
 done
 
-# 3. Python 3.9+
-command -v python3 >/dev/null 2>&1 || die "python3 not found. Install it with: brew install python3"
-python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' \
-  || die "Python 3.9+ required, found $(python3 --version 2>&1). Upgrade with: brew install python3"
-ok "$(python3 --version) (no pip packages needed — stdlib only)"
+# 3. Python 3.9+ (macOS ships 3.9; the app supports it. Prefer Homebrew's
+# python3 when it is on PATH so we are not stuck on Apple's stub forever.)
+PYTHON="$(transcript_find_python || true)"
+if [[ -z "$PYTHON" ]]; then
+  info "Python 3.9+ not found — installing via Homebrew..."
+  "$BREW" install python
+  PYTHON="$(transcript_find_python || true)"
+fi
+[[ -n "$PYTHON" ]] || die "Python 3.9+ not found after '$BREW install python'. Try '$BREW doctor'."
+ok "$("$PYTHON" --version 2>&1) ($PYTHON; no pip packages needed — stdlib only)"
 
 # 4. Optional model pre-download (otherwise it happens on first transcription)
 if [[ -n "$MODEL" ]]; then
   info "pre-downloading '$MODEL' model to ~/.cache/whisper-models/ ..."
-  ( cd "$REPO_DIR/app" && python3 -c "from transcribe import ensure_model; ensure_model('$MODEL')" ) \
+  ( cd "$REPO_DIR/app" && "$PYTHON" -c "from transcribe import ensure_model; ensure_model('$MODEL')" ) \
     || die "model download failed"
   ok "model '$MODEL' ready"
 else

@@ -10,6 +10,8 @@ chunks, transcribes each chunk with whisper-cli, and writes a single
 combined transcript file. See ../SETUP.md for installation instructions.
 """
 
+from __future__ import annotations
+
 import argparse
 import platform
 import shutil
@@ -37,15 +39,24 @@ def _find_tool(name: str, local_dir: Path) -> str | None:
     # On Apple Silicon, prefer the ARM-native Homebrew binary even when an
     # Intel-Homebrew one (/usr/local, runs under Rosetta, CPU-only) comes
     # first on PATH — the native build is much faster and uses the GPU.
+    extra_dirs = (
+        Path("/opt/homebrew/bin"),
+        Path("/usr/local/bin"),
+        Path("/home/linuxbrew/.linuxbrew/bin"),
+    )
     if sys.platform == "darwin" and platform.machine() == "arm64":
         native = Path("/opt/homebrew/bin") / name
-        if native.exists():
+        if native.is_file():
             return str(native)
     found = shutil.which(name)
     if found:
         return found
+    for prefix in extra_dirs:
+        candidate = prefix / name
+        if candidate.is_file():
+            return str(candidate)
     for candidate in (local_dir / f"{name}.exe", local_dir / name):
-        if candidate.exists():
+        if candidate.is_file():
             return str(candidate)
     return None
 
