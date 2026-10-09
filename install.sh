@@ -7,8 +7,9 @@
 #   ./install.sh --start         launch the web UI when done
 #
 # Installs Homebrew packages the app needs (whisper-cpp, ffmpeg, and
-# Python if macOS doesn't already have 3.9+). No pip — the app is
-# because corporate pip mirrors are often broken (see SETUP.md).
+# Python if macOS doesn't already have 3.9+), and fetches the prebuilt
+# speaker-labelling engine. No pip — the app is stdlib-only, because
+# corporate pip mirrors are often broken (see SETUP.md).
 
 set -euo pipefail
 
@@ -91,6 +92,15 @@ if [[ -n "$MODEL" ]]; then
   ok "model '$MODEL' ready"
 else
   info "no model pre-downloaded — the first transcription downloads one automatically (medium ≈ 1.5GB)"
+fi
+
+# 5. Speaker-labelling engine (sherpa-onnx) + its models, ~50MB. Optional:
+# if this fails, transcription still works and it's retried on first use.
+info "fetching speaker-labelling engine and models (~50MB, one-time)..."
+if ( cd "$REPO_DIR/app" && "$PYTHON" -c "from diarize import prepare; prepare()" ) >/dev/null; then
+  ok "speaker labels ready (sherpa-onnx)"
+else
+  info "couldn't fetch the speaker-labelling engine now — it will be retried on first use"
 fi
 
 echo

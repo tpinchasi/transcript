@@ -99,10 +99,22 @@ python3 --version
 ```
 
 This opens `http://localhost:8737` in your browser. Drag in an audio or
-video file, pick the language and model, and hit **Transcribe**. You get a
-per-chunk progress bar, and the transcript appears live as each 5-minute
-chunk finishes — no need to wait for the whole file. Finished transcripts
-are saved to `transcripts/`, and there are Copy / Download buttons.
+video file, pick the language, model and number of speakers, and hit
+**Transcribe**. You get a per-chunk progress bar, and the transcript
+appears live as each 5-minute chunk finishes — no need to wait for the
+whole file.
+
+When it's done, the recording opens in a player view: the audio on one
+side, the transcript on the other, split into speaker turns ("Speaker 1",
+"Speaker 2", ...) with timestamps. Click any line to play from there; the
+line being played is highlighted and scrolled into view. Click a speaker's
+name to rename them (e.g. "Me" / "Dana") — the saved transcript is updated
+too. Every recording you transcribe is listed on the home page under
+**Recordings**.
+
+Each recording is saved in `transcripts/` as three files: the audio,
+`NAME.txt` (readable transcript) and `NAME.json` (timestamped segments
+with speakers, used by the player view).
 
 The server listens on `127.0.0.1` only — nothing is exposed to the
 network, and the audio never leaves your machine. Options:
@@ -127,8 +139,12 @@ python3 app/transcribe.py path/to/recording.m4a -l he
 - The first run downloads the model (~1.5GB for the default `medium` model)
   to `~/.cache/whisper-models/` — this only happens once.
 - Output is written next to the input file by default
-  (`recording.m4a` → `recording.txt`), or specify `-o output.txt` to choose
-  your own path.
+  (`recording.m4a` → `recording.txt` + `recording.json`), or specify
+  `-o output.txt` to choose your own path. The `.json` holds timestamped
+  segments (and speakers, with `-s`).
+- `-s 2` labels who is speaking, for a recording with two speakers (e.g.
+  a phone call). Use the actual number of speakers, or `-s auto` to let it
+  guess (less reliable). Off by default in the CLI.
 
 Full usage:
 
@@ -137,7 +153,7 @@ python3 app/transcribe.py --help
 ```
 
 ```
-usage: transcribe.py [-h] [-o OUTPUT] [-l LANGUAGE] [-m {tiny,base,small,medium,large-v3}] input
+usage: transcribe.py [-h] [-o OUTPUT] [-l LANGUAGE] [-m {tiny,base,small,medium,large-v3}] [-s N|auto|off] input
 
 positional arguments:
   input                 Path to the input audio/video file
@@ -146,6 +162,9 @@ options:
   -o, --output OUTPUT   Output .txt path (default: <input>.txt)
   -l, --language LANG   Language code, e.g. 'he', 'en'. Omit to auto-detect.
   -m, --model MODEL     Model size (default: medium)
+  -s, --speakers N|auto|off
+                        Label who is speaking: the number of speakers (2 for a
+                        phone call), 'auto' to detect it, or 'off' (default)
 ```
 
 ## Choosing a model size
@@ -203,18 +222,44 @@ supports one — there's no flag to pass in this app.
   whisper-cli -m ~/.cache/whisper-models/ggml-tiny.bin -f some.wav 2>&1 | grep -i gpu
   ```
 
+## Speaker labels
+
+Speaker labels ("diarization") use [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx):
+a prebuilt binary (into `bin/`) and two small models (pyannote speaker
+segmentation + a speaker-embedding model, into `~/.cache/diarization-models/`),
+about 50MB in total. The installer fetches them; otherwise they download
+on first use. Like whisper, they run fully offline.
+
+Tips:
+
+- **Give the number of speakers when you know it** — 2 for a phone call.
+  Auto-detect works, but can split one person into two or merge similar
+  voices.
+- Labels are per recording: "Speaker 1" is simply whoever spoke first.
+  Rename them in the player view.
+- A phone-call recording mixes both sides into one channel, so labels come
+  from voice differences alone. Expect most turns to be right but some
+  short replies ("yes", "ok") to land on the wrong speaker.
+- Diarization runs on the CPU at roughly 10× real time (a 5-minute call
+  takes ~30s), in parallel with whisper on the GPU.
+
 ## How it works
 
 1. Converts the input file to 16kHz mono WAV (`ffmpeg`).
 2. Splits it into 5-minute chunks (limits how much of the transcript is
    lost if whisper gets stuck on a difficult stretch of audio, and keeps
    memory/CPU usage per chunk bounded).
-3. Runs `whisper-cli` on each chunk in turn.
-4. Concatenates all chunk transcripts into one output file.
+3. Runs `whisper-cli` on each chunk in turn, keeping each segment's
+   timestamps (shifted by the chunk's offset in the full recording).
+4. If speaker labels are on: meanwhile runs speaker diarization on the
+   whole recording, then labels each segment with the speaker who talks
+   during it — splitting a segment where whisper ran two speakers' lines
+   together.
+5. Writes the combined `.txt` transcript and the `.json` segments.
 
 Temporary files (converted WAV, chunks) are written to a temp directory
-that's automatically cleaned up after the run — only the final `.txt`
-output remains.
+that's automatically cleaned up after the run — only the final `.txt` and
+`.json` outputs remain.
 
 ## Troubleshooting
 
@@ -241,6 +286,10 @@ output remains.
   proxy blocks that host, download the two zips manually (URLs are at the
   top of `install.ps1`) and place `whisper-cli.exe` + its DLLs in
   `bin\whisper\` and `ffmpeg.exe` in `bin\ffmpeg\`.
+- **"No speaker labels: ..." warning** — the transcript is fine, but the
+  speaker-labelling engine couldn't be downloaded or run; the message says
+  why. Downloads come from GitHub releases (same hosts as the Windows
+  install). Re-running the transcription retries the download.
 - **(Windows) "running scripts is disabled on this system"** — use the
   `.bat` wrappers (`install.bat` / `start.bat`) rather than invoking the
   `.ps1` files directly; they bypass the PowerShell execution policy for

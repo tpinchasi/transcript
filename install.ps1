@@ -8,7 +8,8 @@ One-command installer for the transcript app (Windows).
                                  + recent driver required; much faster)
 
 No admin rights and no PATH changes needed: portable binaries
-(whisper-cli, ffmpeg) are downloaded from GitHub releases into .\bin\,
+(whisper-cli, ffmpeg, the sherpa-onnx speaker-labelling engine) are
+downloaded from GitHub releases into .\bin\,
 where the app finds them automatically. Python 3.9+ is the only real
 prerequisite; the script installs it via winget if it's missing.
 No pip packages are used (see SETUP.md for why).
@@ -138,6 +139,17 @@ if ($Model) {
 } else {
     Info "no model pre-downloaded - the first transcription downloads one automatically (medium is ~1.5GB)"
 }
+
+# 5. Speaker-labelling engine (sherpa-onnx) + its models, ~50MB. Optional:
+# if this fails, transcription still works and it's retried on first use.
+Info "fetching speaker-labelling engine and models (~50MB, one-time)..."
+$a = $Python.Args
+Push-Location (Join-Path $RepoDir "app")
+& $Python.Exe @a -c "from diarize import prepare; prepare()" | Out-Null
+$code = $LASTEXITCODE
+Pop-Location
+if ($code -eq 0) { Ok "speaker labels ready (sherpa-onnx)" }
+else { Info "couldn't fetch the speaker-labelling engine now - it will be retried on first use" }
 
 Write-Host ""
 Write-Host "All set. Start it with:"

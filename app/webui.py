@@ -5,20 +5,23 @@ Local web UI for the offline transcription tool.
 Usage:
     python3 webui.py [--port 8737]
 
-Then open http://localhost:8737 — drop in an audio file, pick a language
-and model, and watch the transcript come in chunk by chunk.
+Then open http://localhost:8737 — drop in an audio file, pick a language,
+model and speaker count, and watch the transcript come in chunk by chunk.
+Finished transcripts open in a player view: the recording next to its
+timestamped, speaker-labelled transcript.
 
 Stdlib only (http.server) — no pip packages, since the corporate pip
 mirror is unreliable (see ../SETUP.md). Reuses the transcription logic
-from transcribe.py; finished transcripts are saved to ../transcripts/.
+from transcribe.py; each recording is saved to ../transcripts/ as the
+audio file plus NAME.txt (readable transcript) and NAME.json (segments).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import mimetypes
 import re
-import tempfile
 import threading
 import urllib.parse
 import uuid
@@ -26,15 +29,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from transcribe import (
-    MODEL_URLS,
-    convert_to_wav,
-    ensure_model,
-    find_ffmpeg,
-    find_whisper_cli,
-    split_into_chunks,
-    transcribe_chunk,
-)
+from transcribe import MODEL_URLS, run_pipeline, write_outputs
 
 TRANSCRIPTS_DIR = Path(__file__).resolve().parent.parent / "transcripts"
 
@@ -48,259 +43,82 @@ def safe_stem(filename: str) -> str:
     return re.sub(r"[^\w.-]+", "_", stem)
 
 
-def unique_output_path(stem: str) -> Path:
+def unique_stem(stem: str) -> str:
+    """A stem not yet used by any transcript or recording in TRANSCRIPTS_DIR."""
     TRANSCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
-    candidate = TRANSCRIPTS_DIR / f"{stem}.txt"
-    n = 2
-    while candidate.exists():
-        candidate = TRANSCRIPTS_DIR / f"{stem}_{n}.txt"
+    taken = {p.stem for p in TRANSCRIPTS_DIR.iterdir()}
+    candidate, n = stem, 2
+    while candidate in taken:
+        candidate = f"{stem}_{n}"
         n += 1
     return candidate
 
 
-def run_job(job_id: str, audio_bytes: bytes, filename: str, language: str | None, model_name: str) -> None:
+def transcript_json(name: str) -> Path | None:
+    """NAME.json in TRANSCRIPTS_DIR, or None for a missing or unsafe name."""
+    if not re.fullmatch(r"[\w][\w.-]*", name):
+        return None
+    path = TRANSCRIPTS_DIR / f"{name}.json"
+    return path if path.is_file() else None
+
+
+def run_job(
+    job_id: str, audio_bytes: bytes, filename: str, language: str | None, model_name: str, speakers: int
+) -> None:
     job = JOBS[job_id]
 
     def update(**kw):
         with JOBS_LOCK:
             job.update(kw)
 
+    def on_chunk(done: int, total: int, segments: list) -> None:
+        update(done_chunks=done, total_chunks=total, text="\n".join(s["text"] for s in segments))
+
+    # Keep the recording next to its transcript so the player can serve it.
+    stem = unique_stem(safe_stem(filename))
+    audio_path = TRANSCRIPTS_DIR / (stem + Path(filename).suffix.lower())
+    audio_path.write_bytes(audio_bytes)
     try:
-        whisper_cli = find_whisper_cli()
-        ffmpeg = find_ffmpeg()
-
-        update(stage="Preparing model...")
-        model_path = ensure_model(model_name, progress=lambda msg: update(stage=msg))
-
-        with tempfile.TemporaryDirectory(prefix="transcribe_web_") as tmp:
-            work_dir = Path(tmp)
-            input_path = work_dir / ("input" + (Path(filename).suffix or ".bin"))
-            input_path.write_bytes(audio_bytes)
-
-            update(stage="Converting audio to 16kHz mono WAV...")
-            wav_path = convert_to_wav(ffmpeg, input_path, work_dir)
-
-            update(stage="Splitting into 5-minute chunks...")
-            chunks = split_into_chunks(ffmpeg, wav_path, work_dir)
-            update(total_chunks=len(chunks))
-
-            parts: list[str] = []
-            for i, chunk_path in enumerate(chunks, 1):
-                update(stage=f"Transcribing chunk {i}/{len(chunks)}...", done_chunks=i - 1)
-                parts.append(transcribe_chunk(whisper_cli, model_path, chunk_path, language))
-                update(done_chunks=i, text="\n".join(parts).strip())
-
-        output_path = unique_output_path(safe_stem(filename))
-        output_path.write_text("\n".join(parts), encoding="utf-8")
-        update(status="done", stage="Done", output_path=str(output_path))
-    except SystemExit as e:  # transcribe.py helpers exit() on missing tools
-        update(status="error", stage="Failed", error=str(e))
-    except Exception as e:
-        update(status="error", stage="Failed", error=f"{type(e).__name__}: {e}")
+        result = run_pipeline(
+            audio_path, model_name, language, speakers,
+            progress=lambda msg: update(stage=msg), on_chunk=on_chunk,
+        )
+        result["audio"] = audio_path.name
+        output_path = TRANSCRIPTS_DIR / f"{stem}.txt"
+        write_outputs(result, output_path)
+        update(status="done", stage="Done", output_path=str(output_path), name=stem)
+    except BaseException as e:
+        audio_path.unlink(missing_ok=True)
+        # transcribe.py helpers exit() on missing tools; the message is the error
+        msg = str(e) if isinstance(e, SystemExit) else f"{type(e).__name__}: {e}"
+        update(status="error", stage="Failed", error=msg)
 
 
-PAGE = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Transcribe</title>
-<style>
-  :root {
-    --bg: #f6f5f2; --panel: #ffffff; --ink: #23211c; --muted: #7a766c;
-    --line: #e4e1d8; --accent: #2f6b4f; --accent-ink: #ffffff; --err: #a33a2a;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #191817; --panel: #211f1e; --ink: #ece9e2; --muted: #99948a;
-      --line: #35322e; --accent: #4d9974; --accent-ink: #10130f; --err: #d9705d;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font: 16px/1.55 -apple-system, "Segoe UI", sans-serif;
-  }
-  main { max-width: 780px; margin: 0 auto; padding: 40px 20px 80px; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  .sub { color: var(--muted); font-size: 14px; margin: 0 0 28px; }
-  #drop {
-    border: 2px dashed var(--line); border-radius: 12px; background: var(--panel);
-    padding: 44px 20px; text-align: center; cursor: pointer;
-    transition: border-color .15s, background .15s;
-  }
-  #drop.hover { border-color: var(--accent); }
-  #drop strong { display: block; margin-bottom: 4px; }
-  #drop .hint { color: var(--muted); font-size: 14px; }
-  #fileName { margin-top: 10px; font-size: 14px; color: var(--accent); font-weight: 600; }
-  .controls { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin: 20px 0 0; }
-  .field { display: flex; flex-direction: column; gap: 4px; }
-  .field label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-  select {
-    background: var(--panel); color: var(--ink); border: 1px solid var(--line);
-    border-radius: 8px; padding: 8px 10px; font-size: 15px;
-  }
-  .note { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
-  button#go {
-    margin-left: auto; background: var(--accent); color: var(--accent-ink);
-    border: none; border-radius: 8px; padding: 10px 22px; font-size: 15px;
-    font-weight: 600; cursor: pointer;
-  }
-  button#go:disabled { opacity: .45; cursor: default; }
-  #status { margin-top: 28px; display: none; }
-  #stage { font-size: 14px; color: var(--muted); margin-bottom: 8px; }
-  #bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
-  #fill { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
-  #error { color: var(--err); margin-top: 16px; white-space: pre-wrap; display: none; }
-  #result { display: none; margin-top: 28px; }
-  #result .bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-  #result h2 { font-size: 15px; margin: 0; flex: 1; }
-  #savedTo { font-size: 12.5px; color: var(--muted); }
-  .mini {
-    background: var(--panel); border: 1px solid var(--line); color: var(--ink);
-    border-radius: 7px; padding: 6px 12px; font-size: 13px; cursor: pointer;
-  }
-  #text {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-    padding: 18px 20px; white-space: pre-wrap; font-size: 16px; min-height: 60px;
-  }
-</style>
-</head>
-<body>
-<main>
-  <h1>Transcribe</h1>
-  <p class="sub">Offline transcription with whisper.cpp — nothing leaves this machine.</p>
+def list_transcripts() -> list[dict]:
+    if not TRANSCRIPTS_DIR.is_dir():
+        return []
+    items = []
+    for path in sorted(TRANSCRIPTS_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        items.append({
+            "name": path.stem,
+            "created": path.stat().st_mtime,
+            "duration": data.get("duration"),
+            "speakers": len(data.get("speakers") or []),
+            "has_audio": bool(data.get("audio")),
+        })
+    return items
 
-  <div id="drop">
-    <strong>Drop an audio or video file here</strong>
-    <span class="hint">or click to choose one</span>
-    <div id="fileName"></div>
-  </div>
-  <input type="file" id="file" hidden>
 
-  <div class="controls">
-    <div class="field">
-      <label for="lang">Language</label>
-      <select id="lang">
-        <option value="he" selected>Hebrew</option>
-        <option value="en">English</option>
-        <option value="">Auto-detect</option>
-      </select>
-    </div>
-    <div class="field">
-      <label for="model">Model</label>
-      <select id="model">
-        <option value="tiny">tiny — fastest</option>
-        <option value="base">base</option>
-        <option value="small">small</option>
-        <option value="medium" selected>medium — best accuracy</option>
-        <option value="large-v3">large-v3 — slowest</option>
-      </select>
-    </div>
-    <button id="go" disabled>Transcribe</button>
-  </div>
-  <p class="note">medium is the accuracy/speed sweet spot; it's fast with a GPU build (Metal/CUDA — see INSTALL.md) but slow on plain CPU. Explicit language beats auto-detect.</p>
+AUDIO_TYPES = {".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
+               ".opus": "audio/ogg", ".amr": "audio/amr", ".aac": "audio/aac", ".flac": "audio/flac",
+               ".mp4": "video/mp4", ".webm": "audio/webm"}
 
-  <div id="status">
-    <div id="stage"></div>
-    <div id="bar"><div id="fill"></div></div>
-  </div>
-  <div id="error"></div>
 
-  <div id="result">
-    <div class="bar-row">
-      <h2>Transcript</h2>
-      <span id="savedTo"></span>
-      <button class="mini" id="copy">Copy</button>
-      <button class="mini" id="download">Download .txt</button>
-    </div>
-    <div id="text" dir="auto"></div>
-  </div>
-</main>
-<script>
-const $ = id => document.getElementById(id);
-let file = null, jobId = null, poller = null;
-
-$('drop').onclick = () => $('file').click();
-$('file').onchange = () => setFile($('file').files[0]);
-$('drop').ondragover = e => { e.preventDefault(); $('drop').classList.add('hover'); };
-$('drop').ondragleave = () => $('drop').classList.remove('hover');
-$('drop').ondrop = e => {
-  e.preventDefault(); $('drop').classList.remove('hover');
-  if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
-};
-
-function setFile(f) {
-  if (!f) return;
-  file = f;
-  $('fileName').textContent = f.name + ' (' + (f.size / 1048576).toFixed(1) + ' MB)';
-  $('go').disabled = false;
-}
-
-$('go').onclick = async () => {
-  $('go').disabled = true;
-  $('error').style.display = 'none';
-  $('result').style.display = 'none';
-  $('status').style.display = 'block';
-  $('stage').textContent = 'Uploading...';
-  $('fill').style.width = '0';
-  const params = new URLSearchParams({
-    filename: file.name, language: $('lang').value, model: $('model').value,
-  });
-  try {
-    const res = await fetch('/api/transcribe?' + params, { method: 'POST', body: file });
-    if (!res.ok) throw new Error(await res.text());
-    jobId = (await res.json()).id;
-    poller = setInterval(poll, 1500);
-  } catch (err) {
-    fail(err.message);
-  }
-};
-
-async function poll() {
-  let job;
-  try {
-    job = await (await fetch('/api/status?id=' + jobId)).json();
-  } catch { return; } // transient — keep polling
-  $('stage').textContent = job.stage;
-  if (job.total_chunks) {
-    $('fill').style.width = (100 * job.done_chunks / job.total_chunks) + '%';
-  }
-  if (job.text) {
-    $('result').style.display = 'block';
-    $('text').textContent = job.text;
-  }
-  if (job.status === 'done') {
-    clearInterval(poller);
-    $('status').style.display = 'none';
-    $('savedTo').textContent = 'saved to ' + job.output_path;
-    $('go').disabled = false;
-  } else if (job.status === 'error') {
-    clearInterval(poller);
-    fail(job.error);
-  }
-}
-
-function fail(msg) {
-  $('status').style.display = 'none';
-  $('error').style.display = 'block';
-  $('error').textContent = msg;
-  $('go').disabled = false;
-}
-
-$('copy').onclick = () => navigator.clipboard.writeText($('text').textContent);
-$('download').onclick = () => {
-  const blob = new Blob([$('text').textContent], { type: 'text/plain;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = (file ? file.name.replace(/\\.[^.]+$/, '') : 'transcript') + '.txt';
-  a.click();
-  URL.revokeObjectURL(a.href);
-};
-</script>
-</body>
-</html>
-"""
+PAGE = (Path(__file__).resolve().parent / "webui.html").read_text(encoding="utf-8")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -314,34 +132,100 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, code: int, obj: dict) -> None:
         self._send(code, json.dumps(obj).encode(), "application/json")
 
+    def _query(self) -> dict:
+        return {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
+
     def do_GET(self) -> None:
-        url = urllib.parse.urlparse(self.path)
-        if url.path == "/":
+        path = urllib.parse.urlparse(self.path).path
+        q = self._query()
+        if path == "/":
             self._send(200, PAGE.encode(), "text/html; charset=utf-8")
-        elif url.path == "/api/status":
-            job_id = urllib.parse.parse_qs(url.query).get("id", [""])[0]
+        elif path == "/api/status":
             with JOBS_LOCK:
-                job = dict(JOBS.get(job_id) or {})
+                job = dict(JOBS.get(q.get("id", "")) or {})
             if not job:
                 self._json(404, {"error": "unknown job"})
             else:
                 self._json(200, job)
+        elif path == "/api/transcripts":
+            self._send(200, json.dumps(list_transcripts()).encode(), "application/json")
+        elif path in ("/api/transcript", "/api/text", "/api/audio"):
+            json_path = transcript_json(q.get("name", ""))
+            if not json_path:
+                self._json(404, {"error": "unknown transcript"})
+            elif path == "/api/transcript":
+                self._send(200, json_path.read_bytes(), "application/json")
+            elif path == "/api/text":
+                self._send(200, json_path.with_suffix(".txt").read_bytes(), "text/plain; charset=utf-8")
+            else:
+                self._send_audio(json_path)
         else:
             self._send(404, b"not found", "text/plain")
 
+    def _send_audio(self, json_path: Path) -> None:
+        """Serve the recording, honouring Range requests (browsers need them
+        to seek in an <audio> element)."""
+        audio = json.loads(json_path.read_text(encoding="utf-8")).get("audio")
+        root = TRANSCRIPTS_DIR.resolve()
+        path = (root / audio).resolve() if audio else None
+        if not path or path.parent != root or not path.is_file():
+            self._send(404, b"recording not found", "text/plain")
+            return
+        size = path.stat().st_size
+        ctype = AUDIO_TYPES.get(path.suffix.lower()) or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        start, end = 0, size - 1
+        m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+        if m and (m[1] or m[2]):
+            if m[1]:
+                start = int(m[1])
+                end = min(int(m[2]), size - 1) if m[2] else size - 1
+            else:  # "bytes=-N": the last N bytes
+                start = max(0, size - int(m[2]))
+            if start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        try:
+            with open(path, "rb") as f:
+                f.seek(start)
+                remaining = end - start + 1
+                while remaining > 0:
+                    chunk = f.read(min(remaining, 1 << 20))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the browser cancels audio requests when seeking
+
     def do_POST(self) -> None:
-        url = urllib.parse.urlparse(self.path)
-        if url.path != "/api/transcribe":
+        path = urllib.parse.urlparse(self.path).path
+        q = self._query()
+        length = int(self.headers.get("Content-Length") or 0)
+        if path == "/api/speakers":
+            self._rename_speakers(q.get("name", ""), self.rfile.read(length))
+            return
+        if path != "/api/transcribe":
             self._send(404, b"not found", "text/plain")
             return
-        params = urllib.parse.parse_qs(url.query)
-        filename = params.get("filename", ["recording"])[0]
-        language = params.get("language", [""])[0] or None
-        model = params.get("model", ["medium"])[0]
+        filename = q.get("filename", "recording")
+        language = q.get("language") or None
+        model = q.get("model", "medium")
         if model not in MODEL_URLS:
             self._json(400, {"error": f"unknown model {model!r}"})
             return
-        length = int(self.headers.get("Content-Length") or 0)
+        speakers = {"off": 0, "auto": -1}.get(q.get("speakers", "off"))
+        if speakers is None:
+            speakers = int(q["speakers"]) if q["speakers"].isdigit() and int(q["speakers"]) > 0 else 0
         if length <= 0:
             self._json(400, {"error": "empty upload"})
             return
@@ -354,9 +238,29 @@ class Handler(BaseHTTPRequestHandler):
                 "done_chunks": 0, "total_chunks": 0, "text": "",
             }
         threading.Thread(
-            target=run_job, args=(job_id, audio_bytes, filename, language, model), daemon=True
+            target=run_job, args=(job_id, audio_bytes, filename, language, model, speakers), daemon=True
         ).start()
         self._json(200, {"id": job_id})
+
+    def _rename_speakers(self, name: str, body: bytes) -> None:
+        """Body: JSON list of display names, one per speaker. Rewrites both
+        the .json and the .txt so they stay in sync."""
+        json_path = transcript_json(name)
+        if not json_path:
+            self._json(404, {"error": "unknown transcript"})
+            return
+        data = json.loads(json_path.read_text(encoding="utf-8"))
+        try:
+            names = json.loads(body)
+        except ValueError:
+            names = None
+        if (not isinstance(names, list) or len(names) != len(data.get("speakers") or [])
+                or not all(isinstance(n, str) and n.strip() for n in names)):
+            self._json(400, {"error": "expected a list with one non-empty name per speaker"})
+            return
+        data["speakers"] = [n.strip()[:60] for n in names]
+        write_outputs(data, json_path.with_suffix(".txt"))
+        self._json(200, data)
 
     def log_message(self, fmt: str, *args) -> None:
         pass  # keep the console quiet; transcription progress prints instead

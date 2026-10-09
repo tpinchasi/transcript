@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transcribe</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #23211c; --muted: #7a766c;
+    --line: #e4e1d8; --accent: #2f6b4f; --accent-ink: #ffffff; --err: #a33a2a;
+    --spk0: #2563a8; --spk1: #b4561e; --spk2: #7a4bb0; --spk3: #1f7f86; --spk4: #b23a62; --spk5: #6b7a1e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #191817; --panel: #211f1e; --ink: #ece9e2; --muted: #99948a;
+      --line: #35322e; --accent: #4d9974; --accent-ink: #10130f; --err: #d9705d;
+      --spk0: #6ea2e0; --spk1: #e89259; --spk2: #b48ae6; --spk3: #5cc0c6; --spk4: #e57aa0; --spk5: #a9b95a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.55 -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 780px; margin: 0 auto; padding: 40px 20px 80px; }
+  main.wide { max-width: 1120px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 28px; }
+  #drop {
+    border: 2px dashed var(--line); border-radius: 12px; background: var(--panel);
+    padding: 44px 20px; text-align: center; cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  #drop.hover { border-color: var(--accent); }
+  #drop strong { display: block; margin-bottom: 4px; }
+  #drop .hint { color: var(--muted); font-size: 14px; }
+  #fileName { margin-top: 10px; font-size: 14px; color: var(--accent); font-weight: 600; }
+  .controls { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin: 20px 0 0; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  select {
+    background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; font-size: 15px;
+  }
+  .note { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+  button#go {
+    margin-left: auto; background: var(--accent); color: var(--accent-ink);
+    border: none; border-radius: 8px; padding: 10px 22px; font-size: 15px;
+    font-weight: 600; cursor: pointer;
+  }
+  button#go:disabled { opacity: .45; cursor: default; }
+  #status { margin-top: 28px; display: none; }
+  #stage { font-size: 14px; color: var(--muted); margin-bottom: 8px; }
+  #bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  #fill { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+  #error { color: var(--err); margin-top: 16px; white-space: pre-wrap; display: none; }
+  #live { display: none; margin-top: 20px; }
+  .mini {
+    background: var(--panel); border: 1px solid var(--line); color: var(--ink);
+    border-radius: 7px; padding: 6px 12px; font-size: 13px; cursor: pointer;
+  }
+  .box {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 18px 20px; white-space: pre-wrap; font-size: 16px; min-height: 60px;
+  }
+  h2 { font-size: 15px; margin: 0 0 10px; }
+
+  /* Library */
+  #library { margin-top: 44px; }
+  #libList { display: flex; flex-direction: column; gap: 8px; }
+  .lib-item {
+    display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; text-align: start;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 16px; color: var(--ink); font: inherit; cursor: pointer; width: 100%;
+  }
+  .lib-item:hover { border-color: var(--accent); }
+  .lib-title { font-weight: 600; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .lib-meta { font-size: 13px; color: var(--muted); }
+  .empty { color: var(--muted); font-size: 14px; }
+
+  /* Viewer */
+  #viewer { display: none; }
+  .back { color: var(--accent); text-decoration: none; font-size: 14px; }
+  #vTitle { font-size: 20px; margin: 10px 0 2px; overflow-wrap: anywhere; }
+  #vWarn {
+    display: none; font-size: 13.5px; color: var(--err); margin: -16px 0 20px;
+  }
+  .split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+  .side {
+    position: sticky; top: 0; z-index: 2; background: var(--bg);
+    padding: 10px 0; display: flex; flex-direction: column; gap: 14px;
+  }
+  .side audio { width: 100%; }
+  #noAudio { font-size: 13.5px; color: var(--muted); display: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .legend-row { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex: none; }
+  .legend-row .share { color: var(--muted); font-size: 12.5px; }
+  .link {
+    background: none; border: none; padding: 0; color: var(--accent); font: inherit;
+    font-size: 12.5px; cursor: pointer;
+  }
+  .side-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13.5px; color: var(--muted); }
+  .follow { display: flex; align-items: center; gap: 6px; cursor: pointer; flex-basis: 100%; }
+  @media (min-width: 900px) {
+    .split { grid-template-columns: 300px minmax(0, 1fr); gap: 32px; }
+    .side { top: 20px; padding: 0; }
+    .legend { flex-direction: column; }
+  }
+
+  .transcript {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 8px 22px;
+  }
+  .turn {
+    border-inline-start: 3px solid var(--c, var(--line));
+    padding: 4px 0 4px 14px; margin: 14px 0;
+  }
+  .transcript[dir="rtl"] .turn { padding: 4px 14px 4px 0; }
+  .turn-head { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
+  .chip {
+    border: none; border-radius: 999px; padding: 1px 10px; font: inherit; font-size: 13px;
+    font-weight: 600; color: var(--c); cursor: pointer;
+    background: color-mix(in srgb, var(--c) 14%, transparent);
+  }
+  .ts {
+    background: none; border: none; padding: 0; font: inherit; font-size: 12.5px;
+    color: var(--muted); cursor: pointer; font-variant-numeric: tabular-nums; direction: ltr;
+  }
+  .ts:hover { color: var(--ink); }
+  .turn-text { margin: 0; font-size: 16.5px; line-height: 1.7; }
+  .seg { cursor: pointer; border-radius: 4px; transition: background .15s; }
+  .seg:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+  .seg.now { background: color-mix(in srgb, var(--c, var(--accent)) 20%, transparent); }
+</style>
+</head>
+<body>
+<main id="main">
+  <section id="home">
+    <h1>Transcribe</h1>
+    <p class="sub">Offline transcription with whisper.cpp — nothing leaves this machine.</p>
+
+    <div id="drop">
+      <strong>Drop an audio or video file here</strong>
+      <span class="hint">or click to choose one</span>
+      <div id="fileName"></div>
+    </div>
+    <input type="file" id="file" hidden>
+
+    <div class="controls">
+      <div class="field">
+        <label for="lang">Language</label>
+        <select id="lang">
+          <option value="he" selected>Hebrew</option>
+          <option value="en">English</option>
+          <option value="">Auto-detect</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="model">Model</label>
+        <select id="model">
+          <option value="tiny">tiny — fastest</option>
+          <option value="base">base</option>
+          <option value="small">small</option>
+          <option value="medium" selected>medium — best accuracy</option>
+          <option value="large-v3">large-v3 — slowest</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="speakers">Speakers</label>
+        <select id="speakers">
+          <option value="2" selected>2 — phone call</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="auto">Auto-detect</option>
+          <option value="off">Off — no labels</option>
+        </select>
+      </div>
+      <button id="go" disabled>Transcribe</button>
+    </div>
+    <p class="note">medium is the accuracy/speed sweet spot; it's fast with a GPU build (Metal/CUDA — see INSTALL.md) but slow on plain CPU. Explicit language beats auto-detect. Speaker labels also run locally; giving the exact number of speakers works better than auto-detect.</p>
+
+    <div id="status">
+      <div id="stage"></div>
+      <div id="bar"><div id="fill"></div></div>
+    </div>
+    <div id="error"></div>
+    <div id="live">
+      <h2>Transcript so far</h2>
+      <div id="liveText" class="box" dir="auto"></div>
+    </div>
+
+    <section id="library">
+      <h2>Recordings</h2>
+      <div id="libList"></div>
+    </section>
+  </section>
+
+  <section id="viewer">
+    <a href="#" class="back">← All recordings</a>
+    <h1 id="vTitle" dir="auto"></h1>
+    <p class="sub" id="vMeta"></p>
+    <div id="vWarn"></div>
+    <div class="split">
+      <aside class="side">
+        <audio id="player" controls preload="metadata"></audio>
+        <div id="noAudio">The recording isn't available for this transcript.</div>
+        <div class="legend" id="legend"></div>
+        <div class="side-row">
+          <label class="follow"><input type="checkbox" id="follow" checked> Follow playback</label>
+          <button class="mini" id="vCopy">Copy text</button>
+          <button class="mini" id="vDownload">Download .txt</button>
+        </div>
+      </aside>
+      <div id="transcript" class="transcript"></div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+function fmt(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
+  return h ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+// Samsung call recordings are named "<contact>_YYMMDD_HHMMSS" (we may add
+// "_2" to keep names unique): show the contact as the title and parse the
+// call's date, rather than displaying the digits.
+function describe(name) {
+  const m = name.match(/^(.+?)_(\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(?:_\d+)?$/);
+  if (!m) return { title: name.replace(/_/g, ' '), date: null };
+  const date = new Date(2000 + +m[2], m[3] - 1, +m[4], +m[5], +m[6], +m[7]);
+  return { title: m[1].replace(/_/g, ' '), date: isNaN(date) ? null : date };
+}
+const fmtDate = d => d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+const spkColor = i => `var(--spk${i % 6})`;
+
+// ---------- Upload ----------
+let file = null, jobId = null, poller = null;
+
+$('drop').onclick = () => $('file').click();
+$('file').onchange = () => setFile($('file').files[0]);
+$('drop').ondragover = e => { e.preventDefault(); $('drop').classList.add('hover'); };
+$('drop').ondragleave = () => $('drop').classList.remove('hover');
+$('drop').ondrop = e => {
+  e.preventDefault(); $('drop').classList.remove('hover');
+  if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
+};
+
+function setFile(f) {
+  if (!f) return;
+  file = f;
+  $('fileName').textContent = f.name + ' (' + (f.size / 1048576).toFixed(1) + ' MB)';
+  $('go').disabled = false;
+}
+
+$('go').onclick = async () => {
+  $('go').disabled = true;
+  $('error').style.display = 'none';
+  $('live').style.display = 'none';
+  $('status').style.display = 'block';
+  $('stage').textContent = 'Uploading...';
+  $('fill').style.width = '0';
+  const params = new URLSearchParams({
+    filename: file.name, language: $('lang').value, model: $('model').value,
+    speakers: $('speakers').value,
+  });
+  try {
+    const res = await fetch('/api/transcribe?' + params, { method: 'POST', body: file });
+    if (!res.ok) throw new Error(await res.text());
+    jobId = (await res.json()).id;
+    poller = setInterval(poll, 1500);
+  } catch (err) {
+    fail(err.message);
+  }
+};
+
+async function poll() {
+  let job;
+  try {
+    job = await (await fetch('/api/status?id=' + jobId)).json();
+  } catch { return; } // transient — keep polling
+  $('stage').textContent = job.stage;
+  if (job.total_chunks) {
+    $('fill').style.width = (100 * job.done_chunks / job.total_chunks) + '%';
+  }
+  if (job.text) {
+    $('live').style.display = 'block';
+    $('liveText').textContent = job.text;
+  }
+  if (job.status === 'done') {
+    clearInterval(poller);
+    $('status').style.display = 'none';
+    $('live').style.display = 'none';
+    $('go').disabled = false;
+    location.hash = '#/t/' + encodeURIComponent(job.name);
+  } else if (job.status === 'error') {
+    clearInterval(poller);
+    fail(job.error);
+  }
+}
+
+function fail(msg) {
+  $('status').style.display = 'none';
+  $('error').style.display = 'block';
+  $('error').textContent = msg;
+  $('go').disabled = false;
+}
+
+// ---------- Library ----------
+async function loadLibrary() {
+  let items = [];
+  try { items = await (await fetch('/api/transcripts')).json(); } catch {}
+  const list = $('libList');
+  list.replaceChildren();
+  if (!items.length) {
+    list.append(el('p', 'empty', 'Nothing yet — transcripts you make here will appear in this list.'));
+    return;
+  }
+  for (const it of items) {
+    const row = el('button', 'lib-item');
+    const { title: name, date } = describe(it.name);
+    const title = el('span', 'lib-title', name);
+    title.dir = 'auto';
+    const bits = [fmtDate(date || new Date(it.created * 1000))];
+    if (it.duration) bits.push(fmt(it.duration));
+    if (it.speakers) bits.push(it.speakers + ' speakers');
+    row.append(title, el('span', 'lib-meta', bits.join(' · ')));
+    row.onclick = () => { location.hash = '#/t/' + encodeURIComponent(it.name); };
+    list.append(row);
+  }
+}
+
+// ---------- Viewer ----------
+const player = $('player');
+let current = null;        // { name, data }
+let segEls = [], starts = [], nowIdx = -1;
+
+async function openTranscript(name) {
+  let data;
+  try {
+    const res = await fetch('/api/transcript?name=' + encodeURIComponent(name));
+    if (!res.ok) throw new Error();
+    data = await res.json();
+  } catch {
+    location.hash = '';
+    return;
+  }
+  current = { name, data };
+  $('home').style.display = 'none';
+  $('viewer').style.display = 'block';
+  $('main').classList.add('wide');
+  const { title, date } = describe(name);
+  document.title = title + ' — Transcribe';
+  $('vTitle').textContent = title;
+  const meta = date ? [fmtDate(date), fmt(data.duration)] : [fmt(data.duration)];
+  if (data.language) meta.push(data.language);
+  if (data.model) meta.push(data.model + ' model');
+  $('vMeta').textContent = meta.join(' · ');
+  $('vWarn').style.display = data.warning ? 'block' : 'none';
+  $('vWarn').textContent = data.warning || '';
+  $('noAudio').style.display = 'none';
+  player.style.display = '';
+  if (data.audio) {
+    player.src = '/api/audio?name=' + encodeURIComponent(name);
+  } else {
+    player.removeAttribute('src');
+    player.style.display = 'none';
+    $('noAudio').style.display = 'block';
+  }
+  render();
+  window.scrollTo(0, 0);
+}
+
+player.onerror = () => {
+  if (!current || !player.getAttribute('src')) return;
+  player.style.display = 'none';
+  $('noAudio').style.display = 'block';
+};
+
+function isRTL(text) {
+  const rtl = (text.match(/[֐-ࣿ]/g) || []).length;
+  const ltr = (text.match(/[A-Za-zÀ-ɏЀ-ӿ]/g) || []).length;
+  return rtl > ltr;
+}
+
+function render() {
+  const { data } = current;
+  const names = data.speakers || [];
+  const hasSpk = names.length > 0;
+
+  // Legend: name, share of talk time, rename.
+  const legend = $('legend');
+  legend.replaceChildren();
+  if (hasSpk) {
+    const talk = names.map(() => 0);
+    for (const s of data.segments) if (s.speaker != null) talk[s.speaker] += s.end - s.start;
+    const total = talk.reduce((a, b) => a + b, 0) || 1;
+    names.forEach((n, i) => {
+      const row = el('div', 'legend-row');
+      row.style.setProperty('--c', spkColor(i));
+      const name = el('span', null, n);
+      name.dir = 'auto';
+      const rename = el('button', 'link', 'Rename');
+      rename.onclick = () => renameSpeaker(i);
+      row.append(el('span', 'dot'), name, el('span', 'share', Math.round(100 * talk[i] / total) + '%'), rename);
+      legend.append(row);
+    });
+  }
+
+  // Transcript: consecutive segments by the same speaker form one turn.
+  const t = $('transcript');
+  t.replaceChildren();
+  t.dir = isRTL(data.segments.map(s => s.text).join(' ')) ? 'rtl' : 'ltr';
+  segEls = []; starts = []; nowIdx = -1;
+  let text = null, prev;
+  data.segments.forEach((s, i) => {
+    if (!text || !hasSpk || s.speaker !== prev) {
+      const turn = el('div', 'turn');
+      const head = el('div', 'turn-head');
+      if (hasSpk) {
+        turn.style.setProperty('--c', spkColor(s.speaker));
+        const chip = el('button', 'chip', names[s.speaker]);
+        chip.title = 'Rename speaker';
+        chip.onclick = () => renameSpeaker(s.speaker);
+        head.append(chip);
+      }
+      const ts = el('button', 'ts', fmt(s.start));
+      ts.onclick = () => seek(s.start);
+      head.append(ts);
+      text = el('p', 'turn-text');
+      turn.append(head, text);
+      t.append(turn);
+    } else {
+      text.append(' ');
+    }
+    prev = s.speaker;
+    const span = el('span', 'seg', s.text);
+    span.onclick = () => seek(s.start);
+    text.append(span);
+    segEls.push(span);
+    starts.push(s.start);
+  });
+  highlight(false);
+}
+
+function seek(sec) {
+  if (!player.getAttribute('src')) return;
+  player.currentTime = sec;
+  player.play().catch(() => {});
+}
+
+function highlight(scroll) {
+  // Last segment that started at or before the playhead.
+  let lo = 0, hi = starts.length - 1, idx = -1;
+  const now = player.currentTime + 0.05;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (starts[mid] <= now) { idx = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  if (idx === nowIdx) return;
+  if (nowIdx >= 0 && segEls[nowIdx]) segEls[nowIdx].classList.remove('now');
+  nowIdx = idx;
+  if (idx < 0 || !player.currentTime) return;
+  const e = segEls[idx];
+  e.classList.add('now');
+  if (scroll && $('follow').checked) {
+    const r = e.getBoundingClientRect();
+    const sideBottom = document.querySelector('.side').getBoundingClientRect().bottom;
+    const topLimit = innerWidth < 900 ? sideBottom : 0;
+    if (r.top < topLimit + 20 || r.bottom > innerHeight - 40) {
+      e.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }
+}
+player.ontimeupdate = () => highlight(true);
+
+async function renameSpeaker(i) {
+  const names = current.data.speakers.slice();
+  const n = prompt('Name for ' + names[i] + ':', names[i]);
+  if (!n || !n.trim() || n.trim() === names[i]) return;
+  names[i] = n.trim();
+  const res = await fetch('/api/speakers?name=' + encodeURIComponent(current.name), {
+    method: 'POST', body: JSON.stringify(names),
+  });
+  if (!res.ok) { alert('Rename failed: ' + await res.text()); return; }
+  current.data = await res.json();
+  render();
+}
+
+async function transcriptText() {
+  return (await fetch('/api/text?name=' + encodeURIComponent(current.name))).text();
+}
+$('vCopy').onclick = async () => navigator.clipboard.writeText(await transcriptText());
+$('vDownload').onclick = async () => {
+  const blob = new Blob([await transcriptText()], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = current.name + '.txt';
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+// ---------- Routing ----------
+function route() {
+  const m = location.hash.match(/^#\/t\/(.+)$/);
+  if (m) { openTranscript(decodeURIComponent(m[1])); return; }
+  current = null;
+  player.pause();
+  $('viewer').style.display = 'none';
+  $('home').style.display = 'block';
+  $('main').classList.remove('wide');
+  document.title = 'Transcribe';
+  loadLibrary();
+}
+window.onhashchange = route;
+route();
+</script>
+</body>
+</html>
