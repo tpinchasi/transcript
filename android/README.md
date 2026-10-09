@@ -1,0 +1,131 @@
+# Call Transcripts (Android)
+
+An Android app that transcribes your phone calls **on the phone itself**,
+with speaker labels, and plays each recording side by side with its
+transcript. Nothing is uploaded anywhere.
+
+It relies on the phone's built-in call recorder (Samsung's Phone app
+saves every call to `Recordings/Call/`). The app finds those recordings,
+transcribes them, and — if you turn it on — does so automatically after
+every call.
+
+Same engine as the desktop app: [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+for speech-to-text and [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
+for "who spoke when", both compiled into the app.
+
+## Install
+
+One-time setup on the Mac (the desktop app's `install.sh` already
+installed `whisper-cpp`):
+
+```bash
+brew install openjdk@17 && brew install --cask android-commandlinetools
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17
+sdkmanager --sdk_root=$HOME/Library/Android/sdk \
+  "platform-tools" "platforms;android-35" "build-tools;35.0.0" \
+  "ndk;27.2.12479018" "cmake;3.22.1"
+```
+
+On the phone, enable USB debugging: Settings → About phone → Software
+information → tap **Build number** 7 times, then Settings → Developer
+options → **USB debugging**. Connect it by USB and accept the prompt.
+
+Then:
+
+```bash
+./deploy.sh
+```
+
+This makes the Hebrew model once on the Mac (ivrit.ai's large-v3-turbo,
+quantized to ~550MB), builds the app with the model built in (~680MB
+APK), and installs it. Re-run it after code changes.
+
+**Without USB:** send the APK (`app/build/outputs/apk/release/app-release.apk`)
+to the phone any way you like (Quick Share, Google Drive) and open it to
+install (allow "Install unknown apps" when asked). It's self-contained.
+
+## Phone settings
+
+The app shows a checklist for what's missing. In short:
+
+- **Auto-record calls** — Phone app → ⋮ → Settings → Record calls →
+  Auto record calls. Without this there's nothing to transcribe.
+- **Allow** access to audio files and notifications when asked.
+- **Battery: Unrestricted** (the app asks). Needed for automatic
+  transcription; otherwise you get a "tap to transcribe" notification
+  instead.
+- Turn on **Transcribe new calls automatically** on the home screen.
+  Only calls recorded after you turn it on are picked up; older ones
+  have a Transcribe button.
+
+## Models
+
+Settings lists the whisper models. The Hebrew one is built into the APK
+and streamed from it (not unpacked, so it doesn't take space twice); the
+others can be downloaded in the app, and any ggml model file can be added
+with **Import a model file…**. Build with `-PbundleModel=none` for a small
+APK without the built-in model.
+
+| Model | Size | Notes |
+|---|---|---|
+| ivrit.ai large-v3-turbo q5_0 | 574MB | Best Hebrew by far (better than desktop `medium`) |
+| large-v3-turbo q5_0 | 574MB | Multilingual |
+| small q5_1 | 190MB | Much faster, rough Hebrew |
+
+## Summaries
+
+After each call is transcribed, the app writes a short summary — an
+overview, up to five main points, next steps — **on the phone**, with
+Google's Gemma 4 E4B (a 4.9GB one-time download in Settings → Summaries;
+`deploy.sh` copies it over USB if it's on the Mac). It runs through
+llama.cpp, in its own module (`llama/`) so its copy of ggml can't clash
+with whisper.cpp's.
+
+It was chosen in a bake-off on a real Hebrew call. The 2B-size models
+(Gemma 4 E2B, DictaLM 3.0 1.7B, Qwen3 4B) either retold the call line by
+line, invented facts, or got them wrong when made to summarize. Gemma E4B
+with a summary-style prompt wrote a real summary, mostly accurate (about
+7.5/10 against a hand-written reference) — still check important details
+against the transcript. Summarizing a normal call in small pieces one after
+another was also tested, and was worse.
+
+Long calls that don't fit the model in one go (more than ~20 minutes) are
+split into ~7-minute parts at speaker turns; each part becomes a list of
+concrete notes, and the notes are compressed into one summary
+(`Summarizer.kt`).
+
+## Speed
+
+Transcription runs on the CPU, using the build of whisper.cpp that matches
+the phone's chip (picked automatically at startup), on all its fast cores.
+The built-in Hebrew model is mixed-precision: 8-bit encoder weights (fast
+on chips with int8 matrix instructions) and 5-bit decoder weights — made by
+`tools/mix_model.py`, loaded via a small whisper.cpp patch
+(`app/src/main/cpp/patches/`). On a Galaxy S25 Ultra, speech-to-text takes
+roughly 0.4× the call's length; speaker identification runs alongside it.
+
+The GPU was tried and dropped: on the S25 Ultra's Adreno 830, whisper.cpp's
+Vulkan shaders don't compile, and OpenCL (after fixing a crash) was slower
+overall than the CPU and made the screen stutter.
+
+Every transcript shows how long each stage took. Settings has knobs:
+threads, and fast (greedy) vs. thorough (beam search) decoding.
+
+## How it works
+
+1. `Recordings` finds call recordings via MediaStore; `NewRecordingJob`
+   is woken by Android whenever the audio library changes.
+2. `TranscribeService` (a foreground service with a wake lock, so it
+   survives the screen turning off) runs the `Pipeline`:
+   decode to 16kHz mono (`AudioDecoder`) → speaker diarization
+   (`Diarizer`, in parallel) → whisper in 5-minute
+   chunks (`WhisperLib`, JNI to `src/main/cpp/whisper_jni.cpp`) → speaker
+   assignment (`Speakers.kt`, a port of the desktop `diarize.py`).
+3. Transcripts are saved as JSON in app storage, in the same format as
+   the desktop app's `.json` files.
+
+Build notes: whisper.cpp v1.9.2 is fetched by CMake at build time; the
+sherpa-onnx `.aar` and diarization models are downloaded by Gradle on the
+first build (`fetchNativeDeps`). whisper.cpp (v1.9.4 here, for its Android
+CPU variants) is built with one CPU backend per generation of ARM chip,
+loaded at runtime.

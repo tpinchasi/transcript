@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+.cxx/
+app/libs/
+app/src/main/assets/diarization/
+*.apk

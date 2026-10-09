@@ -1,0 +1,70 @@
+--- a/src/whisper.cpp	2026-10-09 01:00:10
++++ b/src/whisper.cpp	2026-10-09 01:00:10
+@@ -947,6 +947,7 @@
+     int64_t t_start_us = 0;
+ 
+     ggml_type wtype = ggml_type::GGML_TYPE_F16; // weight type (FP32 / FP16 / QX)
++    ggml_type wtype_enc = ggml_type::GGML_TYPE_COUNT; // encoder weight type if different (mixed models)
+     ggml_type itype = ggml_type::GGML_TYPE_F16; // intermediate type (FP32 or FP16)
+ 
+     whisper_context_params params;
+@@ -1557,6 +1558,20 @@
+         const int32_t qntvr = hparams.ftype / GGML_QNT_VERSION_FACTOR;
+ 
+         hparams.ftype %= GGML_QNT_VERSION_FACTOR;
++
++        // Mixed-precision models: ftype = 500 + 20*encoder_ftype + decoder_ftype.
++        // E.g. Q8_0 encoder weights (fast batched matmuls on CPUs with int8
++        // matmul instructions) with Q5_0 decoder weights (fast per-token
++        // matrix-vector products).
++        if (model.hparams.ftype >= 500) {
++            const int32_t enc = (model.hparams.ftype - 500) / 20;
++            wctx.wtype_enc = ggml_ftype_to_ggml_type((ggml_ftype) enc);
++            model.hparams.ftype = (model.hparams.ftype - 500) % 20;
++            if (wctx.wtype_enc == GGML_TYPE_COUNT) {
++                WHISPER_LOG_ERROR("%s: invalid model (bad encoder ftype value %d)\n", __func__, enc);
++                return false;
++            }
++        }
+ 
+         // for the big tensors, we have the option to store the data in 16-bit floats or quantized
+         // in order to save memory and also to speed up the computation
+@@ -1683,6 +1698,7 @@
+     }
+ 
+     const ggml_type wtype = wctx.wtype;
++    const ggml_type wtype_enc = wctx.wtype_enc != GGML_TYPE_COUNT ? wctx.wtype_enc : wctx.wtype;
+     const ggml_type vtype = wctx.wtype == GGML_TYPE_F32 ? GGML_TYPE_F32 : GGML_TYPE_F16; // conv type
+ 
+     const auto & hparams = model.hparams;
+@@ -1780,24 +1796,24 @@
+             layer.mlp_ln_w = create_tensor(ASR_TENSOR_MLP_LN_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n_audio_state), i);
+             layer.mlp_ln_b = create_tensor(ASR_TENSOR_MLP_LN_BIAS, ASR_SYSTEM_ENCODER, ggml_new_tensor_1d(ctx, GGML_TYPE_F32,   n_audio_state), i);
+ 
+-            layer.mlp_0_w = create_tensor(ASR_TENSOR_MLP_0_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_2d(ctx, wtype, n_audio_state, 4*n_audio_state), i);
++            layer.mlp_0_w = create_tensor(ASR_TENSOR_MLP_0_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_2d(ctx, wtype_enc, n_audio_state, 4*n_audio_state), i);
+             layer.mlp_0_b = create_tensor(ASR_TENSOR_MLP_0_BIAS, ASR_SYSTEM_ENCODER, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 4*n_audio_state), i);
+ 
+-            layer.mlp_1_w = create_tensor(ASR_TENSOR_MLP_2_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_2d(ctx, wtype, 4*n_audio_state, n_audio_state), i);
++            layer.mlp_1_w = create_tensor(ASR_TENSOR_MLP_2_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_2d(ctx, wtype_enc, 4*n_audio_state, n_audio_state), i);
+             layer.mlp_1_b = create_tensor(ASR_TENSOR_MLP_2_BIAS, ASR_SYSTEM_ENCODER, ggml_new_tensor_1d(ctx, GGML_TYPE_F32,   n_audio_state), i);
+ 
+             layer.attn_ln_0_w = create_tensor(ASR_TENSOR_ATTN_LN_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n_audio_state), i);
+             layer.attn_ln_0_b = create_tensor(ASR_TENSOR_ATTN_LN_BIAS, ASR_SYSTEM_ENCODER, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n_audio_state), i);
+ 
+-            layer.attn_q_w = create_tensor(ASR_TENSOR_ATTN_QUERY_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_2d(ctx, wtype, n_audio_state, n_audio_state), i);
++            layer.attn_q_w = create_tensor(ASR_TENSOR_ATTN_QUERY_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_2d(ctx, wtype_enc, n_audio_state, n_audio_state), i);
+             layer.attn_q_b = create_tensor(ASR_TENSOR_ATTN_QUERY_BIAS, ASR_SYSTEM_ENCODER, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n_audio_state), i);
+ 
+-            layer.attn_k_w = create_tensor(ASR_TENSOR_ATTN_KEY_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_2d(ctx, wtype, n_audio_state, n_audio_state), i);
++            layer.attn_k_w = create_tensor(ASR_TENSOR_ATTN_KEY_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_2d(ctx, wtype_enc, n_audio_state, n_audio_state), i);
+ 
+-            layer.attn_v_w = create_tensor(ASR_TENSOR_ATTN_VALUE_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_2d(ctx, wtype, n_audio_state, n_audio_state), i);
++            layer.attn_v_w = create_tensor(ASR_TENSOR_ATTN_VALUE_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_2d(ctx, wtype_enc, n_audio_state, n_audio_state), i);
+             layer.attn_v_b = create_tensor(ASR_TENSOR_ATTN_VALUE_BIAS, ASR_SYSTEM_ENCODER, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n_audio_state), i);
+ 
+-            layer.attn_ln_1_w = create_tensor(ASR_TENSOR_ATTN_OUT_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_2d(ctx, wtype, n_audio_state, n_audio_state), i);
++            layer.attn_ln_1_w = create_tensor(ASR_TENSOR_ATTN_OUT_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_2d(ctx, wtype_enc, n_audio_state, n_audio_state), i);
+             layer.attn_ln_1_b = create_tensor(ASR_TENSOR_ATTN_OUT_BIAS, ASR_SYSTEM_ENCODER, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n_audio_state), i);
+         }
+ 
