@@ -1,0 +1,7 @@
+Frameworks/
+Models/
+build/
+*.xcodeproj/
+CallTranscripts/Info.plist
+CallTranscripts/CallTranscripts.entitlements
+xcuserdata/
