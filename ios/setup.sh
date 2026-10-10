@@ -3,11 +3,18 @@
 # One-time setup for the iPhone app: fetches the engines and models, then
 # generates the Xcode project.
 #
-#   ./setup.sh                      (optionally DEVELOPMENT_TEAM=XXXXXXXXXX ./setup.sh)
+#   ./setup.sh
 #
-# Needs Xcode (from the App Store), and Homebrew for xcodegen + cmake. The
-# Hebrew model is made by the Android setup (../android/deploy.sh) or the
-# desktop app; the speaker models by the desktop app (../install.sh).
+# Options (environment variables):
+#   BUNDLE_ID=com.yourname.calltranscripts   app identifier; must be unique per
+#                                            Apple ID, so change it if you sign
+#                                            with your own (default below)
+#   DEVELOPMENT_TEAM=XXXXXXXXXX              your Apple team ID (or pick it in Xcode)
+#   MEMORY_ENTITLEMENT=0                     leave out the "increased memory limit"
+#                                            entitlement, if your Apple ID can't sign it
+#
+# Needs Xcode (from the App Store) and Homebrew. Everything else (tools,
+# engines, models) is fetched or built here; the first run takes 30-60 min.
 
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -21,7 +28,11 @@ if ! xcodebuild -version >/dev/null 2>&1 && [[ -d /Applications/Xcode.app ]]; th
   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 xcodebuild -version >/dev/null 2>&1 || die "Xcode is needed: install it from the App Store, open it once, then re-run."
-for tool in xcodegen cmake wget; do command -v $tool >/dev/null || brew install $tool; done
+command -v brew >/dev/null || die "Homebrew is needed: see https://brew.sh"
+for tool in xcodegen cmake wget whisper-cpp; do
+  bin=$tool; [[ $tool == whisper-cpp ]] && bin=whisper-quantize
+  command -v $bin >/dev/null || brew install $tool
+done
 mkdir -p Frameworks Models
 
 # whisper.cpp (speech): the official prebuilt framework, same version as the
@@ -66,17 +77,37 @@ if [[ ! -d Frameworks/sherpa-onnx.xcframework ]]; then
 fi
 ok "sherpa-onnx framework"
 
-# Models built into the app.
-W=$HOME/.cache/whisper-models/ggml-ivrit-large-v3-turbo-q5_0.bin
-[[ -f "$W" ]] || die "Hebrew model not found at $W (run ../android/deploy.sh once, which makes it)"
+# Models built into the app. The Hebrew one is ivrit.ai's large-v3-turbo,
+# quantized to q5_0 (~550MB); shared with the Android and desktop setups.
+MODELS=$HOME/.cache/whisper-models
+W=$MODELS/ggml-ivrit-large-v3-turbo-q5_0.bin
+if [[ ! -f "$W" ]]; then
+  mkdir -p "$MODELS"
+  full=$MODELS/ggml-ivrit-large-v3-turbo.bin
+  if [[ ! -f "$full" ]]; then
+    info "downloading ivrit.ai Hebrew model (1.6GB, once)..."
+    curl -L --fail -o "$full.part" https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml/resolve/main/ggml-model.bin
+    mv "$full.part" "$full"
+  fi
+  whisper-quantize "$full" "$W" q5_0 >/dev/null
+fi
 cp -n "$W" Models/ 2>/dev/null || true
+# Speaker models: fetched by the desktop app's diarize.py (same versions).
 D=$HOME/.cache/diarization-models
-[[ -f "$D/pyannote-segmentation-3-0.onnx" ]] || die "speaker models not found in $D (run ../install.sh once)"
+if [[ ! -f "$D/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx" ]]; then
+  info "downloading speaker models (35MB, once)..."
+  ( cd ../app && python3 -c "from diarize import ensure_models; ensure_models()" >/dev/null )
+fi
 cp "$D/pyannote-segmentation-3-0.onnx" Models/segmentation.onnx
 cp "$D/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx" Models/embedding.onnx
 ok "models"
 
-DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-}" xcodegen generate --quiet
+BUNDLE_ID="${BUNDLE_ID:-io.github.tpinchasi.calltranscripts}" DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-}" \
+  xcodegen generate --quiet
+if [[ "${MEMORY_ENTITLEMENT:-1}" == 0 ]]; then
+  /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.kernel.increased-memory-limit" \
+    CallTranscripts/CallTranscripts.entitlements >/dev/null 2>&1 || true
+fi
 ok "CallTranscripts.xcodeproj generated"
 echo
 echo "Open CallTranscripts.xcodeproj in Xcode, pick your iPhone, and press Run."
