@@ -3,6 +3,9 @@
 The iPhone version of the Android app: Hebrew transcripts with speaker
 labels and an on-device summary, next to the recording — all on the phone.
 
+**Installing and using it: see [INSTALL.md](INSTALL.md)** (step-by-step, for
+non-developers too).
+
 ## How it differs from Android
 
 iOS doesn't let apps access phone calls or other apps' files, so there's
