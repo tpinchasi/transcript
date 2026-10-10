@@ -37,6 +37,37 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(whisper)
 
+# FFmpeg's AAC decoder (only that: ~1.8MB, LGPL), for reading a call
+# recording while it's still being written. Android's own decoder needs the
+# MP4 index, which Samsung's recorder only writes at hang-up; FFmpeg's can
+# walk the raw AAC frames without it. Built with FFmpeg's own configure.
+include(ExternalProject)
+set(FFMPEG_PREFIX ${CMAKE_BINARY_DIR}/ffmpeg)
+set(FFMPEG_TARGET "--target=aarch64-linux-android${ANDROID_NATIVE_API_LEVEL}")
+get_filename_component(NDK_BIN ${CMAKE_C_COMPILER} DIRECTORY)
+ExternalProject_Add(
+    ffmpeg_aac
+    URL https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz
+    URL_HASH SHA256=733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
+    CONFIGURE_COMMAND <SOURCE_DIR>/configure
+        --prefix=${FFMPEG_PREFIX} --target-os=android --arch=aarch64 --cpu=armv8-a --enable-cross-compile
+        --cc=${CMAKE_C_COMPILER} --extra-cflags=${FFMPEG_TARGET}\ -fPIC\ -O2 --extra-ldflags=${FFMPEG_TARGET}
+        --sysroot=${CMAKE_SYSROOT}
+        --ar=${NDK_BIN}/llvm-ar --nm=${NDK_BIN}/llvm-nm --ranlib=${NDK_BIN}/llvm-ranlib --strip=${NDK_BIN}/llvm-strip
+        --disable-everything --enable-decoder=aac
+        --disable-programs --disable-doc --disable-avdevice --disable-avformat --disable-swscale
+        --disable-swresample --disable-avfilter --disable-network --disable-autodetect --disable-debug
+        --enable-static --disable-shared --enable-pic
+    BUILD_COMMAND make -j8
+    INSTALL_COMMAND make install
+    BUILD_BYPRODUCTS ${FFMPEG_PREFIX}/lib/libavcodec.a ${FFMPEG_PREFIX}/lib/libavutil.a
+)
+
 add_library(whisperjni SHARED whisper_jni.cpp)
 target_compile_features(whisperjni PRIVATE cxx_std_17)
-target_link_libraries(whisperjni PRIVATE whisper ggml android log)
+add_dependencies(whisperjni ffmpeg_aac)
+target_include_directories(whisperjni PRIVATE ${FFMPEG_PREFIX}/include)
+target_link_libraries(whisperjni PRIVATE whisper ggml
+    ${FFMPEG_PREFIX}/lib/libavcodec.a ${FFMPEG_PREFIX}/lib/libavutil.a m android log)
+# Keep FFmpeg's symbols private to this library.
+target_link_options(whisperjni PRIVATE -Wl,--exclude-libs,ALL)

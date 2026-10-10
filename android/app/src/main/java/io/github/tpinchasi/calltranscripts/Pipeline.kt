@@ -7,12 +7,18 @@ import android.os.SystemClock
 import org.json.JSONArray
 import java.util.concurrent.CancellationException
 
-/** Decode → diarize → transcribe (in 5-minute chunks, like the desktop
- *  app) → assign speakers. Runs synchronously; call from a worker thread. */
+/**
+ * Decode → transcribe (in 5-minute chunks, like the desktop app) → speaker
+ * identification → assign speakers. Runs synchronously; call from a worker
+ * thread.
+ *
+ * The steps are also used piecemeal by [LiveSession], which transcribes a
+ * call's recording while the call is still going.
+ */
 class Pipeline(private val context: Context) {
     companion object {
         private const val CHUNK_SECONDS = 300
-        /** sherpa-onnx's diarization stops scaling at ~4 threads. */
+        /** sherpa-onnx's diarization stops getting faster beyond ~4 threads. */
         private const val DIARIZATION_THREADS = 4
     }
 
@@ -30,46 +36,94 @@ class Pipeline(private val context: Context) {
         settings: Settings,
         progress: (stage: String, fraction: Float) -> Unit,
     ): Transcript {
-        val threads = settings.threads.takeIf { it > 0 } ?: Device.performanceCores()
-
         progress("Decoding audio…", 0f)
         var t = SystemClock.elapsedRealtime()
         val samples = AudioDecoder.decode(context, uri)
         val decodeMs = SystemClock.elapsedRealtime() - t
-        val duration = samples.size.toDouble() / AudioDecoder.SAMPLE_RATE
         checkCancelled()
 
-        // Speaker identification runs alongside speech-to-text rather than
-        // before it: it stops getting faster beyond ~4 threads, and whisper's
-        // token-by-token decoding leaves cores idle that it can use.
+        t = SystemClock.elapsedRealtime()
+        progress("Loading model…", 0f)
+        val handle = openWhisper(model)
+        val raw = mutableListOf<RawSegment>()
+        try {
+            val chunk = CHUNK_SECONDS * AudioDecoder.SAMPLE_RATE
+            val nChunks = maxOf(1, (samples.size + chunk - 1) / chunk)
+            for (c in 0 until nChunks) {
+                val from = c * chunk
+                raw += transcribePiece(
+                    handle, samples.copyOfRange(from, minOf(samples.size, from + chunk)),
+                    from.toDouble() / AudioDecoder.SAMPLE_RATE, settings, Device.transcriptionThreads(settings),
+                ) { pct -> progress("Transcribing…", (c + pct / 100f) / nChunks) }
+            }
+        } finally {
+            closeWhisper(handle)
+        }
+        val transcribeMs = SystemClock.elapsedRealtime() - t
+        return finish(samples, raw, model, settings, decodeMs, transcribeMs, progress)
+    }
+
+    fun openWhisper(model: ModelRef): Long {
+        val handle = WhisperLib.load(context, model)
+        require(handle != 0L) { "Couldn't load ${model.name} — is the file complete?" }
+        whisperHandle = handle
+        return handle
+    }
+
+    fun closeWhisper(handle: Long) {
+        whisperHandle = 0L
+        WhisperLib.nativeFree(handle)
+    }
+
+    /** Whisper over one piece of audio starting `offset` seconds into the call. */
+    fun transcribePiece(
+        handle: Long,
+        samples: FloatArray,
+        offset: Double,
+        settings: Settings,
+        threads: Int,
+        onProgress: (Int) -> Unit,
+    ): List<RawSegment> {
+        checkCancelled()
+        val bytes = WhisperLib.nativeTranscribe(handle, samples, settings.language, threads, settings.beamSize) {
+            onProgress(it)
+        } ?: run { checkCancelled(); error("transcription failed") }
+        return parseSegments(bytes, offset)
+    }
+
+    /**
+     * Speaker identification over the whole call, then speaker assignment.
+     * Runs after transcription rather than alongside it: alongside, its
+     * threads competed with whisper's for the same cores (with the app off
+     * screen, 12 threads on 6 cores), which on a phone that's already
+     * throttling made long calls disproportionately slow.
+     */
+    fun finish(
+        samples: FloatArray,
+        raw: List<RawSegment>,
+        model: ModelRef,
+        settings: Settings,
+        decodeMs: Long,
+        transcribeMs: Long,
+        progress: (String, Float) -> Unit,
+        afterCallMs: Long = 0,
+    ): Transcript {
         var turns: List<Turn> = emptyList()
         var warning: String? = null
         var diarizeMs = 0L
-        val diarization = if (settings.speakers != 0) {
-            Thread({
-                val t0 = SystemClock.elapsedRealtime()
-                try {
-                    turns = Diarizer.run(context.assets, samples, settings.speakers, DIARIZATION_THREADS)
-                    if (turns.isEmpty()) warning = "No speaker labels: no speech detected"
-                } catch (e: Exception) {
-                    warning = "No speaker labels: ${e.message}"
-                }
-                diarizeMs = SystemClock.elapsedRealtime() - t0
-            }, "diarize").apply { start() }
-        } else {
-            null
+        if (settings.speakers != 0) {
+            progress("Identifying speakers…", 1f)
+            val t = SystemClock.elapsedRealtime()
+            try {
+                val threads = minOf(DIARIZATION_THREADS, Device.allowedCores())
+                turns = Diarizer.run(context.assets, samples, settings.speakers, threads)
+                if (turns.isEmpty()) warning = "No speaker labels: no speech detected"
+            } catch (e: Exception) {
+                warning = "No speaker labels: ${e.message}"
+            }
+            diarizeMs = SystemClock.elapsedRealtime() - t
+            checkCancelled()
         }
-
-        t = SystemClock.elapsedRealtime()
-        val raw = try {
-            transcribe(samples, model, settings, threads, progress)
-        } finally {
-            if (diarization?.isAlive == true) progress("Identifying speakers…", 1f)
-            diarization?.join()
-        }
-        val transcribeMs = SystemClock.elapsedRealtime() - t
-        checkCancelled()
-
         val (segments, names) = if (turns.isNotEmpty()) {
             val (segs, n) = assignSpeakers(raw, turns)
             segs to List(n) { "Speaker ${it + 1}" }
@@ -79,51 +133,18 @@ class Pipeline(private val context: Context) {
         return Transcript(
             language = settings.language,
             model = model.name.removePrefix("ggml-").removeSuffix(".bin"),
-            duration = duration,
+            duration = samples.size.toDouble() / AudioDecoder.SAMPLE_RATE,
             speakers = names,
             warning = warning,
             segments = segments,
             timings = Timings(
-                decodeMs, diarizeMs, transcribeMs, threads,
+                decodeMs, diarizeMs, transcribeMs, Device.transcriptionThreads(settings),
                 "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})",
                 Device.socName(),
-                totalMs = decodeMs + transcribeMs,  // speakers ran in parallel, inside transcribeMs
+                totalMs = if (afterCallMs > 0) 0 else decodeMs + transcribeMs + diarizeMs,
+                afterCallMs = afterCallMs,
             ),
         )
-    }
-
-    /** Whisper over `samples` in 5-minute chunks. */
-    private fun transcribe(
-        samples: FloatArray,
-        model: ModelRef,
-        settings: Settings,
-        threads: Int,
-        progress: (String, Float) -> Unit,
-    ): List<RawSegment> {
-        progress("Loading model…", 0f)
-        val handle = WhisperLib.load(context, model)
-        require(handle != 0L) { "Couldn't load ${model.name} — is the file complete?" }
-        whisperHandle = handle
-        val raw = mutableListOf<RawSegment>()
-        try {
-            val chunk = CHUNK_SECONDS * AudioDecoder.SAMPLE_RATE
-            val nChunks = maxOf(1, (samples.size + chunk - 1) / chunk)
-            for (c in 0 until nChunks) {
-                checkCancelled()
-                val from = c * chunk
-                val piece = samples.copyOfRange(from, minOf(samples.size, from + chunk))
-                val offset = from.toDouble() / AudioDecoder.SAMPLE_RATE
-                val bytes = WhisperLib.nativeTranscribe(
-                    handle, piece, settings.language, threads, settings.beamSize,
-                ) { pct -> progress("Transcribing…", (c + pct / 100f) / nChunks) }
-                    ?: run { checkCancelled(); error("transcription failed") }
-                raw += parseSegments(bytes, offset)
-            }
-        } finally {
-            whisperHandle = 0L
-            WhisperLib.nativeFree(handle)
-        }
-        return raw
     }
 
     private fun checkCancelled() {

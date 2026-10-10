@@ -48,7 +48,7 @@ class NewRecordingJob : JobService() {
             }
             if (pending.isEmpty()) return 0
             try {
-                TranscribeService.enqueue(context, pending.map { it.id })
+                TranscribeService.enqueue(context, pending.map { it.id }, auto = true)
             } catch (e: Exception) {
                 // Android 12+ only lets background apps start a foreground
                 // service if they're exempt from battery optimisation. If

@@ -8,6 +8,7 @@ data class Settings(
     val beamSize: Int = 1,          // 1 = greedy (fast), 5 = beam search (desktop default)
     val threads: Int = 0,           // 0 = one per performance core
     val summaries: Boolean = true,  // summarize each call on the phone, if the model is downloaded
+    val liveDuringCalls: Boolean = true,  // with autoTranscribe: transcribe while the call is going on
     val model: String? = null,      // file name in Models.dir
     val autoTranscribe: Boolean = false,
     val autoSinceSec: Long = 0,     // only auto-transcribe calls recorded after enabling
@@ -23,6 +24,7 @@ data class Settings(
                 beamSize = p.getInt("beamSize", 1),
                 threads = p.getInt("threads", 0),
                 summaries = p.getBoolean("summaries", true),
+                liveDuringCalls = p.getBoolean("liveDuringCalls", true),
                 model = p.getString("model", null),
                 autoTranscribe = p.getBoolean("autoTranscribe", false),
                 autoSinceSec = p.getLong("autoSinceSec", 0),
@@ -36,6 +38,7 @@ data class Settings(
                 .putInt("beamSize", s.beamSize)
                 .putInt("threads", s.threads)
                 .putBoolean("summaries", s.summaries)
+                .putBoolean("liveDuringCalls", s.liveDuringCalls)
                 .putString("model", s.model)
                 .putBoolean("autoTranscribe", s.autoTranscribe)
                 .putLong("autoSinceSec", s.autoSinceSec)

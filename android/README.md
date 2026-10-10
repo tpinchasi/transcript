@@ -57,6 +57,28 @@ The app shows a checklist for what's missing. In short:
 - Turn on **Transcribe new calls automatically** on the home screen.
   Only calls recorded after you turn it on are picked up; older ones
   have a Transcribe button.
+- **Transcribe during calls** (on by default, under it) needs phone-state
+  access, which the app asks for.
+
+## Transcribing during the call
+
+Samsung's recorder writes the recording into `Recordings/Call/` as the
+call goes, adding the MP4 index only at hang-up — so Android's decoders
+can't read it until then. The app decodes it anyway, with FFmpeg's AAC
+decoder (built in, LGPL; `app/src/main/cpp/CMakeLists.txt`), which finds
+each audio frame without the index (`nativeDecodeGrowingMp4`).
+
+When a call starts (`CallReceiver`), `LiveSession` finds the recording,
+decodes the new audio every 15 seconds and transcribes it about a minute
+at a time, cutting at the quietest moment. It uses 4 threads during the
+call, to stay cooler. After hang-up only the last stretch is left, plus
+speaker identification (which needs the whole call), then the summary.
+On a 2:26 test call the transcript was ready 41s after hang-up; longer
+calls take about the same, since the work happens during the call.
+
+If a phone hides the recording from apps until the call ends, the app
+says so and asks for "All files access"; meanwhile the call is picked up
+after it ends, the normal way.
 
 ## Models
 
@@ -97,12 +119,21 @@ concrete notes, and the notes are compressed into one summary
 ## Speed
 
 Transcription runs on the CPU, using the build of whisper.cpp that matches
-the phone's chip (picked automatically at startup), on all its fast cores.
+the phone's chip (picked automatically at startup).
+
+Threads: one per core in the phone's main group of equally fast cores (6
+on a Galaxy S25 Ultra), capped by the cores Android allows the app at
+that moment (it takes the fastest two away when the app is off screen).
+Measured on the S25 Ultra: sustained work heats the phone within a minute
+and the two fastest cores throttle hardest (to ~1GHz); with 8 threads they
+held the other six back, and a hot phone was ~2× slower than with 6.
+Speaker identification runs after transcription, not alongside it, so
+the two don't compete for cores.
 The built-in Hebrew model is mixed-precision: 8-bit encoder weights (fast
 on chips with int8 matrix instructions) and 5-bit decoder weights — made by
 `tools/mix_model.py`, loaded via a small whisper.cpp patch
 (`app/src/main/cpp/patches/`). On a Galaxy S25 Ultra, speech-to-text takes
-roughly 0.4× the call's length; speaker identification runs alongside it.
+roughly 0.45× the call's length on a cool phone.
 
 The GPU was tried and dropped: on the S25 Ultra's Adreno 830, whisper.cpp's
 Vulkan shaders don't compile, and OpenCL (after fixing a crash) was slower

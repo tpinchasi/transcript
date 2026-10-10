@@ -325,13 +325,17 @@ private fun Header(t: Transcript, follow: Boolean, onFollow: (Boolean) -> Unit, 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        "Transcribed in ${formatTime(total / 1000.0)} for ${formatTime(t.duration)} of audio " +
-                            "(%.2f× real time)".format(total / 1000.0 / t.duration.coerceAtLeast(0.1)),
+                        if (tm.afterCallMs > 0) {
+                            "Transcribed during the call — ready ${formatTime(tm.afterCallMs / 1000.0)} after it ended " +
+                                "(${formatTime(t.duration)} call)"
+                        } else {
+                            "Transcribed in ${formatTime(total / 1000.0)} for ${formatTime(t.duration)} of audio " +
+                                "(%.2f× real time)".format(total / 1000.0 / t.duration.coerceAtLeast(0.1))
+                        },
                         style = MaterialTheme.typography.titleSmall,
                     )
                     val small = MaterialTheme.typography.bodySmall
-                    val parallel = if (tm.totalMs > 0) " (alongside speech-to-text)" else ""
-                    Text("Decode ${tm.decodeMs / 1000.0}s · speech-to-text ${tm.transcribeMs / 1000.0}s · speakers ${tm.diarizeMs / 1000.0}s$parallel", style = small)
+                    Text("Decode ${tm.decodeMs / 1000.0}s · speech-to-text ${tm.transcribeMs / 1000.0}s · speakers ${tm.diarizeMs / 1000.0}s", style = small)
                     Text("Model ${t.model} · ${tm.threads} threads", style = small)
                     Text("${tm.device} · ${tm.cpu}", style = small)
                 }

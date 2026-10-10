@@ -23,15 +23,28 @@ class TranscribeService : Service() {
         private const val ACTION_CANCEL = "cancel"
         private const val EXTRA_IDS = "ids"
         private const val EXTRA_SUMMARY_ONLY = "summary_only"
+        private const val EXTRA_AUTO = "auto"
+        private const val ACTION_CALL = "call"
+        private const val EXTRA_CALL_START = "call_start"
         const val CHANNEL_PROGRESS = "progress"
         const val CHANNEL_DONE = "done"
         private const val NOTIF_PROGRESS = 1
 
-        fun enqueue(context: Context, ids: List<Long>) {
+        fun enqueue(context: Context, ids: List<Long>, auto: Boolean = false) {
             context.startForegroundService(
                 Intent(context, TranscribeService::class.java)
                     .setAction(ACTION_ENQUEUE)
-                    .putExtra(EXTRA_IDS, ids.toLongArray()),
+                    .putExtra(EXTRA_IDS, ids.toLongArray())
+                    .putExtra(EXTRA_AUTO, auto),
+            )
+        }
+
+        /** A call just started: transcribe its recording as it's being made. */
+        fun callStarted(context: Context) {
+            context.startForegroundService(
+                Intent(context, TranscribeService::class.java)
+                    .setAction(ACTION_CALL)
+                    .putExtra(EXTRA_CALL_START, System.currentTimeMillis()),
             )
         }
 
@@ -67,6 +80,7 @@ class TranscribeService : Service() {
     private var lastStartId = 0
     @Volatile private var pipeline: Pipeline? = null
     @Volatile private var summarizer: Summarizer? = null
+    @Volatile private var callStartMs = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -84,7 +98,15 @@ class TranscribeService : Service() {
                     if (intent.getBooleanExtra(EXTRA_SUMMARY_ONLY, false)) {
                         Jobs.summaryOnly.value = Jobs.summaryOnly.value + ids
                     }
+                    if (intent.getBooleanExtra(EXTRA_AUTO, false)) {
+                        Jobs.autoQueued.value = Jobs.autoQueued.value + ids
+                    }
                     Jobs.queue.value = (Jobs.queue.value + ids.filter { it != Jobs.running.value?.recordingId }).distinct()
+                }
+                ACTION_CALL -> {
+                    // Jump the queue: the call's audio is being written now.
+                    callStartMs = intent.getLongExtra(EXTRA_CALL_START, System.currentTimeMillis())
+                    Jobs.queue.value = listOf(Jobs.LIVE_CALL) + (Jobs.queue.value - Jobs.LIVE_CALL)
                 }
                 ACTION_CANCEL -> {
                     Jobs.queue.value = emptyList()
@@ -119,7 +141,15 @@ class TranscribeService : Service() {
                     Jobs.queue.value = Jobs.queue.value.drop(1)
                     next
                 }
+                if (id == Jobs.LIVE_CALL) {
+                    transcribeLive()
+                    continue
+                }
                 val recording = runCatching { Recordings.get(this, id) }.getOrNull() ?: continue
+                val auto = synchronized(Jobs) {
+                    (id in Jobs.autoQueued.value).also { Jobs.autoQueued.value = Jobs.autoQueued.value - id }
+                }
+                if (auto && Store.has(this, recording)) continue  // already done live
                 val summaryOnly = synchronized(Jobs) {
                     (recording.id in Jobs.summaryOnly.value).also { Jobs.summaryOnly.value = Jobs.summaryOnly.value - recording.id }
                 }
@@ -163,6 +193,44 @@ class TranscribeService : Service() {
         }
     }
 
+    /** Transcribes the call that's going on now (see LiveSession). */
+    private fun transcribeLive() {
+        val settings = Settings.load(this)
+        val model = Models.active(this, settings) ?: return
+        val p = Pipeline(this)
+        pipeline = p
+        var lastUpdate = 0L
+        val progress: (String, Float) -> Unit = { stage, fraction ->
+            Jobs.running.value = Jobs.Running(Jobs.LIVE_CALL, "Call in progress", stage, fraction)
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastUpdate > 1000) {
+                lastUpdate = now
+                getSystemService(NotificationManager::class.java)
+                    .notify(NOTIF_PROGRESS, progressNotification(stage, "Call in progress", fraction))
+            }
+        }
+        try {
+            val result = LiveSession(this, settings, model, p).run(callStartMs, progress) ?: return
+            Jobs.liveNeedsFileAccess.value = false
+            Store.save(this, result.recording, result.transcript)
+            Jobs.changes.value++
+            pipeline = null
+            summarize(result.recording, result.transcript, settings, force = false)
+            notifyDone(result.recording)
+        } catch (e: CancellationException) {
+            Log.i(TAG, "live transcription cancelled")
+        } catch (e: LiveSession.NoAccessException) {
+            // Picked up after the call instead, the normal way.
+            Log.w(TAG, "live transcription not possible: ${e.message}")
+            Jobs.liveNeedsFileAccess.value = true
+        } catch (e: Throwable) {
+            Log.e(TAG, "live transcription failed", e)
+        } finally {
+            pipeline = null
+            Jobs.changes.value++
+        }
+    }
+
     private fun progressFor(recording: Recording): (String, Float) -> Unit {
         var lastUpdate = 0L
         return { stage, fraction ->
@@ -182,7 +250,7 @@ class TranscribeService : Service() {
     private fun summarize(recording: Recording, transcript: Transcript, settings: Settings, force: Boolean) {
         if (!force && !settings.summaries) return
         val modelFile = Models.summaryModelFile(this) ?: return
-        val s = Summarizer(modelFile, settings.threads.takeIf { it > 0 } ?: Device.performanceCores())
+        val s = Summarizer(modelFile, Device.transcriptionThreads(settings))
         summarizer = s
         try {
             val r = s.summarize(recording, transcript, progressFor(recording))

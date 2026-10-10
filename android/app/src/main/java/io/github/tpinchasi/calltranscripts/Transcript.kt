@@ -19,6 +19,9 @@ data class Timings(
     /** Wall-clock total. 0 in transcripts from versions that ran the stages
      *  one after another, where the total is their sum. */
     val totalMs: Long = 0,
+    /** Set when the call was transcribed while it was going on: how long
+     *  after hang-up the transcript was ready. */
+    val afterCallMs: Long = 0,
 ) {
     val total: Long get() = totalMs.takeIf { it > 0 } ?: (decodeMs + diarizeMs + transcribeMs)
 }
@@ -68,6 +71,7 @@ data class Transcript(
                 put("device", t.device)
                 put("cpu", t.cpu)
                 put("total_ms", t.totalMs)
+                put("after_call_ms", t.afterCallMs)
             })
         }
     }
@@ -113,6 +117,7 @@ data class Transcript(
                         t.getLong("decode_ms"), t.getLong("diarize_ms"), t.getLong("transcribe_ms"),
                         t.getInt("threads"), t.optString("device"), t.optString("cpu"),
                         t.optLong("total_ms", 0),
+                        t.optLong("after_call_ms", 0),
                     )
                 },
             )

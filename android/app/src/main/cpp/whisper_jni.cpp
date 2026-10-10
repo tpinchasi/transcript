@@ -22,6 +22,10 @@
 #include "ggml-backend.h"
 #include "whisper.h"
 
+extern "C" {
+#include <libavcodec/avcodec.h>
+}
+
 #define LOG_TAG "whisperjni"
 
 namespace {
@@ -169,6 +173,83 @@ Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeResample(
     env->ReleaseFloatArrayElements(input, x, JNI_ABORT);
     jfloatArray result = env->NewFloatArray(jsize(n_out));
     env->SetFloatArrayRegion(result, 0, jsize(n_out), out.data());
+    return result;
+}
+
+// Decodes an MP4/M4A recording that is still being written: Samsung's call
+// recorder streams AAC frames into the file during the call and only adds
+// the MP4 index ("moov") at hang-up, so normal decoders refuse the file.
+// FFmpeg's AAC decoder finds where each frame ends by itself, so this skips
+// to the raw audio ("mdat" payload) and decodes every complete frame.
+//
+// asc: the AAC AudioSpecificConfig (the recorder's fixed settings, read from
+// an earlier finished recording). Returns mono float PCM at the stream's
+// sample rate, without the first `skip` samples (already returned by an
+// earlier call); a trailing half-written frame is left for the next call.
+JNIEXPORT jfloatArray JNICALL
+Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeDecodeGrowingMp4(
+        JNIEnv *env, jclass, jstring jpath, jbyteArray jasc, jlong skip) {
+    const char *path = env->GetStringUTFChars(jpath, nullptr);
+    FILE *f = fopen(path, "rb");
+    env->ReleaseStringUTFChars(jpath, path);
+    if (!f) return nullptr;
+    fseek(f, 0, SEEK_END);
+    const long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    std::vector<uint8_t> d(n + AV_INPUT_BUFFER_PADDING_SIZE, 0);
+    const long got = static_cast<long>(fread(d.data(), 1, n, f));
+    fclose(f);
+
+    // Find the mdat box. While recording, its size field is 1 ("64-bit size
+    // follows") with the 64-bit size not yet filled in: a 16-byte header.
+    long off = 0, end = got;
+    bool found = false;
+    while (off + 8 <= got) {
+        const uint32_t size = (uint32_t(d[off]) << 24) | (uint32_t(d[off + 1]) << 16) | (uint32_t(d[off + 2]) << 8) | d[off + 3];
+        if (memcmp(&d[off + 4], "mdat", 4) == 0) {
+            const long header = size == 1 ? 16 : 8;
+            if (size > 1 && off + size <= got) end = off + size;  // finished file: stop at the box's end
+            off += header;
+            found = true;
+            break;
+        }
+        if (size < 8) break;
+        off += size;
+    }
+    if (!found || off >= end) return env->NewFloatArray(0);
+
+    const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_AAC);
+    AVCodecContext *ctx = avcodec_alloc_context3(codec);
+    const jsize asc_len = env->GetArrayLength(jasc);
+    ctx->extradata = static_cast<uint8_t *>(av_mallocz(asc_len + AV_INPUT_BUFFER_PADDING_SIZE));
+    env->GetByteArrayRegion(jasc, 0, asc_len, reinterpret_cast<jbyte *>(ctx->extradata));
+    ctx->extradata_size = asc_len;
+    std::vector<float> out;
+    if (avcodec_open2(ctx, codec, nullptr) == 0) {
+        AVPacket *pkt = av_packet_alloc();
+        AVFrame *frame = av_frame_alloc();
+        // One packet with all the audio; the decoder takes a frame at a time.
+        if (av_new_packet(pkt, static_cast<int>(end - off)) == 0) {
+            memcpy(pkt->data, &d[off], end - off);
+            avcodec_send_packet(ctx, pkt);
+            long seen = 0;
+            // Stops at the first error — normally the half-written last frame.
+            while (avcodec_receive_frame(ctx, frame) == 0) {
+                const int channels = frame->ch_layout.nb_channels;
+                for (int i = 0; i < frame->nb_samples; ++i, ++seen) {
+                    if (seen < skip) continue;
+                    float s = 0;
+                    for (int c = 0; c < channels; ++c) s += reinterpret_cast<float *>(frame->extended_data[c])[i];
+                    out.push_back(s / channels);
+                }
+            }
+        }
+        av_frame_free(&frame);
+        av_packet_free(&pkt);
+    }
+    avcodec_free_context(&ctx);
+    jfloatArray result = env->NewFloatArray(static_cast<jsize>(out.size()));
+    env->SetFloatArrayRegion(result, 0, static_cast<jsize>(out.size()), out.data());
     return result;
 }
 

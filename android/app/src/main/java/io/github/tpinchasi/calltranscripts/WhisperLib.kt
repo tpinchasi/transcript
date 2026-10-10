@@ -36,6 +36,11 @@ object WhisperLib {
     @JvmStatic external fun nativeSystemInfo(): String
     @JvmStatic external fun nativeResample(input: FloatArray, inRate: Int, outRate: Int): FloatArray
 
+    /** Decodes a call recording that's still being written (no MP4 index
+     *  yet); see whisper_jni.cpp. Mono float PCM at the stream's rate, minus
+     *  the first `skip` samples. Null if the file can't be opened. */
+    @JvmStatic external fun nativeDecodeGrowingMp4(path: String, audioSpecificConfig: ByteArray, skip: Long): FloatArray?
+
     /** Returns UTF-8 JSON bytes (see whisper_jni.cpp), or null if cancelled/failed. */
     @JvmStatic external fun nativeTranscribe(
         handle: Long,

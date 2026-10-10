@@ -180,7 +180,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             item { Section("CPU threads") }
             item {
-                val auto = remember { Device.performanceCores() }
+                val auto = remember { Device.mainCores() }
                 Choices(
                     listOf(0 to "Auto ($auto)") + listOf(2, 4, 6, 8).map { it to "$it" },
                     settings.threads,

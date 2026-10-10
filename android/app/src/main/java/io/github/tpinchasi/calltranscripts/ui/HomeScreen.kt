@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -88,13 +89,16 @@ fun HomeScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit) {
     val changes by Jobs.changes.collectAsState()
     val queue by Jobs.queue.collectAsState()
     val running by Jobs.running.collectAsState()
+    val needsFileAccess by Jobs.liveNeedsFileAccess.collectAsState()
 
     var hasAudio by remember { mutableStateOf(granted(context, AUDIO_PERMISSION)) }
+    var hasPhoneState by remember { mutableStateOf(granted(context, Manifest.permission.READ_PHONE_STATE)) }
     var hasNotifications by remember {
         mutableStateOf(Build.VERSION.SDK_INT < 33 || granted(context, Manifest.permission.POST_NOTIFICATIONS))
     }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         hasAudio = granted(context, AUDIO_PERMISSION)
+        hasPhoneState = granted(context, Manifest.permission.READ_PHONE_STATE)
         hasNotifications = Build.VERSION.SDK_INT < 33 || granted(context, Manifest.permission.POST_NOTIFICATIONS)
     }
     var settings by remember { mutableStateOf(Settings.load(context)) }
@@ -147,6 +151,22 @@ fun HomeScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit) {
             if (!modelReady) item {
                 SetupItem("Choose a transcription model", "Choose", onSettings)
             }
+            if (settings.autoTranscribe && settings.liveDuringCalls && !hasPhoneState) item {
+                SetupItem("Allow phone-state access, to start transcribing as soon as a call starts", "Allow") {
+                    permissions.launch(arrayOf(Manifest.permission.READ_PHONE_STATE))
+                }
+            }
+            if (needsFileAccess && !Environment.isExternalStorageManager()) item {
+                SetupItem(
+                    "This phone hid the last call's recording until the call ended, so it couldn't be transcribed " +
+                        "during the call. Allow \"All files access\" to fix that.",
+                    "Allow",
+                ) {
+                    context.startActivity(
+                        Intent(AndroidSettings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")),
+                    )
+                }
+            }
             if (!unrestricted) item {
                 SetupItem(
                     "Let transcription run in the background (battery: Unrestricted) — needed for automatic transcription",
@@ -176,6 +196,26 @@ fun HomeScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit) {
                                 autoSinceSec = if (on) System.currentTimeMillis() / 1000 else settings.autoSinceSec,
                             )
                             Settings.save(context, settings)
+                        },
+                    )
+                }
+            }
+            if (settings.autoTranscribe) item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Transcribe during calls", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Starts while you're still talking, so the transcript is ready about a minute after you hang up.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = settings.liveDuringCalls,
+                        onCheckedChange = { on ->
+                            settings = settings.copy(liveDuringCalls = on)
+                            Settings.save(context, settings)
+                            if (on && !hasPhoneState) permissions.launch(arrayOf(Manifest.permission.READ_PHONE_STATE))
                         },
                     )
                 }
