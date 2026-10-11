@@ -78,6 +78,8 @@ class LiveSession(
     private var asc = DEFAULT_ASC
     private var sourceRate = 48_000
     private var sawFolder = false
+    /** A recording of this call was visible (even if not one to transcribe). */
+    private var sawRecording = false
     private var progress: (String, Float) -> Unit = { _, _ -> }
 
     /**
@@ -112,7 +114,6 @@ class LiveSession(
         this.progress = progress
         cleanUpStale()
         progress("Call in progress — waiting for the recording…", 0f)
-        handle = pipeline.openWhisper(model)
         try {
             // During the call.
             var everTracked = false
@@ -131,7 +132,7 @@ class LiveSession(
             val endedAt = SystemClock.elapsedRealtime()
             progress("Call ended — finishing the transcript…", 0f)
             if (!everTracked) {
-                checkAccess(callStartMs)
+                if (!sawRecording) checkAccess(callStartMs)
                 return
             }
             discover(callStartMs)
@@ -198,6 +199,9 @@ class LiveSession(
         for (f in files.sortedBy { it.lastModified() }) {
             if (!f.isFile || !f.name.endsWith(".m4a") || f.lastModified() < callStartMs - 10_000) continue
             if (tracks.any { it.name == f.name } || File(done, f.name + ".json").exists()) continue
+            sawRecording = true
+            // Only calls to transcribe automatically (all, or chosen contacts).
+            if (!settings.autoForContact(Recording(0, Uri.EMPTY, f.name, 0, 0).contact)) continue
             if (tracks.isEmpty()) audioConfig(f)
             Log.i(TAG, "live-transcribing ${f.name}")
             tracks += Track(f)
@@ -207,6 +211,8 @@ class LiveSession(
     /** Transcribes a recording up to `until` (samples), in pieces of at most
      *  5 minutes like [Pipeline.run], saving the progress after each. */
     private fun transcribe(t: Track, until: Int, threads: Int, label: String) {
+        // Loaded on first use: a call that isn't transcribed doesn't load it.
+        if (handle == 0L && until > t.done) handle = pipeline.openWhisper(model)
         while (t.done < until) {
             val cut = if (until - t.done > 300 * RATE) t.pcm.quietPoint(t.done + 295 * RATE, t.done + 300 * RATE) else until
             val start = SystemClock.elapsedRealtime()
@@ -237,7 +243,9 @@ class LiveSession(
         // A recording of this call exists now, but wasn't visible while it
         // was being written: Android hid it from the app.
         Thread.sleep(5_000)
-        if (Recordings.list(context).any { it.addedSec * 1000 >= callStartMs - 10_000 && !Store.has(context, it) }) {
+        if (Recordings.list(context).any {
+                it.addedSec * 1000 >= callStartMs - 10_000 && !Store.has(context, it) && settings.autoForContact(it.contact)
+            }) {
             throw NoAccessException("the recording wasn't visible during the call")
         }
         // Otherwise there was no recording (auto-record off?).

@@ -1,6 +1,7 @@
 package io.github.tpinchasi.calltranscripts
 
 import android.content.Context
+import org.json.JSONObject
 
 data class Settings(
     val language: String? = "he",   // null = auto-detect
@@ -12,7 +13,26 @@ data class Settings(
     val model: String? = null,      // file name in Models.dir
     val autoTranscribe: Boolean = false,
     val autoSinceSec: Long = 0,     // only auto-transcribe calls recorded after enabling
+    /** Contacts whose calls are always transcribed automatically (even with
+     *  autoTranscribe off): contact (Recording.contact) → since when (epoch
+     *  seconds; only calls from then on). */
+    val autoContacts: Map<String, Long> = emptyMap(),
 ) {
+    /** Whether anything is transcribed automatically. */
+    val anyAuto: Boolean get() = autoTranscribe || autoContacts.isNotEmpty()
+
+    /** Whether a new recording should be transcribed automatically. */
+    fun autoFor(r: Recording): Boolean =
+        (autoTranscribe && r.addedSec >= autoSinceSec) ||
+            r.contact?.let { c -> autoContacts[c]?.let { r.addedSec >= it } } == true
+
+    /** Whether calls with this contact are to be transcribed during the call
+     *  (the recording's time isn't known yet). */
+    fun autoForContact(contact: String?): Boolean = autoTranscribe || (contact != null && contact in autoContacts)
+
+    fun withContact(contact: String, on: Boolean): Settings =
+        copy(autoContacts = if (on) autoContacts + (contact to System.currentTimeMillis() / 1000) else autoContacts - contact)
+
     companion object {
         private const val PREFS = "settings"
 
@@ -28,6 +48,9 @@ data class Settings(
                 model = p.getString("model", null),
                 autoTranscribe = p.getBoolean("autoTranscribe", false),
                 autoSinceSec = p.getLong("autoSinceSec", 0),
+                autoContacts = runCatching {
+                    JSONObject(p.getString("autoContacts", "{}")!!).let { o -> o.keys().asSequence().associateWith { o.getLong(it) } }
+                }.getOrDefault(emptyMap()),
             )
         }
 
@@ -42,6 +65,7 @@ data class Settings(
                 .putString("model", s.model)
                 .putBoolean("autoTranscribe", s.autoTranscribe)
                 .putLong("autoSinceSec", s.autoSinceSec)
+                .putString("autoContacts", JSONObject(s.autoContacts).toString())
                 .apply()
         }
     }

@@ -13,7 +13,9 @@ class CallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.getStringExtra(TelephonyManager.EXTRA_STATE) != TelephonyManager.EXTRA_STATE_OFFHOOK) return
         val s = Settings.load(context)
-        if (!s.autoTranscribe || !s.liveDuringCalls) return
+        // Every call while anything is automatic: which contact it is only
+        // shows once the recording appears (LiveSession checks then).
+        if (!s.anyAuto || !s.liveDuringCalls) return
         try {
             TranscribeService.callStarted(context)
         } catch (e: Exception) {

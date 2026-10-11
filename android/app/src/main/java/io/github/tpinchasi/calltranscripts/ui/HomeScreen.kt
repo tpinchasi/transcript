@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +26,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -77,7 +84,7 @@ private fun granted(context: Context, permission: String) =
 
 val dateFormat: DateTimeFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit) {
     val context = LocalContext.current
@@ -151,7 +158,7 @@ fun HomeScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit) {
             if (!modelReady) item {
                 SetupItem("Choose a transcription model", "Choose", onSettings)
             }
-            if (settings.autoTranscribe && settings.liveDuringCalls && !hasPhoneState) item {
+            if (settings.anyAuto && settings.liveDuringCalls && !hasPhoneState) item {
                 SetupItem("Allow phone-state access, to start transcribing as soon as a call starts", "Allow") {
                     permissions.launch(arrayOf(Manifest.permission.READ_PHONE_STATE))
                 }
@@ -200,7 +207,36 @@ fun HomeScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit) {
                     )
                 }
             }
-            if (settings.autoTranscribe) item {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (settings.autoContacts.isNotEmpty()) {
+                        Text(
+                            if (settings.autoTranscribe) "Also marked to always transcribe:" else "Always transcribed automatically:",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            settings.autoContacts.keys.sorted().forEach { c ->
+                                AssistChip(
+                                    onClick = {
+                                        settings = settings.withContact(c, false)
+                                        Settings.save(context, settings)
+                                    },
+                                    label = { Text(c) },
+                                    trailingIcon = { Icon(Icons.Default.Close, "Stop", Modifier.size(AssistChipDefaults.IconSize)) },
+                                )
+                            }
+                        }
+                    }
+                    if (!settings.autoTranscribe) {
+                        Text(
+                            "Or tap ☆ next to a call to always transcribe calls with that contact from now on.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            if (settings.anyAuto) item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Transcribe during calls", style = MaterialTheme.typography.titleSmall)
@@ -255,8 +291,15 @@ fun HomeScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit) {
                     queued = r.id in queue,
                     progress = running?.takeIf { it.recordingId == r.id }?.fraction,
                     canTranscribe = modelReady,
+                    marked = r.contact?.let { it in settings.autoContacts } == true,
                     onOpen = { onOpen(r.id) },
                     onTranscribe = { TranscribeService.enqueue(context, listOf(r.id)) },
+                    onMark = r.contact?.let { c ->
+                        {
+                            settings = settings.withContact(c, c !in settings.autoContacts)
+                            Settings.save(context, settings)
+                        }
+                    },
                 )
             }
         }
@@ -285,13 +328,26 @@ private fun RecordingRow(
     queued: Boolean,
     progress: Float?,
     canTranscribe: Boolean,
+    marked: Boolean,
     onOpen: () -> Unit,
     onTranscribe: () -> Unit,
+    onMark: (() -> Unit)?,
 ) {
     Card(
         Modifier.fillMaxWidth().then(if (transcribed) Modifier.clickable(onClick = onOpen) else Modifier),
     ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = 4.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onMark != null) {
+                IconButton(onClick = onMark) {
+                    Icon(
+                        if (marked) Icons.Default.Star else Icons.Default.StarBorder,
+                        if (marked) "Stop always transcribing this contact" else "Always transcribe calls with this contact",
+                        tint = if (marked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(r.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(

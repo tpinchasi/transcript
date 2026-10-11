@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -77,6 +79,7 @@ import io.github.tpinchasi.calltranscripts.Models
 import io.github.tpinchasi.calltranscripts.Recording
 import io.github.tpinchasi.calltranscripts.Recordings
 import io.github.tpinchasi.calltranscripts.Segment
+import io.github.tpinchasi.calltranscripts.Settings
 import io.github.tpinchasi.calltranscripts.Store
 import io.github.tpinchasi.calltranscripts.Transcript
 import io.github.tpinchasi.calltranscripts.TranscribeService
@@ -163,6 +166,19 @@ fun TranscriptScreen(recordingId: Long, onBack: () -> Unit) {
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
+                    // Always transcribe calls with this contact from now on.
+                    r?.contact?.let { c ->
+                        var marked by remember(c) { mutableStateOf(c in Settings.load(context).autoContacts) }
+                        IconButton(onClick = {
+                            marked = !marked
+                            Settings.save(context, Settings.load(context).withContact(c, marked))
+                        }) {
+                            Icon(
+                                if (marked) Icons.Default.Star else Icons.Default.StarBorder,
+                                if (marked) "Stop always transcribing $c" else "Always transcribe calls with $c",
+                            )
+                        }
+                    }
                     if (t != null && r != null) {
                         IconButton(onClick = {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain")

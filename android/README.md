@@ -57,8 +57,26 @@ The app shows a checklist for what's missing. In short:
 - Turn on **Transcribe new calls automatically** on the home screen.
   Only calls recorded after you turn it on are picked up; older ones
   have a Transcribe button.
+- Or, for only some people: tap ☆ next to a call (or on its page) to
+  always transcribe calls with that contact from then on — even with the
+  switch above off. Marked contacts are listed under the switch (× to
+  remove). The contact is taken from the recording's file name, so it's
+  the name Samsung shows (or the number, for someone not in your
+  contacts).
 - **Transcribe during calls** (on by default, under it) needs phone-state
   access, which the app asks for.
+
+## Your name instead of "Speaker 1"
+
+In Settings → **Your voice**, enter your name and record ~30 seconds of
+your voice. Each call then gets your name and the contact's instead of
+"Speaker 1/2": every speaker's voiceprint (sherpa-onnx speaker embedding,
+the model speaker identification already uses) is compared with yours
+(`Voice.kt`). **Name speakers in earlier calls** does the same for calls
+already transcribed. If a call gets it wrong, tap your name in it →
+**This is me**: that fixes it and adds your voice as it sounds in calls,
+the best reference. Names you set by hand are never replaced. Your voice
+is kept on the phone only.
 
 ## Transcribing during the call
 

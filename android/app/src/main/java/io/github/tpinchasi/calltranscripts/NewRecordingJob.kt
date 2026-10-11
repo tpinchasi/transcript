@@ -41,9 +41,9 @@ class NewRecordingJob : JobService() {
         /** Queue new call recordings; returns how many. */
         fun enqueuePending(context: Context): Int {
             val s = Settings.load(context)
-            if (!s.autoTranscribe) return 0
+            if (!s.anyAuto) return 0
             val pending = Recordings.list(context).filter {
-                it.addedSec >= s.autoSinceSec && !Store.has(context, it) && Store.loadError(context, it) == null &&
+                s.autoFor(it) && !Store.has(context, it) && Store.loadError(context, it) == null &&
                     it.id !in Jobs.queue.value && it.id != Jobs.running.value?.recordingId
             }
             if (pending.isEmpty()) return 0
