@@ -66,7 +66,8 @@ Samsung's recorder writes the recording into `Recordings/Call/` as the
 call goes, adding the MP4 index only at hang-up — so Android's decoders
 can't read it until then. The app decodes it anyway, with FFmpeg's AAC
 decoder (built in, LGPL; `app/src/main/cpp/CMakeLists.txt`), which finds
-each audio frame without the index (`nativeDecodeGrowingMp4`).
+each audio frame without the index, and remembers where in the file it
+got to, so each look only decodes what's new (`aac_growing.c`).
 
 When a call starts (`CallReceiver`), `LiveSession` finds the recording,
 decodes the new audio every 15 seconds and transcribes it about a minute
@@ -75,6 +76,24 @@ call, to stay cooler. After hang-up only the last stretch is left, plus
 speaker identification (which needs the whole call), then the summary.
 On a 2:26 test call the transcript was ready 41s after hang-up; longer
 calls take about the same, since the work happens during the call.
+
+**Call waiting and hold.** A session lasts until the phone is back to
+idle and follows every recording made meanwhile, each separately:
+
+- Call A starts → A is transcribed as it goes.
+- You switch to a waiting call B → A stops growing, so everything of A so
+  far is transcribed and saved (in the app's cache, `live/`); B is
+  transcribed as it goes.
+- B ends → B's transcript is finished (rest of the audio, speakers) and
+  saved right away; its summary waits for the end of the session.
+- Back to A → A continues from where it stopped, as long as the
+  recorder carries on in the same file.
+- All calls over → A is finished, then the summaries (B's, A's) are
+  written.
+
+If the app is stopped mid-call, a later session continues each recording
+from its saved progress. A recording that can't be finished live is
+picked up after the call, the normal way.
 
 If a phone hides the recording from apps until the call ends, the app
 says so and asks for "All files access"; meanwhile the call is picked up
@@ -148,10 +167,14 @@ threads, and fast (greedy) vs. thorough (beam search) decoding.
    is woken by Android whenever the audio library changes.
 2. `TranscribeService` (a foreground service with a wake lock, so it
    survives the screen turning off) runs the `Pipeline`:
-   decode to 16kHz mono (`AudioDecoder`) → speaker diarization
-   (`Diarizer`, in parallel) → whisper in 5-minute
+   decode to 16kHz mono (`AudioDecoder`) → whisper in 5-minute
    chunks (`WhisperLib`, JNI to `src/main/cpp/whisper_jni.cpp`) → speaker
-   assignment (`Speakers.kt`, a port of the desktop `diarize.py`).
+   diarization (`Diarizer`, sherpa-onnx's C API via
+   `src/main/cpp/diarize_jni.cpp`) → speaker assignment (`Speakers.kt`, a
+   port of the desktop `diarize.py`).
+   The decoded audio goes to a 16-bit file in the app's cache (`PcmFile`,
+   ~115MB per hour of call, deleted when done), not into memory: an hour
+   and a half as one Java array is more than Android lets an app have.
 3. Transcripts are saved as JSON in app storage, in the same format as
    the desktop app's `.json` files.
 

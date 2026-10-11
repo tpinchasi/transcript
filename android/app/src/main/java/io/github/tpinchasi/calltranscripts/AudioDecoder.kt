@@ -8,12 +8,13 @@ import android.media.MediaFormat
 import android.net.Uri
 import java.nio.ByteOrder
 
-/** Decodes any audio file Android can read into 16kHz mono float PCM —
- *  the input whisper and the diarizer expect (ffmpeg's job on desktop). */
+/** Decodes any audio file Android can read into 16kHz mono PCM — the input
+ *  whisper and the diarizer expect (ffmpeg's job on desktop) — streaming it
+ *  into a [PcmFile] so a long call never has to be in memory at once. */
 object AudioDecoder {
     const val SAMPLE_RATE = 16000
 
-    fun decode(context: Context, uri: Uri): FloatArray {
+    fun decode(context: Context, uri: Uri, out: PcmFile) {
         val extractor = MediaExtractor()
         extractor.setDataSource(context, uri, null)
         val track = (0 until extractor.trackCount).firstOrNull {
@@ -28,7 +29,7 @@ object AudioDecoder {
         var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
         var encoding = AudioFormat.ENCODING_PCM_16BIT
-        val mono = FloatBuffer()
+        var sink: PcmSink? = null
         val info = MediaCodec.BufferInfo()
         var inputDone = false
         try {
@@ -55,40 +56,33 @@ object AudioDecoder {
                 } else if (o >= 0) {
                     val buf = codec.getOutputBuffer(o)!!.order(ByteOrder.LITTLE_ENDIAN)
                     buf.position(info.offset).limit(info.offset + info.size)
+                    val s = sink ?: PcmSink(out, rate).also { sink = it }
                     if (encoding == AudioFormat.ENCODING_PCM_FLOAT) {
                         val a = FloatArray(buf.remaining() / 4)
                         buf.asFloatBuffer().get(a)
-                        mono.addInterleaved(a.size / channels, channels) { a[it] }
+                        s.write(downmix(a.size / channels, channels) { a[it] })
                     } else {
                         val a = ShortArray(buf.remaining() / 2)
                         buf.asShortBuffer().get(a)
-                        mono.addInterleaved(a.size / channels, channels) { a[it] / 32768f }
+                        s.write(downmix(a.size / channels, channels) { a[it] / 32768f })
                     }
                     codec.releaseOutputBuffer(o, false)
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
                 }
             }
+            sink?.flush()
         } finally {
+            sink?.close()
             codec.stop()
             codec.release()
             extractor.release()
         }
-        val samples = mono.toArray()
-        return if (rate == SAMPLE_RATE) samples else WhisperLib.nativeResample(samples, rate, SAMPLE_RATE)
     }
 
-    private class FloatBuffer {
-        var data = FloatArray(1 shl 20)
-        var size = 0
-        /** Appends `frames` frames, downmixing `channels` interleaved samples each. */
-        inline fun addInterleaved(frames: Int, channels: Int, sample: (Int) -> Float) {
-            while (size + frames > data.size) data = data.copyOf(data.size * 2)
-            for (f in 0 until frames) {
-                var sum = 0f
-                for (c in 0 until channels) sum += sample(f * channels + c)
-                data[size++] = sum / channels
-            }
-        }
-        fun toArray() = data.copyOf(size)
+    /** `frames` frames of `channels` interleaved samples, averaged to mono. */
+    private inline fun downmix(frames: Int, channels: Int, sample: (Int) -> Float) = FloatArray(frames) { f ->
+        var sum = 0f
+        for (c in 0 until channels) sum += sample(f * channels + c)
+        sum / channels
     }
 }

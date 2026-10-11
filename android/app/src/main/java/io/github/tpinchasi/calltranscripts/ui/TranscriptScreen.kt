@@ -39,6 +39,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -55,6 +56,7 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,8 +80,12 @@ import io.github.tpinchasi.calltranscripts.Segment
 import io.github.tpinchasi.calltranscripts.Store
 import io.github.tpinchasi.calltranscripts.Transcript
 import io.github.tpinchasi.calltranscripts.TranscribeService
+import io.github.tpinchasi.calltranscripts.Voice
 import io.github.tpinchasi.calltranscripts.formatTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Consecutive segments by one speaker; `first` indexes transcript.segments. */
 private data class Turn(val speaker: Int?, val first: Int, val segments: List<Segment>)
@@ -143,6 +149,7 @@ fun TranscriptScreen(recordingId: Long, onBack: () -> Unit) {
     }
 
     var renaming by remember { mutableStateOf<Int?>(null) }
+    val scope = rememberCoroutineScope()
     var follow by remember { mutableStateOf(true) }
 
     Scaffold(
@@ -232,12 +239,47 @@ fun TranscriptScreen(recordingId: Long, onBack: () -> Unit) {
 
         renaming?.let { i ->
             var name by remember(i) { mutableStateOf(t.speakers[i]) }
+            var learning by remember(i) { mutableStateOf(false) }
+            val owner = remember(i) { Voice.load(context).name }
+            // "This is me": names this speaker after the owner (and the other
+            // after the contact), and remembers this voice as the owner's.
+            val myName = owner.ifBlank { name.trim().takeIf { it.isNotEmpty() && it != "Speaker ${i + 1}" } ?: "" }
+            fun thisIsMe() {
+                learning = true
+                scope.launch {
+                    val updated = withContext(Dispatchers.IO) {
+                        if (owner.isBlank()) Voice.setName(context, myName)
+                        val withVoices = Voice.withVoices(context, t, r)
+                        withVoices.voices?.getOrNull(i)?.let { Voice.addSample(context, it) }
+                        Voice.named(withVoices, i, myName, r, force = true).also { Store.save(context, r, it) }
+                    }
+                    transcript = updated
+                    renaming = null
+                    Jobs.changes.value++
+                }
+            }
             AlertDialog(
-                onDismissRequest = { renaming = null },
+                onDismissRequest = { if (!learning) renaming = null },
                 title = { Text("Rename ${t.speakers[i]}") },
-                text = { OutlinedTextField(name, { name = it }, singleLine = true) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(name, { name = it }, singleLine = true, enabled = !learning)
+                        OutlinedButton(enabled = !learning && myName.isNotEmpty(), onClick = ::thisIsMe) {
+                            Text(if (myName.isNotEmpty()) "This is me ($myName)" else "This is me")
+                        }
+                        Text(
+                            when {
+                                learning -> "Learning your voice…"
+                                myName.isEmpty() -> "To use \"This is me\", type your name above first."
+                                else -> "Labels you and the contact in this call, and teaches the app your voice."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
                 confirmButton = {
-                    TextButton(enabled = name.isNotBlank(), onClick = {
+                    TextButton(enabled = name.isNotBlank() && !learning, onClick = {
                         val updated = t.copy(speakers = t.speakers.toMutableList().also { it[i] = name.trim() })
                         Store.save(context, r, updated)
                         transcript = updated

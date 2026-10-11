@@ -39,8 +39,25 @@ object Store {
         }
         tmp.renameTo(json(context, r))
         error(context, r).delete()
+        attempts(context, r).delete()
     }
 
     fun saveError(context: Context, r: Recording, message: String) = error(context, r).writeText(message)
+
+    // Attempts cut short: <name>.attempts counts runs on a recording that
+    // never finished — the app was killed (a crash, running out of memory)
+    // rather than failing with an error. It stops automatic retries from
+    // crashing the app over and over on the same call.
+    private fun attempts(context: Context, r: Recording) = File(dir(context), r.fileName + ".attempts")
+
+    /** Records the start of a run; returns how many earlier runs were cut short. */
+    fun startAttempt(context: Context, r: Recording): Int {
+        val f = attempts(context, r)
+        val n = f.takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: 0
+        f.writeText((n + 1).toString())
+        return n
+    }
+
+    fun endAttempt(context: Context, r: Recording) = attempts(context, r).delete()
     fun loadError(context: Context, r: Recording): String? = error(context, r).takeIf { it.exists() }?.readText()
 }

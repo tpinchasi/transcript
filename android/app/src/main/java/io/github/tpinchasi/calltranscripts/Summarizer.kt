@@ -31,6 +31,10 @@ class Summarizer(private val modelFile: File, private val threads: Int) {
         private const val SINGLE_PASS_TOKENS = 5500
         private const val PART_TOKENS = 3000
         private const val TEMPERATURE = 0.2f
+        /** One speaker talking longer than this (in characters, ~500 tokens)
+         *  goes on several lines, so a long call can always be split into
+         *  parts — even if everything got the same speaker. */
+        private const val MAX_LINE_CHARS = 2000
 
         // Summary style (prompt "A" in the bake-off): an overview plus at most
         // five topic-grouped points, in the model's own words. The earlier
@@ -155,8 +159,9 @@ class Summarizer(private val modelFile: File, private val threads: Int) {
         return out
     }
 
-    /** One line per speaker turn, labelled with the speaker's name if renamed,
-     *  else "דובר א/ב/…" (Hebrew labels summarized better than "Speaker 1"). */
+    /** One line per speaker turn (long ones split, see MAX_LINE_CHARS),
+     *  labelled with the speaker's name if renamed, else "דובר א/ב/…"
+     *  (Hebrew labels summarized better than "Speaker 1"). */
     private fun turns(t: Transcript, hebrew: Boolean): List<String> {
         if (t.speakers.isEmpty()) return t.segments.map { it.text }
         val letters = if (hebrew) "אבגדהוזחטי" else "ABCDEFGHIJ"
@@ -168,7 +173,7 @@ class Summarizer(private val modelFile: File, private val threads: Int) {
         val out = mutableListOf<String>()
         var prev: Int? = null
         for (s in t.segments) {
-            if (out.isNotEmpty() && s.speaker == prev) out[out.size - 1] += " " + s.text
+            if (out.isNotEmpty() && s.speaker == prev && out.last().length < MAX_LINE_CHARS) out[out.size - 1] += " " + s.text
             else out += "${label(s.speaker!!)}: ${s.text}"
             prev = s.speaker
         }

@@ -158,6 +158,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                     )
                 }
             }
+            item { Section("Your voice") }
+            item { VoiceSection(settings.language) }
             item { Section("Language") }
             item {
                 Choices(

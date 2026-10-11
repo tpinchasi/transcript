@@ -115,6 +115,9 @@ android {
             useLegacyPackaging = true
             // Both native modules ship the same NDK C++ runtime.
             pickFirsts += "**/libc++_shared.so"
+            // The native code links sherpa-onnx's C API from its .aar, which
+            // ships the library too.
+            pickFirsts += listOf("**/libsherpa-onnx-c-api.so", "**/libonnxruntime.so")
         }
     }
     sourceSets["main"].assets.srcDir(bundledModelDir)

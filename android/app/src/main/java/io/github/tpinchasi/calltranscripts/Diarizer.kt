@@ -1,45 +1,51 @@
 package io.github.tpinchasi.calltranscripts
 
-import android.content.res.AssetManager
-import com.k2fsa.sherpa.onnx.FastClusteringConfig
-import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarization
-import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarizationConfig
-import com.k2fsa.sherpa.onnx.OfflineSpeakerSegmentationModelConfig
-import com.k2fsa.sherpa.onnx.OfflineSpeakerSegmentationPyannoteModelConfig
-import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
+import android.content.Context
+import java.io.File
 
 /** "Who spoke when", via sherpa-onnx — same models and settings as the
- *  desktop app's diarize.py. Models are bundled in assets/diarization/. */
+ *  desktop app's diarize.py. Models are bundled in assets/diarization/.
+ *  Runs in native code straight from the call's [PcmFile] (diarize_jni.cpp):
+ *  a long call doesn't fit in a Java array. */
 object Diarizer {
     // See AUTO_THRESHOLD in diarize.py: sherpa's default over-splits phone audio.
     private const val AUTO_THRESHOLD = 1.15f
 
-    fun run(assets: AssetManager, samples: FloatArray, numSpeakers: Int, threads: Int): List<Turn> {
-        val config = OfflineSpeakerDiarizationConfig(
-            segmentation = OfflineSpeakerSegmentationModelConfig(
-                // 0.25 instead of the default 0.1: 2.4x faster, and 96% of
-                // frames got the same speaker on a test call.
-                pyannote = OfflineSpeakerSegmentationPyannoteModelConfig(
-                    model = "diarization/segmentation.onnx",
-                    windowShiftRatio = 0.25f,
-                ),
-                numThreads = threads,
-            ),
-            embedding = SpeakerEmbeddingExtractorConfig(model = "diarization/embedding.onnx", numThreads = threads),
-            clustering = FastClusteringConfig(
-                numClusters = if (numSpeakers > 0) numSpeakers else -1,
-                threshold = AUTO_THRESHOLD,
-            ),
-            minDurationOn = 0.3f,
-            minDurationOff = 0.5f,
-        )
-        val sd = OfflineSpeakerDiarization(assets, config)
-        try {
-            return sd.process(samples)
-                .map { Turn(it.start.toDouble(), it.end.toDouble(), it.speaker) }
-                .sortedBy { it.start }
-        } finally {
-            sd.release()
-        }
+    init {
+        System.loadLibrary("whisperjni")
     }
+
+    fun run(context: Context, pcm: PcmFile, numSpeakers: Int, threads: Int): List<Turn> {
+        val (segmentation, embedding) = models(context)
+        val r = nativeDiarize(
+            pcm.file.path, segmentation.path, embedding.path,
+            if (numSpeakers > 0) numSpeakers else -1, AUTO_THRESHOLD, threads,
+        ) ?: error("speaker identification failed")
+        return (0 until r.size / 3)
+            .map { Turn(r[3 * it].toDouble(), r[3 * it + 1].toDouble(), r[3 * it + 2].toInt()) }
+            .sortedBy { it.start }
+    }
+
+    /** sherpa's C API reads models from files, so they're copied out of the
+     *  APK once (~30MB): (segmentation, embedding). */
+    fun models(context: Context): Pair<File, File> {
+        val dir = File(context.filesDir, "diarization").apply { mkdirs() }
+        val files = listOf("segmentation.onnx", "embedding.onnx").map { name ->
+            File(dir, name).also { f ->
+                val size = context.assets.openFd("diarization/$name").use { it.length }
+                if (f.length() != size) {
+                    val tmp = File(dir, "$name.tmp")
+                    context.assets.open("diarization/$name").use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                    tmp.renameTo(f)
+                }
+            }
+        }
+        return files[0] to files[1]
+    }
+
+    /** [start, end, speaker] per turn; see diarize_jni.cpp. */
+    @JvmStatic private external fun nativeDiarize(
+        pcmPath: String, segmentation: String, embedding: String,
+        numSpeakers: Int, threshold: Float, threads: Int,
+    ): FloatArray?
 }

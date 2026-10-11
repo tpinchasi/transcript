@@ -5,11 +5,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import org.json.JSONArray
+import java.io.File
 import java.util.concurrent.CancellationException
 
 /**
- * Decode → transcribe (in 5-minute chunks, like the desktop app) → speaker
- * identification → assign speakers. Runs synchronously; call from a worker
+ * Decode (into a [PcmFile] on disk) → transcribe (in 5-minute chunks, like
+ * the desktop app) → speaker identification → assign speakers. Runs synchronously; call from a worker
  * thread.
  *
  * The steps are also used piecemeal by [LiveSession], which transcribes a
@@ -38,29 +39,37 @@ class Pipeline(private val context: Context) {
     ): Transcript {
         progress("Decoding audio…", 0f)
         var t = SystemClock.elapsedRealtime()
-        val samples = AudioDecoder.decode(context, uri)
-        val decodeMs = SystemClock.elapsedRealtime() - t
-        checkCancelled()
+        // One transcription at a time, so one scratch file will do.
+        val file = File(context.cacheDir, "transcribing.pcm").apply { delete() }
+        PcmFile(file).use { pcm ->
+            try {
+                AudioDecoder.decode(context, uri, pcm)
+                val decodeMs = SystemClock.elapsedRealtime() - t
+                checkCancelled()
 
-        t = SystemClock.elapsedRealtime()
-        progress("Loading model…", 0f)
-        val handle = openWhisper(model)
-        val raw = mutableListOf<RawSegment>()
-        try {
-            val chunk = CHUNK_SECONDS * AudioDecoder.SAMPLE_RATE
-            val nChunks = maxOf(1, (samples.size + chunk - 1) / chunk)
-            for (c in 0 until nChunks) {
-                val from = c * chunk
-                raw += transcribePiece(
-                    handle, samples.copyOfRange(from, minOf(samples.size, from + chunk)),
-                    from.toDouble() / AudioDecoder.SAMPLE_RATE, settings, Device.transcriptionThreads(settings),
-                ) { pct -> progress("Transcribing…", (c + pct / 100f) / nChunks) }
+                t = SystemClock.elapsedRealtime()
+                progress("Loading model…", 0f)
+                val handle = openWhisper(model)
+                val raw = mutableListOf<RawSegment>()
+                try {
+                    val chunk = CHUNK_SECONDS * PcmFile.RATE
+                    val nChunks = maxOf(1, (pcm.size + chunk - 1) / chunk)
+                    for (c in 0 until nChunks) {
+                        val from = c * chunk
+                        raw += transcribePiece(
+                            handle, pcm.read(from, minOf(pcm.size, from + chunk)),
+                            from.toDouble() / PcmFile.RATE, settings, Device.transcriptionThreads(settings),
+                        ) { pct -> progress("Transcribing…", (c + pct / 100f) / nChunks) }
+                    }
+                } finally {
+                    closeWhisper(handle)
+                }
+                val transcribeMs = SystemClock.elapsedRealtime() - t
+                return finish(pcm, raw, model, settings, decodeMs, transcribeMs, progress)
+            } finally {
+                file.delete()
             }
-        } finally {
-            closeWhisper(handle)
         }
-        val transcribeMs = SystemClock.elapsedRealtime() - t
-        return finish(samples, raw, model, settings, decodeMs, transcribeMs, progress)
     }
 
     fun openWhisper(model: ModelRef): Long {
@@ -99,7 +108,7 @@ class Pipeline(private val context: Context) {
      * throttling made long calls disproportionately slow.
      */
     fun finish(
-        samples: FloatArray,
+        pcm: PcmFile,
         raw: List<RawSegment>,
         model: ModelRef,
         settings: Settings,
@@ -116,7 +125,7 @@ class Pipeline(private val context: Context) {
             val t = SystemClock.elapsedRealtime()
             try {
                 val threads = minOf(DIARIZATION_THREADS, Device.allowedCores())
-                turns = Diarizer.run(context.assets, samples, settings.speakers, threads)
+                turns = Diarizer.run(context, pcm, settings.speakers, threads)
                 if (turns.isEmpty()) warning = "No speaker labels: no speech detected"
             } catch (e: Exception) {
                 warning = "No speaker labels: ${e.message}"
@@ -130,13 +139,25 @@ class Pipeline(private val context: Context) {
         } else {
             raw.map { Segment(it.start, it.end, it.text) } to emptyList()
         }
+        // Voiceprints, to tell which speaker is the phone's owner (Voice.kt).
+        var voices: List<FloatArray?>? = null
+        if (names.isNotEmpty()) {
+            val t = SystemClock.elapsedRealtime()
+            voices = try {
+                Voice.speakerVoices(context, pcm, segments, names.size)
+            } catch (e: Exception) {
+                null
+            }
+            diarizeMs += SystemClock.elapsedRealtime() - t
+        }
         return Transcript(
             language = settings.language,
             model = model.name.removePrefix("ggml-").removeSuffix(".bin"),
-            duration = samples.size.toDouble() / AudioDecoder.SAMPLE_RATE,
+            duration = pcm.seconds,
             speakers = names,
             warning = warning,
             segments = segments,
+            voices = voices,
             timings = Timings(
                 decodeMs, diarizeMs, transcribeMs, Device.transcriptionThreads(settings),
                 "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})",

@@ -37,6 +37,9 @@ data class Transcript(
     val timings: Timings?,
     /** On-device summary (Summarizer), if one was made. */
     val summary: Summary? = null,
+    /** Each speaker's voiceprint (Voice.kt), by speaker index; null where a
+     *  speaker said too little. Null in transcripts made before voiceprints. */
+    val voices: List<FloatArray?>? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("language", language ?: JSONObject.NULL)
@@ -60,6 +63,11 @@ data class Transcript(
                 put("model", s.model)
                 put("ms", s.ms)
                 put("passes", s.passes)
+            })
+        }
+        voices?.let { v ->
+            put("voices", JSONArray().apply {
+                v.forEach { e -> put(e?.let { JSONArray().apply { it.forEach { x -> put(x.toDouble()) } } } ?: JSONObject.NULL) }
             })
         }
         timings?.let { t ->
@@ -108,6 +116,11 @@ data class Transcript(
                         s.getDouble("start"), s.getDouble("end"), s.getString("text"),
                         if (s.isNull("speaker")) null else s.getInt("speaker"),
                     )
+                },
+                voices = o.optJSONArray("voices")?.let { v ->
+                    List(v.length()) { i ->
+                        v.optJSONArray(i)?.let { e -> FloatArray(e.length()) { e.getDouble(it).toFloat() } }
+                    }
                 },
                 summary = o.optJSONObject("summary")?.let { s ->
                     Summary(s.getString("text"), s.optString("model"), s.optLong("ms"), s.optInt("passes", 1))

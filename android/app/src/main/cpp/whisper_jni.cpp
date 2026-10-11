@@ -14,7 +14,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <numeric>
 #include <string>
 #include <vector>
@@ -22,9 +24,7 @@
 #include "ggml-backend.h"
 #include "whisper.h"
 
-extern "C" {
-#include <libavcodec/avcodec.h>
-}
+#include "aac_growing.h"
 
 #define LOG_TAG "whisperjni"
 
@@ -67,6 +67,68 @@ whisper_context_params context_params() {
     cparams.use_gpu = false;  // CPU only (see CMakeLists.txt)
     return cparams;
 }
+
+jfloatArray to_java(JNIEnv *env, const float *data, size_t n) {
+    jfloatArray a = env->NewFloatArray(jsize(n));
+    if (a && n) env->SetFloatArrayRegion(a, 0, jsize(n), data);
+    return a;
+}
+
+class Resampler {
+public:
+    Resampler(int in_rate, int out_rate) {
+        const int g = std::gcd(in_rate, out_rate);
+        up_ = out_rate / g;
+        down_ = in_rate / g;
+        const double cutoff = 0.95 * std::min(1.0, double(out_rate) / in_rate);  // of input Nyquist
+        half_ = int(8 / cutoff) + 1;  // taps each side
+        taps_ = 2 * half_;
+        table_.resize(up_ * taps_);  // [phase][tap]
+        for (int64_t p = 0; p < up_; ++p) {
+            const double frac = double(p) / up_;
+            for (int k = 0; k < taps_; ++k) {
+                const double d = frac - (k - half_ + 1);
+                const double x = M_PI * cutoff * d;
+                const double sinc = d == 0 ? 1.0 : std::sin(x) / x;
+                const double window = 0.5 + 0.5 * std::cos(M_PI * d / half_);
+                table_[p * taps_ + k] = float(cutoff * sinc * window);
+            }
+        }
+    }
+
+    std::vector<float> process(const float *x, size_t n, bool last) {
+        buf_.insert(buf_.end(), x, x + n);
+        const int64_t end = buf_start_ + int64_t(buf_.size());  // input seen so far
+        const int64_t n_out_total = end * up_ / down_;
+        std::vector<float> out;
+        for (;; ++next_) {
+            const int64_t pos = next_ * down_;
+            const int64_t start = pos / up_ - half_ + 1;
+            // Wait for all the input this output needs, except at the end.
+            if (last ? next_ >= n_out_total : start + taps_ > end) break;
+            const float *h = &table_[(pos % up_) * taps_];
+            float acc = 0;
+            for (int k = 0; k < taps_; ++k) {
+                const int64_t j = start + k;
+                if (j >= 0 && j < end) acc += buf_[j - buf_start_] * h[k];
+            }
+            out.push_back(acc);
+        }
+        // Drop the input that no later output needs.
+        const int64_t keep = std::clamp<int64_t>(next_ * down_ / up_ - half_ + 1, buf_start_, end);
+        buf_.erase(buf_.begin(), buf_.begin() + (keep - buf_start_));
+        buf_start_ = keep;
+        return out;
+    }
+
+private:
+    int64_t up_, down_;
+    int half_, taps_;
+    std::vector<float> table_;
+    std::vector<float> buf_;  // input from buf_start_ on
+    int64_t buf_start_ = 0;
+    int64_t next_ = 0;  // index of the next output sample
+};
 
 }  // namespace
 
@@ -134,123 +196,70 @@ Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeCancel(JNIEnv *, jclas
 }
 
 // Polyphase windowed-sinc resampler: low-passes before decimating, so 48kHz
-// call audio doesn't alias when brought down to 16kHz. In C++ because it's
-// ~250M multiply-adds for a 5-minute call.
+// call audio doesn't alias when brought down to 16kHz. Streams: audio goes
+// in a block at a time and it keeps only the input still needed, so a long
+// call never has to be in memory at once. In C++ because it's ~250M
+// multiply-adds for a 5-minute call.
+JNIEXPORT jlong JNICALL
+Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeResamplerOpen(JNIEnv *, jclass, jint in_rate, jint out_rate) {
+    return reinterpret_cast<jlong>(new Resampler(in_rate, out_rate));
+}
+
+// Returns the output for the input so far (all of it if `last`).
 JNIEXPORT jfloatArray JNICALL
 Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeResample(
-        JNIEnv *env, jclass, jfloatArray input, jint in_rate, jint out_rate) {
-    const jsize n_in = env->GetArrayLength(input);
-    const int g = std::gcd(in_rate, out_rate);
-    const long up = out_rate / g, down = in_rate / g;
-    const double cutoff = 0.95 * std::min(1.0, double(out_rate) / in_rate);  // of input Nyquist
-    const int half = int(8 / cutoff) + 1;  // taps each side
-    const int taps = 2 * half;
-    std::vector<float> table(up * taps);  // [phase][tap]
-    for (long p = 0; p < up; ++p) {
-        const double frac = double(p) / up;
-        for (int k = 0; k < taps; ++k) {
-            const double d = frac - (k - half + 1);
-            const double x = M_PI * cutoff * d;
-            const double sinc = d == 0 ? 1.0 : std::sin(x) / x;
-            const double window = 0.5 + 0.5 * std::cos(M_PI * d / half);
-            table[p * taps + k] = float(cutoff * sinc * window);
-        }
-    }
-    const long n_out = long(n_in) * up / down;
-    std::vector<float> out(n_out);
+        JNIEnv *env, jclass, jlong handle, jfloatArray input, jboolean last) {
+    const jsize n = env->GetArrayLength(input);
     jfloat *x = env->GetFloatArrayElements(input, nullptr);
-    for (long i = 0; i < n_out; ++i) {
-        const long pos = i * down;
-        const long start = pos / up - half + 1;
-        const float *h = &table[(pos % up) * taps];
-        float acc = 0;
-        for (int k = 0; k < taps; ++k) {
-            const long j = start + k;
-            if (j >= 0 && j < n_in) acc += x[j] * h[k];
-        }
-        out[i] = acc;
-    }
+    const std::vector<float> out = reinterpret_cast<Resampler *>(handle)->process(x, n, last);
     env->ReleaseFloatArrayElements(input, x, JNI_ABORT);
-    jfloatArray result = env->NewFloatArray(jsize(n_out));
-    env->SetFloatArrayRegion(result, 0, jsize(n_out), out.data());
+    return to_java(env, out.data(), out.size());
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeResamplerFree(JNIEnv *, jclass, jlong handle) {
+    delete reinterpret_cast<Resampler *>(handle);
+}
+
+// Decoding of a call recording that's still being written (aac_growing.c).
+// asc: the AAC AudioSpecificConfig (the recorder's fixed settings, read from
+// an earlier finished recording).
+JNIEXPORT jlong JNICALL
+Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeGrowingOpen(JNIEnv *env, jclass, jbyteArray jasc) {
+    std::vector<uint8_t> asc(env->GetArrayLength(jasc));
+    env->GetByteArrayRegion(jasc, 0, jsize(asc.size()), reinterpret_cast<jbyte *>(asc.data()));
+    return reinterpret_cast<jlong>(growing_aac_open(asc.data(), int(asc.size())));
+}
+
+// Mono float PCM, at the stream's sample rate, of the audio written since
+// the last call; null if the file can't be opened.
+JNIEXPORT jfloatArray JNICALL
+Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeGrowingDecode(
+        JNIEnv *env, jclass, jlong handle, jstring jpath, jboolean final) {
+    const char *path = env->GetStringUTFChars(jpath, nullptr);
+    float *samples = nullptr;
+    int64_t n = 0;
+    const int rc = growing_aac_decode(reinterpret_cast<GrowingAac *>(handle), path, final, &samples, &n);
+    env->ReleaseStringUTFChars(jpath, path);
+    if (rc != 0) return nullptr;
+    jfloatArray result = to_java(env, samples, size_t(n));
+    free(samples);
     return result;
 }
 
-// Decodes an MP4/M4A recording that is still being written: Samsung's call
-// recorder streams AAC frames into the file during the call and only adds
-// the MP4 index ("moov") at hang-up, so normal decoders refuse the file.
-// FFmpeg's AAC decoder finds where each frame ends by itself, so this skips
-// to the raw audio ("mdat" payload) and decodes every complete frame.
-//
-// asc: the AAC AudioSpecificConfig (the recorder's fixed settings, read from
-// an earlier finished recording). Returns mono float PCM at the stream's
-// sample rate, without the first `skip` samples (already returned by an
-// earlier call); a trailing half-written frame is left for the next call.
-JNIEXPORT jfloatArray JNICALL
-Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeDecodeGrowingMp4(
-        JNIEnv *env, jclass, jstring jpath, jbyteArray jasc, jlong skip) {
-    const char *path = env->GetStringUTFChars(jpath, nullptr);
-    FILE *f = fopen(path, "rb");
-    env->ReleaseStringUTFChars(jpath, path);
-    if (!f) return nullptr;
-    fseek(f, 0, SEEK_END);
-    const long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    std::vector<uint8_t> d(n + AV_INPUT_BUFFER_PADDING_SIZE, 0);
-    const long got = static_cast<long>(fread(d.data(), 1, n, f));
-    fclose(f);
+JNIEXPORT jlong JNICALL
+Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeGrowingOffset(JNIEnv *, jclass, jlong handle) {
+    return growing_aac_offset(reinterpret_cast<GrowingAac *>(handle));
+}
 
-    // Find the mdat box. While recording, its size field is 1 ("64-bit size
-    // follows") with the 64-bit size not yet filled in: a 16-byte header.
-    long off = 0, end = got;
-    bool found = false;
-    while (off + 8 <= got) {
-        const uint32_t size = (uint32_t(d[off]) << 24) | (uint32_t(d[off + 1]) << 16) | (uint32_t(d[off + 2]) << 8) | d[off + 3];
-        if (memcmp(&d[off + 4], "mdat", 4) == 0) {
-            const long header = size == 1 ? 16 : 8;
-            if (size > 1 && off + size <= got) end = off + size;  // finished file: stop at the box's end
-            off += header;
-            found = true;
-            break;
-        }
-        if (size < 8) break;
-        off += size;
-    }
-    if (!found || off >= end) return env->NewFloatArray(0);
+JNIEXPORT void JNICALL
+Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeGrowingResumeAt(JNIEnv *, jclass, jlong handle, jlong offset) {
+    growing_aac_resume_at(reinterpret_cast<GrowingAac *>(handle), offset);
+}
 
-    const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_AAC);
-    AVCodecContext *ctx = avcodec_alloc_context3(codec);
-    const jsize asc_len = env->GetArrayLength(jasc);
-    ctx->extradata = static_cast<uint8_t *>(av_mallocz(asc_len + AV_INPUT_BUFFER_PADDING_SIZE));
-    env->GetByteArrayRegion(jasc, 0, asc_len, reinterpret_cast<jbyte *>(ctx->extradata));
-    ctx->extradata_size = asc_len;
-    std::vector<float> out;
-    if (avcodec_open2(ctx, codec, nullptr) == 0) {
-        AVPacket *pkt = av_packet_alloc();
-        AVFrame *frame = av_frame_alloc();
-        // One packet with all the audio; the decoder takes a frame at a time.
-        if (av_new_packet(pkt, static_cast<int>(end - off)) == 0) {
-            memcpy(pkt->data, &d[off], end - off);
-            avcodec_send_packet(ctx, pkt);
-            long seen = 0;
-            // Stops at the first error — normally the half-written last frame.
-            while (avcodec_receive_frame(ctx, frame) == 0) {
-                const int channels = frame->ch_layout.nb_channels;
-                for (int i = 0; i < frame->nb_samples; ++i, ++seen) {
-                    if (seen < skip) continue;
-                    float s = 0;
-                    for (int c = 0; c < channels; ++c) s += reinterpret_cast<float *>(frame->extended_data[c])[i];
-                    out.push_back(s / channels);
-                }
-            }
-        }
-        av_frame_free(&frame);
-        av_packet_free(&pkt);
-    }
-    avcodec_free_context(&ctx);
-    jfloatArray result = env->NewFloatArray(static_cast<jsize>(out.size()));
-    env->SetFloatArrayRegion(result, 0, static_cast<jsize>(out.size()), out.data());
-    return result;
+JNIEXPORT void JNICALL
+Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeGrowingFree(JNIEnv *, jclass, jlong handle) {
+    growing_aac_free(reinterpret_cast<GrowingAac *>(handle));
 }
 
 JNIEXPORT jstring JNICALL

@@ -19,7 +19,16 @@ data class Recording(
     val time: LocalDateTime
         get() = parsed?.second ?: LocalDateTime.ofEpochSecond(addedSec, 0, java.time.OffsetDateTime.now().offset)
 
-    // Samsung names call recordings "<contact>_YYMMDD_HHMMSS.m4a".
+    /** Who the call was with, from the file name: the contact's name, or the
+     *  number if they're not a contact. Null if the name isn't Samsung's. */
+    val contact: String?
+        get() = parsed?.first
+            ?.filterNot { it in "\u200E\u200F\u202A\u202B\u202C\u202D\u202E" }  // direction marks around numbers
+            ?.removePrefix("שיחה ")?.removePrefix("Call ")?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+    // Samsung names call recordings "<contact>_YYMMDD_HHMMSS.m4a" (with
+    // "שיחה " / "Call " in front of the contact on some versions).
     private val parsed: Pair<String, LocalDateTime>? by lazy {
         val m = Regex("""^(.+?)_(\d{6}_\d{6})(?:_\d+)?\.\w+$""").find(fileName) ?: return@lazy null
         val time = runCatching {

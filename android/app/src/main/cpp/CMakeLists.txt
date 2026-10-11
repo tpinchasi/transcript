@@ -63,11 +63,38 @@ ExternalProject_Add(
     BUILD_BYPRODUCTS ${FFMPEG_PREFIX}/lib/libavcodec.a ${FFMPEG_PREFIX}/lib/libavutil.a
 )
 
-add_library(whisperjni SHARED whisper_jni.cpp)
+# Incremental decoding of a recording that's still being written. Uses
+# FFmpeg's internal decoder interface (see aac_growing.c), so it's built
+# against FFmpeg's source tree and generated config.h.
+ExternalProject_Get_Property(ffmpeg_aac SOURCE_DIR BINARY_DIR)
+add_library(aac_growing STATIC aac_growing.c)
+add_dependencies(aac_growing ffmpeg_aac)
+target_include_directories(aac_growing PRIVATE ${SOURCE_DIR} ${BINARY_DIR})
+
+# sherpa-onnx's C API, for speaker identification straight from the audio
+# file on disk (diarize_jni.cpp). The library is the one in the sherpa-onnx
+# .aar the app already ships (fetched by build.gradle.kts — keep the version
+# in step with sherpaVersion there); the header is from the same release.
+set(SHERPA_VERSION 1.13.8)
+set(SHERPA_DIR ${CMAKE_BINARY_DIR}/sherpa)
+set(SHERPA_AAR ${CMAKE_CURRENT_SOURCE_DIR}/../../../libs/sherpa-onnx-${SHERPA_VERSION}.aar)
+if(NOT EXISTS ${SHERPA_AAR})
+    message(FATAL_ERROR "${SHERPA_AAR} is missing: build once more, or run ./gradlew fetchNativeDeps")
+endif()
+file(ARCHIVE_EXTRACT INPUT ${SHERPA_AAR} DESTINATION ${SHERPA_DIR}
+    PATTERNS jni/${ANDROID_ABI}/libsherpa-onnx-c-api.so)
+file(DOWNLOAD
+    https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v${SHERPA_VERSION}/sherpa-onnx/c-api/c-api.h
+    ${SHERPA_DIR}/include/sherpa-onnx/c-api/c-api.h
+    EXPECTED_HASH SHA256=2a1b95084be8fd1deb3228fcad2fd3f7f0258b64582f7402281ec174c7b7f4ce)
+add_library(sherpa_c_api SHARED IMPORTED)
+set_target_properties(sherpa_c_api PROPERTIES
+    IMPORTED_LOCATION ${SHERPA_DIR}/jni/${ANDROID_ABI}/libsherpa-onnx-c-api.so
+    INTERFACE_INCLUDE_DIRECTORIES ${SHERPA_DIR}/include)
+
+add_library(whisperjni SHARED whisper_jni.cpp diarize_jni.cpp)
 target_compile_features(whisperjni PRIVATE cxx_std_17)
-add_dependencies(whisperjni ffmpeg_aac)
-target_include_directories(whisperjni PRIVATE ${FFMPEG_PREFIX}/include)
-target_link_libraries(whisperjni PRIVATE whisper ggml
+target_link_libraries(whisperjni PRIVATE whisper ggml aac_growing sherpa_c_api
     ${FFMPEG_PREFIX}/lib/libavcodec.a ${FFMPEG_PREFIX}/lib/libavutil.a m android log)
 # Keep FFmpeg's symbols private to this library.
 target_link_options(whisperjni PRIVATE -Wl,--exclude-libs,ALL)

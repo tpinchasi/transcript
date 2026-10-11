@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
@@ -23,6 +24,7 @@ class TranscribeService : Service() {
         private const val ACTION_CANCEL = "cancel"
         private const val EXTRA_IDS = "ids"
         private const val EXTRA_SUMMARY_ONLY = "summary_only"
+        private const val EXTRA_NAMES_ONLY = "names_only"
         private const val EXTRA_AUTO = "auto"
         private const val ACTION_CALL = "call"
         private const val EXTRA_CALL_START = "call_start"
@@ -58,6 +60,17 @@ class TranscribeService : Service() {
             )
         }
 
+        /** Name the speakers of already transcribed recordings (after the
+         *  owner's voice was set). */
+        fun nameSpeakers(context: Context, ids: List<Long>) {
+            context.startForegroundService(
+                Intent(context, TranscribeService::class.java)
+                    .setAction(ACTION_ENQUEUE)
+                    .putExtra(EXTRA_IDS, ids.toLongArray())
+                    .putExtra(EXTRA_NAMES_ONLY, true),
+            )
+        }
+
         fun cancel(context: Context) {
             context.startService(Intent(context, TranscribeService::class.java).setAction(ACTION_CANCEL))
         }
@@ -81,15 +94,26 @@ class TranscribeService : Service() {
     @Volatile private var pipeline: Pipeline? = null
     @Volatile private var summarizer: Summarizer? = null
     @Volatile private var callStartMs = 0L
+    @Volatile private var liveSession: LiveSession? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannels(this)
-        startForeground(
-            NOTIF_PROGRESS, progressNotification("Starting…", null, 0f),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-        )
+        try {
+            startForeground(
+                NOTIF_PROGRESS, progressNotification("Starting…", null, 0f),
+                // No daily time limit (see AndroidManifest.xml).
+                if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        } catch (e: Exception) {
+            // Android refused (e.g. a time limit): don't crash. Anything not
+            // done is picked up next time, as after-call recordings are.
+            Log.e(TAG, "can't run in the foreground", e)
+            synchronized(Jobs) { if (!workerRunning) stopSelf(startId) }
+            return START_NOT_STICKY
+        }
         synchronized(Jobs) {
             lastStartId = startId
             when (intent?.action) {
@@ -98,19 +122,28 @@ class TranscribeService : Service() {
                     if (intent.getBooleanExtra(EXTRA_SUMMARY_ONLY, false)) {
                         Jobs.summaryOnly.value = Jobs.summaryOnly.value + ids
                     }
+                    if (intent.getBooleanExtra(EXTRA_NAMES_ONLY, false)) {
+                        Jobs.namesOnly.value = Jobs.namesOnly.value + ids
+                    }
                     if (intent.getBooleanExtra(EXTRA_AUTO, false)) {
                         Jobs.autoQueued.value = Jobs.autoQueued.value + ids
                     }
                     Jobs.queue.value = (Jobs.queue.value + ids.filter { it != Jobs.running.value?.recordingId }).distinct()
                 }
                 ACTION_CALL -> {
-                    // Jump the queue: the call's audio is being written now.
-                    callStartMs = intent.getLongExtra(EXTRA_CALL_START, System.currentTimeMillis())
-                    Jobs.queue.value = listOf(Jobs.LIVE_CALL) + (Jobs.queue.value - Jobs.LIVE_CALL)
+                    // Switching to a waiting call (or back) also reports "off
+                    // hook"; the running session already follows every call
+                    // until the phone is idle.
+                    if (liveSession?.followingCall != true) {
+                        // Jump the queue: the call's audio is being written now.
+                        callStartMs = intent.getLongExtra(EXTRA_CALL_START, System.currentTimeMillis())
+                        Jobs.queue.value = listOf(Jobs.LIVE_CALL) + (Jobs.queue.value - Jobs.LIVE_CALL)
+                    }
                 }
                 ACTION_CANCEL -> {
                     Jobs.queue.value = emptyList()
                     Jobs.summaryOnly.value = emptySet()
+                    Jobs.namesOnly.value = emptySet()
                     pipeline?.cancel()
                     summarizer?.cancel()
                 }
@@ -153,10 +186,15 @@ class TranscribeService : Service() {
                 val summaryOnly = synchronized(Jobs) {
                     (recording.id in Jobs.summaryOnly.value).also { Jobs.summaryOnly.value = Jobs.summaryOnly.value - recording.id }
                 }
-                if (summaryOnly) {
+                val namesOnly = synchronized(Jobs) {
+                    (recording.id in Jobs.namesOnly.value).also { Jobs.namesOnly.value = Jobs.namesOnly.value - recording.id }
+                }
+                if (namesOnly) {
+                    nameSpeakers(recording)
+                } else if (summaryOnly) {
                     Store.load(this, recording)?.let { summarize(recording, it, Settings.load(this), force = true) }
                 } else {
-                    transcribe(recording)
+                    transcribe(recording, auto)
                 }
             }
         } finally {
@@ -164,7 +202,10 @@ class TranscribeService : Service() {
         }
     }
 
-    private fun transcribe(recording: Recording) {
+    /** Transcribes, then summarizes, a recording. Automatic runs give up on a
+     *  recording after two runs that were cut short (see Store.startAttempt),
+     *  so a call that crashes the app isn't retried again and again. */
+    private fun transcribe(recording: Recording, auto: Boolean) {
         val settings = Settings.load(this)
         val model = Models.active(this, settings)
         if (model == null) {
@@ -172,10 +213,18 @@ class TranscribeService : Service() {
             Jobs.changes.value++
             return
         }
+        val cutShort = Store.startAttempt(this, recording)
+        if (auto && cutShort >= 2) {
+            Log.w(TAG, "giving up on ${recording.fileName}: $cutShort runs cut short")
+            Store.saveError(this, recording, "The app stopped twice while transcribing this call. Tap Transcribe to try again.")
+            Store.endAttempt(this, recording)
+            Jobs.changes.value++
+            return
+        }
         val p = Pipeline(this)
         pipeline = p
         try {
-            val transcript = p.run(recording.uri, model, settings, progressFor(recording))
+            val transcript = Voice.label(this, p.run(recording.uri, model, settings, progressFor(recording)), recording)
             // Save (and show) the transcript first; the summary follows.
             Store.save(this, recording, transcript)
             Jobs.changes.value++
@@ -188,6 +237,7 @@ class TranscribeService : Service() {
             Log.e(TAG, "failed ${recording.fileName}", e)
             Store.saveError(this, recording, e.message ?: e.toString())
         } finally {
+            Store.endAttempt(this, recording)
             pipeline = null
             Jobs.changes.value++
         }
@@ -209,14 +259,20 @@ class TranscribeService : Service() {
                     .notify(NOTIF_PROGRESS, progressNotification(stage, "Call in progress", fraction))
             }
         }
+        // Each call's transcript is saved as soon as it's ready (a waiting
+        // call can end long before the session does); summaries follow after
+        // the session, as the summary model is too big to run during a call.
+        val done = mutableListOf<LiveSession.Result>()
         try {
-            val result = LiveSession(this, settings, model, p).run(callStartMs, progress) ?: return
+            val session = LiveSession(this, settings, model, p)
+            liveSession = session
+            session.run(callStartMs, progress) { r ->
+                val result = r.copy(transcript = Voice.label(this, r.transcript, r.recording))
+                Store.save(this, result.recording, result.transcript)
+                Jobs.changes.value++
+                done += result
+            }
             Jobs.liveNeedsFileAccess.value = false
-            Store.save(this, result.recording, result.transcript)
-            Jobs.changes.value++
-            pipeline = null
-            summarize(result.recording, result.transcript, settings, force = false)
-            notifyDone(result.recording)
         } catch (e: CancellationException) {
             Log.i(TAG, "live transcription cancelled")
         } catch (e: LiveSession.NoAccessException) {
@@ -226,7 +282,28 @@ class TranscribeService : Service() {
         } catch (e: Throwable) {
             Log.e(TAG, "live transcription failed", e)
         } finally {
+            liveSession = null
             pipeline = null
+            Jobs.changes.value++
+        }
+        for (r in done) {
+            summarize(r.recording, r.transcript, settings, force = false)
+            notifyDone(r.recording)
+        }
+    }
+
+    /** Names the speakers of a transcribed call by the owner's voice. */
+    private fun nameSpeakers(recording: Recording) {
+        val t = Store.load(this, recording) ?: return
+        try {
+            progressFor(recording)("Naming speakers…", 0f)
+            val withVoices = Voice.withVoices(this, t, recording)
+            // Re-read in case it changed meanwhile (e.g. speakers renamed).
+            val latest = Store.load(this, recording) ?: t
+            Store.save(this, recording, Voice.label(this, latest.copy(voices = withVoices.voices), recording))
+        } catch (e: Throwable) {
+            Log.e(TAG, "naming speakers failed ${recording.fileName}", e)
+        } finally {
             Jobs.changes.value++
         }
     }
