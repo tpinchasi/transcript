@@ -158,6 +158,44 @@ fun SettingsScreen(onBack: () -> Unit) {
                     )
                 }
             }
+            item {
+                // Gemma's vision part: reads pictures and documents in chats.
+                val m = Models.visionModel
+                val file = remember(tick, installed) { Models.visionModelFile(context) }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ModelRow(
+                        m,
+                        installed = file != null,
+                        deletable = file != null,
+                        selected = file != null,
+                        progress = downloads[m.file],
+                        onSelect = {},
+                        onDownload = { Models.download(context, m); tick++ },
+                        onDelete = { file?.delete(); tick++ },
+                    )
+                    Text(
+                        "Reads the text in pictures and PDFs (an invitation's date and place) in WhatsApp chats, " +
+                            "on the phone, with the summary model. One-time 950MB download.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Keep the model loaded after a summary", style = MaterialTheme.typography.titleSmall)
+                    Choices(
+                        listOf(0 to "No", 5 to "5 min", 15 to "15 min", 60 to "1 hour"),
+                        settings.keepModelMinutes,
+                    ) { update(settings.copy(keepModelMinutes = it)) }
+                    Text(
+                        "Loading it takes 5–10 seconds and about 3GB of memory. Kept loaded, the next summary " +
+                            "starts right away; it's freed early if the phone runs low on memory or a call starts.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             item { Section("Your voice") }
             item { VoiceSection(settings.language) }
             item { Section("Language") }

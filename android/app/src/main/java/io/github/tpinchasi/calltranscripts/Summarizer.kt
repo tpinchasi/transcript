@@ -1,6 +1,7 @@
 package io.github.tpinchasi.calltranscripts
 
 import android.os.SystemClock
+import android.util.Log
 import io.github.tpinchasi.calltranscripts.llama.LlamaLib
 import java.io.File
 import java.time.format.DateTimeFormatter
@@ -23,7 +24,12 @@ import java.util.concurrent.CancellationException
  * parts (about 7-8 minutes) at speaker turns; each part is summarized, and
  * the part summaries are combined into one, in rounds if needed.
  */
-class Summarizer(private val modelFile: File, private val threads: Int) {
+class Summarizer(
+    private val modelFile: File,
+    private val threads: Int,
+    /** Keep the model loaded this long afterwards (SummaryModel). */
+    private val keepMs: Long = 0,
+) {
     companion object {
         const val CONTEXT_TOKENS = 8192
         private const val MAX_OUTPUT_TOKENS = 900
@@ -69,9 +75,127 @@ class Summarizer(private val modelFile: File, private val threads: Int) {
 **Next steps:** what needs doing or was planned, and when. If none, "None"."""
 
         private const val PART_FORMAT_EN = """List the important details from this part of the call: 4 to 10 short points, each with a concrete detail (name, date, month, number or company), and what anyone said they'd do. Only what was said."""
+
+        // WhatsApp messages (Chats.kt): the call summary's style, with the
+        // next steps as reminders with a due time the app schedules
+        // (Chats.parseTasks reads the "תזכורות"/"Reminders" lines back).
+        // The user's own instructions for the contact (ContactProfile) go in
+        // {criteria} and after the format (see withProfile).
+        private const val SYSTEM_CHAT_HE = """אתה מסכם הודעות WhatsApp ומוציא מהן תזכורות, בעברית.
+- סיכום הוא לא שחזור: אל תעבור על ההודעות אחת אחרי השנייה, ואל תצטט.
+- כתוב במילים שלך מה קרה, מה הוחלט ומה מחכה למישהו, כמו שהיית מספר לחבר.
+- קבץ לפי נושאים, לא לפי הסדר. דלג על ברכות, אימוג'ים ושיחת חולין.
+- כתוב רק דברים שעולים מההודעות. אם משהו לא ברור, השמט אותו.
+- "אני" הוא בעל הטלפון. הודעות קוליות תומללו אוטומטית ויש בהן מילים שגויות."""
+
+        /** The reminders line, for messages and calls (replacing a call
+         *  summary's "להמשך"): {in} is where it was said. "All, even small
+         *  ones" because without it Gemma dropped some ("buy flowers and wine
+         *  on the way", every time), tried on sample Hebrew calls and chats. */
+        /** Events get their own section: listed with the reminders, Gemma
+         *  left out the wedding of an invitation (nothing to "do"); on their
+         *  own it listed them, with their times. */
+        private const val EVENTS_HE = """**אירועים:** אירועים שנקבעו או שאני מוזמן אליהם (חתונה, פגישה, ביקור, תור), שורה לכל אירוע, בצורה: "- מה | מועד", עם התאריך והשעה. אם אין — "אין"."""
+        private const val EVENTS_EN = """**Events:** events that were set or that I'm invited to (a wedding, a meeting, a visit, an appointment), one line per event, as: "- What | when", with the date and time. If none, "None"."""
+
+        private const val REMINDERS_HE = """**תזכורות:** {criteria}, כל הבקשות בלי לדלג, גם קטנות (למשל לקנות משהו בדרך), שורה לכל תזכורת — גם כמה בקשות באותו משפט, כל אחת בשורה משלה — בצורה: "- מי: מה לעשות | מועד". "מי" הוא "אני" או שם האדם; בקשה שמופנית למי שקורא (למשל "נא לאשר הגעה" בהזמנה) היא שלי. המועד בצורה YYYY-MM-DD HH:MM, או YYYY-MM-DD בלי שעה, ורק אם נאמר {in}; ליד מילים כמו "מחר" או "יום שלישי" כתוב בסוגריים מרובעים התאריך שלהן — העתק אותו משם. אם משהו צריך להיעשות לקראת אירוע (פגישה, ביקור, חתונה), המועד הוא של האירוע. אם אין מועד, השמט את "| מועד". אם אין — "אין"."""
+
+        private const val FORMAT_CHAT_HE = """כתוב במבנה הזה, וקצר ככל האפשר:
+**בקצרה:** 1 עד 3 משפטים — על מה ההודעות ומה המצב.
+**עיקרי הדברים:** עד 5 נקודות, אחת לכל נושא, כל אחת עד 15 מילים. כלול שמות, תאריכים ומספרים חשובים.
+""" + EVENTS_HE + "\n" + REMINDERS_HE
+
+
+        private const val CRITERIA_HE = "כל דבר שמישהו ביקש שייעשה או הבטיח לעשות"
+        private const val MY_CRITERIA_HE = "רק דברים מהסוג שביקשתי: "
+        private const val MY_FOCUS_HE = "בחלקים \"בקצרה\" ו\"עיקרי הדברים\", התמקד במה שחשוב לי: "
+        private const val PART_ALSO_HE = "שים לב במיוחד ל: "
+
+        private const val PART_FORMAT_CHAT_HE = """כתוב רשימה של הפרטים החשובים שעלו בחלק הזה של ההודעות: 4 עד 10 נקודות קצרות, כל אחת עם פרט קונקרטי (שם, תאריך, מספר, מקום או חברה), וכן כל מה שמישהו ביקש שייעשה או הבטיח לעשות, ומי. כתוב רק מה שנכתב."""
+
+        private const val SYSTEM_CHAT_EN = """You summarize WhatsApp messages and pick out reminders from them.
+- A summary is not a retelling: don't walk through the messages one by one, and don't quote.
+- Say in your own words what happened, what was decided and what's waiting on someone, as if telling a friend.
+- Group by topic, not by order. Skip greetings, emoji and small talk.
+- Only write what comes from the messages. If something is unclear, leave it out.
+- "Me" is the phone's owner. Voice messages were transcribed automatically and have wrong words."""
+
+        private const val REMINDERS_EN = """**Reminders:** {criteria}, all of them without skipping any, even small ones (e.g. buying something on the way), one line per reminder — several requests in one sentence each get their own line — as: "- Who: what to do | when". "Who" is "Me" or the person's name; a request to whoever reads it (e.g. "please RSVP" in an invitation) is mine. "When" as YYYY-MM-DD HH:MM, or YYYY-MM-DD without a time, and only if {in}; words like "tomorrow" or "Tuesday" have their date after them in square brackets — copy it from there. If something is to be done for an event (a meeting, a visit, a wedding), the time is the event's. If there's no time, leave out "| when". If none, "None"."""
+
+        private const val FORMAT_CHAT_EN = """Write in this structure, as short as possible:
+**In short:** 1 to 3 sentences — what the messages are about and where things stand.
+**Main points:** up to 5 points, one per topic, each at most 15 words. Include important names, dates and numbers.
+""" + EVENTS_EN + "\n" + REMINDERS_EN
+
+
+        private const val CRITERIA_EN = "everything someone asked to be done or promised to do"
+        private const val MY_CRITERIA_EN = "only things of the kind I asked for: "
+        private const val MY_FOCUS_EN = "In \"In short\" and \"Main points\", focus on what matters to me: "
+        private const val PART_ALSO_EN = "Pay special attention to: "
+
+        private const val PART_FORMAT_CHAT_EN = """List the important details from this part of the messages: 4 to 10 short points, each with a concrete detail (name, date, number, place or company), and everything someone asked to be done or promised to do, and who. Only what was written."""
+
+        private val CALL_HE = Style(
+            SYSTEM_HE, FORMAT_HE, PART_FORMAT_HE, "תמלול השיחה:",
+            { i, n -> "זהו חלק $i מתוך $n של התמלול:" }, { "### חלק $it" },
+            "להלן פרטים מחלקים עוקבים של השיחה:",
+            "להלן רשימות מכל חלקי השיחה, לפי הסדר. כתוב מהן סיכום אמיתי וקצר של כל השיחה, ושמור על שמות, תאריכים ומספרים:",
+        )
+        private val CALL_EN = Style(
+            SYSTEM_EN, FORMAT_EN, PART_FORMAT_EN, "Transcript:",
+            { i, n -> "This is part $i of $n of the transcript:" }, { "### Part $it" },
+            "Here are details from consecutive parts of the call:",
+            "Here are notes from all parts of the call, in order. Write a real, short summary of the whole call from them, keeping names, dates and numbers:",
+        )
+        private val CHAT_HE = Style(
+            SYSTEM_CHAT_HE, FORMAT_CHAT_HE, PART_FORMAT_CHAT_HE, "ההודעות:",
+            { i, n -> "זהו חלק $i מתוך $n של ההודעות:" }, { "### חלק $it" },
+            "להלן פרטים מחלקים עוקבים של ההודעות:",
+            "להלן רשימות מכל חלקי ההודעות, לפי הסדר. כתוב מהן סיכום אמיתי וקצר של הכול, ושמור על שמות, תאריכים, מספרים ותזכורות:",
+        )
+        private val CHAT_EN = Style(
+            SYSTEM_CHAT_EN, FORMAT_CHAT_EN, PART_FORMAT_CHAT_EN, "Messages:",
+            { i, n -> "This is part $i of $n of the messages:" }, { "### Part $it" },
+            "Here are details from consecutive parts of the messages:",
+            "Here are notes from all parts of the messages, in order. Write a real, short summary of everything from them, keeping names, dates, numbers and reminders:",
+        )
+
+        /** The prompts of a chat summary done in one pass: system, user. (To
+         *  try the prompt out on a computer; see ChatsTest.) */
+        fun chatPrompt(header: String, lines: List<String>, hebrew: Boolean, focus: String, remind: String): Pair<String, String> =
+            Prompts(withProfile(if (hebrew) CHAT_HE else CHAT_EN, hebrew, call = false, focus.trim(), remind.trim()), header)
+                .let { it.system to it.single(lines.joinToString("\n")) }
+
+        /** The same for a call, with its header (see header()). */
+        fun callPrompt(header: String, lines: List<String>, hebrew: Boolean, focus: String, remind: String): Pair<String, String> =
+            Prompts(withProfile(if (hebrew) CALL_HE else CALL_EN, hebrew, call = true, focus.trim(), remind.trim()), header)
+                .let { it.system to it.single(lines.joinToString("\n")) }
+
+        /** `base` with the user's instructions for the contact (ContactProfile)
+         *  and the reminders line: a call's "next steps" become reminders too. */
+        private fun withProfile(base: Style, hebrew: Boolean, call: Boolean, focus: String, remind: String): Style {
+            val criteria = if (remind.isEmpty()) (if (hebrew) CRITERIA_HE else CRITERIA_EN)
+            else (if (hebrew) MY_CRITERIA_HE else MY_CRITERIA_EN) + remind.replace('\n', ' ')
+            val where = when {
+                hebrew -> if (call) "בשיחה" else "בהודעות"
+                else -> if (call) "the call says it" else "the messages say it"
+            }
+            val withReminders = if (call) {
+                base.format.substringBeforeLast("\n") + "\n" + (if (hebrew) EVENTS_HE + "\n" + REMINDERS_HE else EVENTS_EN + "\n" + REMINDERS_EN)
+            } else {
+                base.format
+            }
+            val format = withReminders.replace("{criteria}", criteria).replace("{in}", where) +
+                (if (focus.isEmpty()) "" else "\n" + (if (hebrew) MY_FOCUS_HE else MY_FOCUS_EN) + focus.replace('\n', ' '))
+            // Parts become notes first: keep what the user cares about in them.
+            val also = listOf(focus, remind).filter { it.isNotEmpty() }.joinToString("; ") { it.replace('\n', ' ') }
+            val partFormat = if (also.isEmpty()) base.partFormat else base.partFormat + " " + (if (hebrew) PART_ALSO_HE else PART_ALSO_EN) + also
+            return base.copy(format = format, partFormat = partFormat)
+        }
     }
 
-    data class Result(val text: String, val model: String, val ms: Long, val passes: Int)
+    /** `loadMs`: of `ms`, loading the model (0 if it was still loaded). */
+    data class Result(val text: String, val model: String, val ms: Long, val passes: Int, val loadMs: Long = 0)
 
     @Volatile private var handle = 0L
     @Volatile private var cancelled = false
@@ -81,21 +205,50 @@ class Summarizer(private val modelFile: File, private val threads: Int) {
         handle.takeIf { it != 0L }?.let { LlamaLib.nativeCancel(it) }
     }
 
+    /** `profile`: what the user said about the contact; `me`: the owner's
+     *  name, as the transcript's speakers are named (Voice.kt), if set. */
     fun summarize(
         recording: Recording,
         transcript: Transcript,
+        profile: ContactProfile,
+        me: String,
+        progress: (stage: String, fraction: Float) -> Unit,
+    ): Result {
+        val hebrew = transcript.language == "he" || transcript.segments.joinToString(" ") { it.text }
+            .let { t -> t.count { it in '֐'..'׿' } > t.count { it in 'A'..'z' } }
+        // Date words get their dates, as in messages (Chats.annotateDates).
+        val day = recording.time.toLocalDate()
+        val lines = turns(transcript, hebrew).map { Chats.annotateDates(it, day) }
+        val style = withProfile(if (hebrew) CALL_HE else CALL_EN, hebrew, call = true, profile.focus.trim(), profile.remind.trim())
+        return run(style, header(recording, transcript, hebrew, profile.about, me), lines, progress)
+    }
+
+    /** Summary and reminders of WhatsApp messages: `lines` from
+     *  Chats.summaryInput; `focus` and `remind` the user's own instructions
+     *  for this contact (ContactProfile), if any. */
+    fun summarizeChat(
+        header: String,
+        lines: List<String>,
+        hebrew: Boolean,
+        focus: String,
+        remind: String,
+        progress: (stage: String, fraction: Float) -> Unit,
+    ): Result = run(withProfile(if (hebrew) CHAT_HE else CHAT_EN, hebrew, call = false, focus.trim(), remind.trim()), header, lines, progress)
+
+
+
+    private fun run(
+        style: Style,
+        header: String,
+        lines: List<String>,
         progress: (stage: String, fraction: Float) -> Unit,
     ): Result {
         val t0 = SystemClock.elapsedRealtime()
-        val hebrew = transcript.language == "he" || transcript.segments.joinToString(" ") { it.text }
-            .let { t -> t.count { it in '֐'..'׿' } > t.count { it in 'A'..'z' } }
-        progress("Loading summary model…", 0f)
-        val h = LlamaLib.nativeLoad(modelFile.path)
-        require(h != 0L) { "Couldn't load ${modelFile.name} — is the file complete?" }
+        if (!SummaryModel.loaded) progress("Loading summary model…", 0f)
+        val (h, loadMs) = SummaryModel.acquire(modelFile)
         handle = h
         try {
-            val p = Prompts(hebrew, header(recording, transcript, hebrew))
-            val lines = turns(transcript, hebrew)
+            val p = Prompts(style, header)
             val all = lines.joinToString("\n")
             var passes = 0
             fun chat(user: String, stage: String, base: Float, span: Float): String {
@@ -129,15 +282,12 @@ class Summarizer(private val modelFile: File, private val threads: Int) {
                 }
                 chat(p.combine(notes.joinToString("\n\n")), "Combining parts…", 0.8f, 0.2f)
             }
-            return Result(
-                text,
-                modelFile.name.removeSuffix(".gguf"),
-                SystemClock.elapsedRealtime() - t0,
-                passes,
-            )
+            val ms = SystemClock.elapsedRealtime() - t0
+            Log.i("Summarizer", "${lines.size} lines, $passes passes: ${ms}ms (loading ${loadMs}ms)")
+            return Result(text, modelFile.name.removeSuffix(".gguf"), ms, passes, loadMs)
         } finally {
             handle = 0L
-            LlamaLib.nativeFree(h)
+            SummaryModel.release(keepMs)
         }
     }
 
@@ -180,34 +330,44 @@ class Summarizer(private val modelFile: File, private val threads: Int) {
         return out
     }
 
-    private fun header(r: Recording, t: Transcript, hebrew: Boolean): String {
-        val date = r.time.format(DateTimeFormatter.ofPattern("d MMMM yyyy", if (hebrew) Locale.forLanguageTag("he") else Locale.ENGLISH))
-        return if (hebrew) "פרטי השיחה: שיחת טלפון עם ${r.title}, $date, משך ${formatTime(t.duration)} דקות."
-        else "Call details: phone call with ${r.title}, $date, length ${formatTime(t.duration)}."
+    private fun header(r: Recording, t: Transcript, hebrew: Boolean, about: String, me: String): String {
+        val locale = if (hebrew) Locale.forLanguageTag("he") else Locale.ENGLISH
+        val date = r.time.format(DateTimeFormatter.ofPattern("d MMMM yyyy", locale))
+        // The day as reminders' times are asked for (YYYY-MM-DD).
+        val day = r.time.format(DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd", locale))
+        val who = about.trim().replace('\n', ' ')
+        return if (hebrew) "פרטי השיחה: שיחת טלפון עם ${r.title}, $date ($day), משך ${formatTime(t.duration)} דקות." +
+            (if (me.isNotBlank()) " \"אני\" (בעל הטלפון) הוא $me." else "") +
+            (if (who.isNotEmpty()) "\nמי זה ${r.title}: $who" else "")
+        else "Call details: phone call with ${r.title}, $date ($day), length ${formatTime(t.duration)}." +
+            (if (me.isNotBlank()) " \"Me\" (the phone's owner) is $me." else "") +
+            (if (who.isNotEmpty()) "\nWho ${r.title} is: $who" else "")
     }
 
-    private class Prompts(hebrew: Boolean, val header: String) {
-        val system = if (hebrew) SYSTEM_HE else SYSTEM_EN
-        private val he = hebrew
-        private val format = if (hebrew) FORMAT_HE else FORMAT_EN
-        private val partFormat = if (hebrew) PART_FORMAT_HE else PART_FORMAT_EN
+    /** The wording that differs between summarizing a call and messages. */
+    private data class Style(
+        val system: String,
+        val format: String,
+        val partFormat: String,
+        /** Heading of the input in a single pass. */
+        val input: String,
+        val part: (i: Int, n: Int) -> String,
+        val partHeading: (i: Int) -> String,
+        val merge: String,
+        val combine: String,
+    )
 
-        fun single(transcript: String) =
-            "$header\n\n${if (he) "תמלול השיחה:" else "Transcript:"}\n$transcript\n\n$format"
+    private class Prompts(private val s: Style, val header: String) {
+        val system = s.system
 
-        fun part(i: Int, n: Int, text: String) =
-            "$header\n\n" + (if (he) "זהו חלק $i מתוך $n של התמלול:" else "This is part $i of $n of the transcript:") +
-                "\n$text\n\n$partFormat"
+        fun single(text: String) = "$header\n\n${s.input}\n$text\n\n${s.format}"
 
-        fun labelPart(i: Int, notes: String) = (if (he) "### חלק $i" else "### Part $i") + "\n$notes"
+        fun part(i: Int, n: Int, text: String) = "$header\n\n" + s.part(i, n) + "\n$text\n\n${s.partFormat}"
 
-        fun merge(notes: String) =
-            "$header\n\n" + (if (he) "להלן פרטים מחלקים עוקבים של השיחה:" else "Here are details from consecutive parts of the call:") +
-                "\n$notes\n\n$partFormat"
+        fun labelPart(i: Int, notes: String) = s.partHeading(i) + "\n$notes"
 
-        fun combine(notes: String) =
-            "$header\n\n" + (if (he) "להלן רשימות מכל חלקי השיחה, לפי הסדר. כתוב מהן סיכום אמיתי וקצר של כל השיחה, ושמור על שמות, תאריכים ומספרים:"
-            else "Here are notes from all parts of the call, in order. Write a real, short summary of the whole call from them, keeping names, dates and numbers:") +
-                "\n$notes\n\n$format"
+        fun merge(notes: String) = "$header\n\n" + s.merge + "\n$notes\n\n${s.partFormat}"
+
+        fun combine(notes: String) = "$header\n\n" + s.combine + "\n$notes\n\n${s.format}"
     }
 }

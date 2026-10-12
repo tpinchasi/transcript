@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -28,9 +29,15 @@ class TranscribeService : Service() {
         private const val EXTRA_AUTO = "auto"
         private const val ACTION_CALL = "call"
         private const val EXTRA_CALL_START = "call_start"
+        private const val ACTION_CHAT = "chat"
+        private const val EXTRA_CHAT = "chat"
+        private const val EXTRA_SINCE = "since"
         const val CHANNEL_PROGRESS = "progress"
         const val CHANNEL_DONE = "done"
         private const val NOTIF_PROGRESS = 1
+        /** While the summary model is kept loaded with nothing to do: check
+         *  for new work this often. */
+        private const val IDLE_POLL_MS = 1000L
 
         fun enqueue(context: Context, ids: List<Long>, auto: Boolean = false) {
             context.startForegroundService(
@@ -71,6 +78,19 @@ class TranscribeService : Service() {
             )
         }
 
+        /** WhatsApp: transcribe new voice messages (of all followed chats if
+         *  `chat` is null), then summarize `chat`'s messages from `since` on
+         *  — or, `auto`, the ones after its last summary. */
+        fun chat(context: Context, chat: String?, since: Long = 0, auto: Boolean = false) {
+            context.startForegroundService(
+                Intent(context, TranscribeService::class.java)
+                    .setAction(ACTION_CHAT)
+                    .putExtra(EXTRA_CHAT, chat)
+                    .putExtra(EXTRA_SINCE, since)
+                    .putExtra(EXTRA_AUTO, auto),
+            )
+        }
+
         fun cancel(context: Context) {
             context.startService(Intent(context, TranscribeService::class.java).setAction(ACTION_CANCEL))
         }
@@ -93,10 +113,27 @@ class TranscribeService : Service() {
     private var lastStartId = 0
     @Volatile private var pipeline: Pipeline? = null
     @Volatile private var summarizer: Summarizer? = null
+    @Volatile private var imageReader: ImageReader? = null
     @Volatile private var callStartMs = 0L
     @Volatile private var liveSession: LiveSession? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    /** Memory is short: free the summary model now rather than when its time is up. */
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) {
+            SummaryModel.keepUntil = 0
+            SummaryModel.freeIfIdle()
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        SummaryModel.keepUntil = 0
+        SummaryModel.freeIfIdle()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannels(this)
@@ -140,12 +177,21 @@ class TranscribeService : Service() {
                         Jobs.queue.value = listOf(Jobs.LIVE_CALL) + (Jobs.queue.value - Jobs.LIVE_CALL)
                     }
                 }
+                ACTION_CHAT -> {
+                    val job = Jobs.ChatJob(
+                        intent.getStringExtra(EXTRA_CHAT), intent.getLongExtra(EXTRA_SINCE, 0), intent.getBooleanExtra(EXTRA_AUTO, false),
+                    )
+                    Jobs.chats.value = Jobs.chats.value.filter { it.chat != job.chat } + job
+                }
                 ACTION_CANCEL -> {
                     Jobs.queue.value = emptyList()
+                    Jobs.chats.value = emptyList()
                     Jobs.summaryOnly.value = emptySet()
                     Jobs.namesOnly.value = emptySet()
                     pipeline?.cancel()
                     summarizer?.cancel()
+                    imageReader?.cancel()
+                    SummaryModel.keepUntil = 0  // and free the summary model
                 }
             }
             if (!workerRunning) {
@@ -159,21 +205,43 @@ class TranscribeService : Service() {
     private fun work() {
         val wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CallTranscripts:transcribe")
+            .apply { setReferenceCounted(false) }
         wakeLock.acquire(6 * 60 * 60 * 1000L)
+        var idleShownUntil = 0L
         try {
             while (true) {
-                val id = synchronized(Jobs) {
-                    val next = Jobs.queue.value.firstOrNull()
-                    if (next == null) {
-                        workerRunning = false
-                        Jobs.running.value = null
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf(lastStartId)
-                        return
-                    }
-                    Jobs.queue.value = Jobs.queue.value.drop(1)
-                    next
+                // Call recordings first, then WhatsApp chats. With nothing
+                // left, wait while the summary model is kept loaded.
+                val job: Any? = synchronized(Jobs) {
+                    Jobs.queue.value.firstOrNull()?.also { Jobs.queue.value = Jobs.queue.value.drop(1) }
+                        ?: Jobs.chats.value.firstOrNull()?.also { Jobs.chats.value = Jobs.chats.value.drop(1) }
+                        ?: if (SummaryModel.warm()) null else run {
+                            SummaryModel.freeIfIdle()
+                            workerRunning = false
+                            Jobs.running.value = null
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelf(lastStartId)
+                            return
+                        }
                 }
+                if (job == null) {
+                    // Waiting costs no CPU: let the phone sleep meanwhile.
+                    wakeLock.release()
+                    Jobs.running.value = null
+                    if (idleShownUntil != SummaryModel.keepUntil) {
+                        idleShownUntil = SummaryModel.keepUntil
+                        getSystemService(NotificationManager::class.java).notify(NOTIF_PROGRESS, modelLoadedNotification(idleShownUntil))
+                    }
+                    Thread.sleep(IDLE_POLL_MS)
+                    continue
+                }
+                wakeLock.acquire(6 * 60 * 60 * 1000L)
+                idleShownUntil = 0L
+                if (job is Jobs.ChatJob) {
+                    chat(job)
+                    continue
+                }
+                val id = job as Long
                 if (id == Jobs.LIVE_CALL) {
                     transcribeLive()
                     continue
@@ -245,6 +313,8 @@ class TranscribeService : Service() {
 
     /** Transcribes the call that's going on now (see LiveSession). */
     private fun transcribeLive() {
+        // A call is going on: don't hold gigabytes of memory meanwhile.
+        SummaryModel.freeIfIdle()
         val settings = Settings.load(this)
         val model = Models.active(this, settings) ?: return
         val p = Pipeline(this)
@@ -308,6 +378,151 @@ class TranscribeService : Service() {
         }
     }
 
+    /** WhatsApp messages (Chats.kt): find and transcribe voice messages,
+     *  then summarize. A voice message that fails keeps its error; a failed
+     *  summary leaves the chat as it was. */
+    private fun chat(job: Jobs.ChatJob) {
+        val settings = Settings.load(this)
+        val progress = progressForChat(job.chat)
+        try {
+            progress("Finding voice messages…", 0f)
+            if (Chats.matchVoiceFiles(this) + Chats.matchMediaFiles(this) > 0) Jobs.changes.value++
+            // Automatic: everything after the last summary (the watermark).
+            val since = if (job.auto && job.chat != null) (Chats.load(this, job.chat)?.watermark ?: 0L) + 1 else job.since
+            val chat = job.chat?.let { Chats.load(this, it) }
+            if (job.auto && chat != null && Chats.waitingForVoice(chat, since)) {
+                Log.i(TAG, "${job.chat}: waiting for a voice message's file")
+                ChatSummaryJob.schedule(this, chat.name, 60_000)
+                return
+            }
+            transcribeVoice(job.copy(since = since), settings, progress)
+            readMedia(job.copy(since = since), settings, progress)
+            job.chat?.let { summarizeChat(it, since, settings, progress) }
+        } catch (e: CancellationException) {
+            Log.i(TAG, "cancelled WhatsApp ${job.chat}")
+        } catch (e: Throwable) {
+            Log.e(TAG, "failed WhatsApp ${job.chat}", e)
+        } finally {
+            pipeline = null
+            summarizer = null
+            Jobs.changes.value++
+        }
+    }
+
+    private fun transcribeVoice(job: Jobs.ChatJob, settings: Settings, progress: (String, Float) -> Unit) {
+        val chats = job.chat?.let { listOfNotNull(Chats.load(this, it)) } ?: Chats.all(this)
+        val todo = chats.flatMap { c ->
+            c.messages.filter { m ->
+                m.time >= job.since && m.voice?.file != null && m.voice.transcript == null && m.voice.error == null
+            }.map { c.name to it }
+        }
+        if (todo.isEmpty()) return
+        val model = Models.active(this, settings) ?: return
+        val p = Pipeline(this)
+        pipeline = p
+        val handle = p.openWhisper(model)
+        try {
+            todo.forEachIndexed { i, (name, m) ->
+                progress("Transcribing voice message ${i + 1} of ${todo.size}…", i.toFloat() / todo.size)
+                val voice = try {
+                    val text = p.transcribeText(handle, Uri.fromFile(java.io.File(Chats.voiceDir(this), m.voice!!.file!!)), settings)
+                    m.voice.copy(transcript = text)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "voice message failed: ${m.voice?.file}", e)
+                    m.voice!!.copy(error = "Couldn't transcribe: ${e.message ?: e}")
+                }
+                Chats.updateMessage(this, name, m) { it.copy(voice = voice) }
+                Jobs.changes.value++
+            }
+        } finally {
+            p.closeWhisper(handle)
+            pipeline = null
+        }
+    }
+
+    /** Pictures and documents: their text, by Gemma's vision part. */
+    private fun readMedia(job: Jobs.ChatJob, settings: Settings, progress: (String, Float) -> Unit) {
+        val chats = job.chat?.let { listOfNotNull(Chats.load(this, it)) } ?: Chats.all(this)
+        val todo = chats.flatMap { c ->
+            c.messages.filter { m ->
+                m.time >= job.since && m.media?.file != null && m.media.text == null && m.media.error == null
+            }.map { c.name to it }
+        }
+        if (todo.isEmpty()) return
+        val model = Models.summaryModelFile(this) ?: return
+        val vision = Models.visionModelFile(this) ?: return
+        val r = ImageReader(model, vision, Device.transcriptionThreads(settings), settings.keepModelMinutes * 60_000L)
+        imageReader = r
+        try {
+            val results = r.read(todo.map { (_, m) -> java.io.File(Chats.mediaDir(this), m.media!!.file!!) }, progress)
+            todo.zip(results).forEach { (item, result) ->
+                val (name, m) = item
+                Chats.updateMessage(this, name, m) {
+                    it.copy(media = it.media!!.copy(
+                        text = result.getOrNull(),
+                        error = result.exceptionOrNull()?.let { e -> "Couldn't read it: ${e.message ?: e}" },
+                    ))
+                }
+            }
+        } finally {
+            imageReader = null
+            Jobs.changes.value++
+        }
+    }
+
+    private fun summarizeChat(name: String, since: Long, settings: Settings, progress: (String, Float) -> Unit) {
+        val modelFile = Models.summaryModelFile(this) ?: return
+        val chat = Chats.load(this, name) ?: return
+        val messages = chat.messages.filter { it.time >= since }
+        if (messages.isEmpty()) return
+        val hebrew = Chats.isHebrew(messages)
+        val profile = Profiles.load(this, name)
+        val (header, lines) = Chats.summaryInput(chat, messages, hebrew, profile.about)
+        val s = Summarizer(modelFile, Device.transcriptionThreads(settings), settings.keepModelMinutes * 60_000L)
+        summarizer = s
+        val r = s.summarizeChat(header, lines, hebrew, profile.focus, profile.remind, progress)
+        val (text, tasks) = Chats.parseTasks(r.text)
+        Chats.saveSummary(
+            this, name,
+            ChatSummary(text, r.model, r.ms, r.passes, messages.first().time, messages.last().time, messages.size, r.loadMs),
+            tasks,
+        )
+        notifyChatDone(name)
+    }
+
+    private fun progressForChat(chat: String?): (String, Float) -> Unit {
+        val title = chat ?: "WhatsApp voice messages"
+        var lastUpdate = 0L
+        return { stage, fraction ->
+            Jobs.running.value = Jobs.Running(Jobs.CHAT, title, stage, fraction, chat = chat ?: "")
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastUpdate > 1000) {
+                lastUpdate = now
+                getSystemService(NotificationManager::class.java)
+                    .notify(NOTIF_PROGRESS, progressNotification(stage, title, fraction))
+            }
+        }
+    }
+
+    private fun notifyChatDone(chat: String) {
+        val intent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(MainActivity.EXTRA_CHAT, chat)
+        val open = PendingIntent.getActivity(
+            this, chat.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = Notification.Builder(this, CHANNEL_DONE)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Summary ready")
+            .setContentText(chat)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(2_000_000 + (chat.hashCode() and 0xFFFF), n)
+    }
+
     private fun progressFor(recording: Recording): (String, Float) -> Unit {
         var lastUpdate = 0L
         return { stage, fraction ->
@@ -327,13 +542,19 @@ class TranscribeService : Service() {
     private fun summarize(recording: Recording, transcript: Transcript, settings: Settings, force: Boolean) {
         if (!force && !settings.summaries) return
         val modelFile = Models.summaryModelFile(this) ?: return
-        val s = Summarizer(modelFile, Device.transcriptionThreads(settings))
+        val s = Summarizer(modelFile, Device.transcriptionThreads(settings), settings.keepModelMinutes * 60_000L)
         summarizer = s
         try {
-            val r = s.summarize(recording, transcript, progressFor(recording))
+            // The contact's About text, and their reminders list (Chats), by
+            // their name in the user's contacts.
+            val contact = recording.contact?.let { settings.contactFor(it) ?: it } ?: recording.title
+            val profile = Profiles.load(this, contact)
+            val r = s.summarize(recording, transcript, profile, Voice.load(this).name, progressFor(recording))
+            val (text, tasks) = Chats.parseTasks(r.text)
             // Re-read in case the transcript changed meanwhile (e.g. speakers renamed).
             val latest = Store.load(this, recording) ?: transcript
-            Store.save(this, recording, latest.copy(summary = Summary(r.text, r.model, r.ms, r.passes)))
+            Store.save(this, recording, latest.copy(summary = Summary(text, r.model, r.ms, r.passes)))
+            Chats.saveCallReminders(this, contact, recording, tasks)
         } catch (e: CancellationException) {
             Log.i(TAG, "summary cancelled ${recording.fileName}")
         } catch (e: Throwable) {
@@ -352,6 +573,24 @@ class TranscribeService : Service() {
             this, recording?.id?.toInt() ?: 0, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+    }
+
+    /** Nothing to do, the summary model kept loaded for the next summary. */
+    private fun modelLoadedNotification(until: Long): Notification {
+        val free = PendingIntent.getService(
+            this, 1, Intent(this, TranscribeService::class.java).setAction(ACTION_CANCEL),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val time = java.time.Instant.ofEpochMilli(until).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+            .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        return Notification.Builder(this, CHANNEL_PROGRESS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Summary model ready")
+            .setContentText("Kept loaded until $time, so the next summary starts right away")
+            .setOngoing(true)
+            .setContentIntent(openAppIntent(null))
+            .addAction(Notification.Action.Builder(null, "Free now", free).build())
+            .build()
     }
 
     private fun progressNotification(stage: String, title: String?, fraction: Float): Notification {

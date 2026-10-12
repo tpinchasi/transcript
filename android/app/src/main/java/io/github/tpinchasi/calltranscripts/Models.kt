@@ -40,6 +40,17 @@ object Models {
     fun summaryModelFile(context: Context): File? =
         File(dir(context), summaryModel.file).takeIf { it.exists() }
 
+    /** Gemma's vision part (from the same official repository), for
+     *  reading pictures and documents in WhatsApp chats (ImageReader). */
+    val visionModel = ModelInfo(
+        "gemma-4-E4B-it-mmproj.gguf", "Gemma 4 E4B — pictures", 946,
+        "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/main/gemma-4-E4B-it-mmproj.gguf",
+        "Reads pictures and documents (invitations, notices) in WhatsApp chats",
+    )
+
+    fun visionModelFile(context: Context): File? =
+        File(dir(context), visionModel.file).takeIf { it.exists() }
+
     fun dir(context: Context): File = context.getExternalFilesDir("models")!!.apply { mkdirs() }
 
     /** Models built into this APK (see bundleModel in app/build.gradle.kts). */

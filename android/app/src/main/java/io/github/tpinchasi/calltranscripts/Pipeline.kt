@@ -84,6 +84,26 @@ class Pipeline(private val context: Context) {
         WhisperLib.nativeFree(handle)
     }
 
+    /** The text of a short recording (a WhatsApp voice message), with an
+     *  already open whisper `handle`: no speakers, no timings. */
+    fun transcribeText(handle: Long, uri: Uri, settings: Settings): String {
+        val file = File(context.cacheDir, "voice.pcm").apply { delete() }
+        PcmFile(file).use { pcm ->
+            try {
+                AudioDecoder.decode(context, uri, pcm)
+                val chunk = CHUNK_SECONDS * PcmFile.RATE
+                return (0 until pcm.size step chunk).flatMap { from ->
+                    transcribePiece(
+                        handle, pcm.read(from, minOf(pcm.size, from + chunk)),
+                        from.toDouble() / PcmFile.RATE, settings, Device.transcriptionThreads(settings),
+                    ) {}
+                }.joinToString(" ") { it.text }
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
     /** Whisper over one piece of audio starting `offset` seconds into the call. */
     fun transcribePiece(
         handle: Long,

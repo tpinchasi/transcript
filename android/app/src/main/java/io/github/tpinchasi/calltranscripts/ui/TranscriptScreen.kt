@@ -74,7 +74,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.tpinchasi.calltranscripts.Chats
 import io.github.tpinchasi.calltranscripts.Jobs
+import io.github.tpinchasi.calltranscripts.Profiles
 import io.github.tpinchasi.calltranscripts.Models
 import io.github.tpinchasi.calltranscripts.Recording
 import io.github.tpinchasi.calltranscripts.Recordings
@@ -152,6 +154,10 @@ fun TranscriptScreen(recordingId: Long, onBack: () -> Unit) {
     }
 
     var renaming by remember { mutableStateOf<Int?>(null) }
+    // The contact as in the user's contacts: their About text and reminders.
+    val contact = remember(r) { r?.let { rec -> rec.contact?.let { Settings.load(context).contactFor(it) ?: it } ?: rec.title } ?: "" }
+    var profile by remember(contact) { mutableStateOf(Profiles.load(context, contact)) }
+    var editingProfile by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var follow by remember { mutableStateOf(true) }
 
@@ -166,7 +172,7 @@ fun TranscriptScreen(recordingId: Long, onBack: () -> Unit) {
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
-                    // Always transcribe calls with this contact from now on.
+                    // Your contacts: always transcribe their calls, save their WhatsApp messages.
                     r?.contact?.let { c ->
                         var marked by remember(c) { mutableStateOf(c in Settings.load(context).autoContacts) }
                         IconButton(onClick = {
@@ -175,7 +181,7 @@ fun TranscriptScreen(recordingId: Long, onBack: () -> Unit) {
                         }) {
                             Icon(
                                 if (marked) Icons.Default.Star else Icons.Default.StarBorder,
-                                if (marked) "Stop always transcribing $c" else "Always transcribe calls with $c",
+                                if (marked) "Remove $c from your contacts" else "Add $c to your contacts",
                             )
                         }
                     }
@@ -232,6 +238,8 @@ fun TranscriptScreen(recordingId: Long, onBack: () -> Unit) {
             }
             HorizontalDivider()
             LazyColumn(state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+                // One item (the list's scrolling counts on it): the summary,
+                // this call's reminders, and what the user said about the contact.
                 item {
                     val busy = running?.takeIf { it.recordingId == r.id }
                     SummaryCard(
@@ -242,6 +250,18 @@ fun TranscriptScreen(recordingId: Long, onBack: () -> Unit) {
                         modelReady = remember(changes) { Models.summaryModelFile(context) != null },
                         onSummarize = { TranscribeService.summarize(context, listOf(r.id)) },
                     )
+                    val reminders = remember(contact, changes) {
+                        Chats.load(context, contact)?.tasks?.filter { it.source == Chats.callSource(r) }.orEmpty()
+                    }
+                    if (reminders.isNotEmpty()) {
+                        RemindersCard(reminders, direction) { task, done ->
+                            Chats.setTask(context, contact, task, done)
+                            Jobs.changes.value++
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    ProfileCard(contact, profile) { editingProfile = true }
+                    Spacer(Modifier.height(12.dp))
                 }
                 item { Header(t, follow, { follow = it }, onRename = { renaming = it }) }
                 itemsIndexed(turnList) { _, turn ->
@@ -250,6 +270,14 @@ fun TranscriptScreen(recordingId: Long, onBack: () -> Unit) {
                         TurnView(t, turn, current, onSeek = ::seek, onRename = { renaming = it })
                     }
                 }
+            }
+        }
+
+        if (editingProfile) {
+            ProfileDialog(contact, profile, onDismiss = { editingProfile = false }) {
+                Profiles.save(context, contact, it)
+                profile = it
+                editingProfile = false
             }
         }
 
@@ -361,7 +389,7 @@ private fun SummaryCard(
 }
 
 /** Renders the model's light markdown: **bold** spans, "*"/"-" bullets. */
-private fun summaryLines(text: String): List<AnnotatedString> =
+fun summaryLines(text: String): List<AnnotatedString> =
     text.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.map { raw ->
         val line = raw.trimStart().let {
             if (it.startsWith("* ") || it.startsWith("- ")) "•  " + it.drop(2).trimStart() else it

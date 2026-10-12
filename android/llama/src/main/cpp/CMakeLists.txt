@@ -15,6 +15,8 @@ set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
 set(LLAMA_BUILD_COMMON ON CACHE BOOL "" FORCE)  # chat templates
+set(LLAMA_BUILD_MTMD ON CACHE BOOL "" FORCE)    # reading pictures (Gemma's vision part)
+set(MTMD_VIDEO OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -41,5 +43,5 @@ FetchContent_MakeAvailable(llama)
 
 add_library(llamajni SHARED llama_jni.cpp)
 target_compile_features(llamajni PRIVATE cxx_std_17)
-target_link_libraries(llamajni PRIVATE llama llama-common android log)
+target_link_libraries(llamajni PRIVATE llama llama-common mtmd android log)
 target_link_options(llamajni PRIVATE -Wl,--exclude-libs,ALL)

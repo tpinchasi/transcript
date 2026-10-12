@@ -85,6 +85,19 @@ else
   info "no summary model on this Mac — download it in the app (Settings → Summaries)"
 fi
 
+# 5. Gemma's vision part (~950MB, for pictures and documents in chats), likewise.
+VISION="$HOME/.cache/slm-models/gemma4-e4b-mmproj.gguf"
+vdest="/sdcard/Android/data/$PKG/files/models/gemma-4-E4B-it-mmproj.gguf"
+if [[ -f "$VISION" ]]; then
+  if [[ "$("$ADB" shell "stat -c %s '$vdest' 2>/dev/null" | tr -d '\r' || true)" == "$(stat -f %z "$VISION")" ]]; then
+    ok "vision model already on the phone"
+  else
+    info "copying vision model to the phone (950MB)..."
+    "$ADB" push "$VISION" "$vdest" >/dev/null
+    ok "vision model copied"
+  fi
+fi
+
 "$ADB" shell am start -n "$PKG/.MainActivity" >/dev/null
 echo
 echo "Done — the app is open on the phone. See README.md for the phone settings it needs."

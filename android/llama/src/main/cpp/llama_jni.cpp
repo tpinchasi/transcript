@@ -1,5 +1,6 @@
 // JNI bridge to llama.cpp for LlamaLib.kt: load a chat model, count
-// tokens, and run one system+user turn.
+// tokens, and run one system+user turn — of text, or of text and a picture
+// (with the model's vision part, mtmd, loaded too).
 //
 // Text crosses the boundary as UTF-8 byte arrays rather than Java strings:
 // JNI's "modified UTF-8" mangles characters outside the BMP (e.g. emoji),
@@ -20,6 +21,8 @@
 #include "chat.h"
 #include "common.h"
 #include "llama.h"
+#include "mtmd.h"
+#include "mtmd-helper.h"
 
 #define LOG_TAG "llamajni"
 
@@ -29,6 +32,7 @@ struct Model {
     llama_model *model;
     common_chat_templates_ptr templates;
     std::atomic<bool> cancel{false};
+    mtmd_context *vision = nullptr;  // see nativeLoadVision
 };
 
 std::string to_string(JNIEnv *env, jbyteArray bytes) {
@@ -75,6 +79,7 @@ Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeLoad(JNIEnv *env, 
 JNIEXPORT void JNICALL
 Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeFree(JNIEnv *, jclass, jlong handle) {
     auto *m = reinterpret_cast<Model *>(handle);
+    if (m->vision) mtmd_free(m->vision);
     m->templates.reset();
     llama_model_free(m->model);
     delete m;
@@ -92,14 +97,14 @@ Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeCountTokens(
     return static_cast<jint>(common_tokenize(llama_model_get_vocab(m->model), to_string(env, text), false, true).size());
 }
 
-// One chat turn. progress(phase, done, total): phase 0 = reading the
-// prompt (done/total tokens), phase 1 = writing (tokens so far, max).
-// Returns the reply as UTF-8 bytes, or null if cancelled.
-JNIEXPORT jbyteArray JNICALL
-Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeChat(
-        JNIEnv *env, jclass, jlong handle, jbyteArray system, jbyteArray user,
-        jint max_tokens, jint n_ctx, jint threads, jfloat temperature, jobject listener) {
-    auto *m = reinterpret_cast<Model *>(handle);
+// One chat turn, of text (rgb == nullptr) or of text and a picture
+// (`user` holds the media marker where the picture goes). progress(phase,
+// done, total): phase 0 = reading the prompt (done/total tokens), phase 1 =
+// writing (tokens so far, max). Returns the reply as UTF-8 bytes, or null
+// if cancelled.
+static jbyteArray chat(JNIEnv *env, Model *m, jbyteArray system, jbyteArray user,
+                       int nx, int ny, jbyteArray rgb,
+                       jint max_tokens, jint n_ctx, jint threads, jfloat temperature, jobject listener) {
     m->cancel = false;
     const llama_vocab *vocab = llama_model_get_vocab(m->model);
 
@@ -123,12 +128,39 @@ Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeChat(
         return nullptr;
     }
 
-    std::vector<llama_token> tokens = common_tokenize(vocab, chat.prompt, false, true);
-    if (llama_vocab_get_add_bos(vocab) && (tokens.empty() || tokens[0] != llama_vocab_bos(vocab))) {
-        tokens.insert(tokens.begin(), llama_vocab_bos(vocab));
+    // The prompt: text tokens, or text and picture chunks.
+    std::vector<llama_token> tokens;
+    mtmd_input_chunks *chunks = nullptr;
+    size_t n_prompt;
+    if (rgb) {
+        if (!m->vision) {
+            throw_java(env, "the vision model isn't loaded");
+            return nullptr;
+        }
+        std::vector<unsigned char> pixels(static_cast<size_t>(env->GetArrayLength(rgb)));
+        env->GetByteArrayRegion(rgb, 0, static_cast<jsize>(pixels.size()), reinterpret_cast<jbyte *>(pixels.data()));
+        mtmd_bitmap *bitmap = mtmd_bitmap_init(nx, ny, pixels.data());
+        chunks = mtmd_input_chunks_init();
+        mtmd_input_text text{chat.prompt.c_str(), true, true};
+        const mtmd_bitmap *bitmaps[] = {bitmap};
+        int32_t r = mtmd_tokenize(m->vision, chunks, &text, bitmaps, 1);
+        mtmd_bitmap_free(bitmap);
+        if (r != 0) {
+            mtmd_input_chunks_free(chunks);
+            throw_java(env, "couldn't read the picture (" + std::to_string(r) + ")");
+            return nullptr;
+        }
+        n_prompt = mtmd_helper_get_n_tokens(chunks);
+    } else {
+        tokens = common_tokenize(vocab, chat.prompt, false, true);
+        if (llama_vocab_get_add_bos(vocab) && (tokens.empty() || tokens[0] != llama_vocab_bos(vocab))) {
+            tokens.insert(tokens.begin(), llama_vocab_bos(vocab));
+        }
+        n_prompt = tokens.size();
     }
-    if (static_cast<int>(tokens.size()) + max_tokens > n_ctx) {
-        throw_java(env, "prompt too long: " + std::to_string(tokens.size()) + " tokens");
+    if (static_cast<int>(n_prompt) + max_tokens > n_ctx) {
+        if (chunks) mtmd_input_chunks_free(chunks);
+        throw_java(env, "prompt too long: " + std::to_string(n_prompt) + " tokens");
         return nullptr;
     }
 
@@ -139,6 +171,7 @@ Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeChat(
     cparams.n_threads_batch = threads;
     llama_context *ctx = llama_init_from_model(m->model, cparams);
     if (!ctx) {
+        if (chunks) mtmd_input_chunks_free(chunks);
         throw_java(env, "couldn't create a llama context (out of memory?)");
         return nullptr;
     }
@@ -151,12 +184,21 @@ Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeChat(
 
     std::string out;
     bool ok = true;
-    // Read the prompt in batches.
-    for (size_t i = 0; i < tokens.size() && ok; i += cparams.n_batch) {
-        if (m->cancel) { ok = false; break; }
-        const int n = std::min<int>(cparams.n_batch, static_cast<int>(tokens.size() - i));
-        if (llama_decode(ctx, llama_batch_get_one(tokens.data() + i, n)) != 0) ok = false;
-        progress(0, static_cast<int>(i + n), static_cast<int>(tokens.size()));
+    if (chunks) {
+        // Picture and text together (mtmd encodes the picture, then decodes).
+        progress(0, 0, static_cast<int>(n_prompt));
+        llama_pos n_past = 0;
+        if (mtmd_helper_eval_chunks(m->vision, ctx, chunks, 0, 0, cparams.n_batch, true, &n_past) != 0) ok = false;
+        mtmd_input_chunks_free(chunks);
+        progress(0, static_cast<int>(n_prompt), static_cast<int>(n_prompt));
+    } else {
+        // Read the prompt in batches.
+        for (size_t i = 0; i < tokens.size() && ok; i += cparams.n_batch) {
+            if (m->cancel) { ok = false; break; }
+            const int n = std::min<int>(cparams.n_batch, static_cast<int>(tokens.size() - i));
+            if (llama_decode(ctx, llama_batch_get_one(tokens.data() + i, n)) != 0) ok = false;
+            progress(0, static_cast<int>(i + n), static_cast<int>(tokens.size()));
+        }
     }
     // Write the reply token by token.
     for (int i = 0; ok && i < max_tokens; ++i) {
@@ -191,6 +233,52 @@ Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeChat(
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "reply parsing failed, using raw text: %s", e.what());
     }
     return to_bytes(env, out);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeChat(
+        JNIEnv *env, jclass, jlong handle, jbyteArray system, jbyteArray user,
+        jint max_tokens, jint n_ctx, jint threads, jfloat temperature, jobject listener) {
+    return chat(env, reinterpret_cast<Model *>(handle), system, user, 0, 0, nullptr, max_tokens, n_ctx, threads, temperature, listener);
+}
+
+// Loads the model's vision part (an mmproj file) for nativeChatImage;
+// freed with the model, or by nativeFreeVision. Returns false on failure.
+JNIEXPORT jboolean JNICALL
+Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeLoadVision(
+        JNIEnv *env, jclass, jlong handle, jstring path, jint threads) {
+    auto *m = reinterpret_cast<Model *>(handle);
+    if (m->vision) return JNI_TRUE;
+    const char *p = env->GetStringUTFChars(path, nullptr);
+    mtmd_context_params params = mtmd_context_params_default();
+    params.use_gpu = false;
+    params.print_timings = false;
+    params.n_threads = threads;
+    params.warmup = false;
+    m->vision = mtmd_init_from_file(p, m->model, params);
+    env->ReleaseStringUTFChars(path, p);
+    return m->vision ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeFreeVision(JNIEnv *, jclass, jlong handle) {
+    auto *m = reinterpret_cast<Model *>(handle);
+    if (m->vision) mtmd_free(m->vision);
+    m->vision = nullptr;
+}
+
+// The marker for where the picture goes in nativeChatImage's `user`.
+JNIEXPORT jstring JNICALL
+Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeMediaMarker(JNIEnv *env, jclass) {
+    return env->NewStringUTF(mtmd_default_marker());
+}
+
+// A chat turn about a picture: `rgb` is nx*ny pixels, RGBRGB...
+JNIEXPORT jbyteArray JNICALL
+Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeChatImage(
+        JNIEnv *env, jclass, jlong handle, jbyteArray system, jbyteArray user, jint nx, jint ny, jbyteArray rgb,
+        jint max_tokens, jint n_ctx, jint threads, jfloat temperature, jobject listener) {
+    return chat(env, reinterpret_cast<Model *>(handle), system, user, nx, ny, rgb, max_tokens, n_ctx, threads, temperature, listener);
 }
 
 }  // extern "C"

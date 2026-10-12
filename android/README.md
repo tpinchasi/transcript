@@ -57,9 +57,10 @@ The app shows a checklist for what's missing. In short:
 - Turn on **Transcribe new calls automatically** on the home screen.
   Only calls recorded after you turn it on are picked up; older ones
   have a Transcribe button.
-- Or, for only some people: tap ☆ next to a call (or on its page) to
-  always transcribe calls with that contact from then on — even with the
-  switch above off. Marked contacts are listed under the switch (× to
+- Or, for only some people: tap ☆ next to a call (or on its page) to add
+  that contact to **your contacts**: their calls are always transcribed from
+  then on, even with the switch above off, and their WhatsApp messages are
+  saved (see below). Your contacts are listed under the switch (× to
   remove). The contact is taken from the recording's file name, so it's
   the name Samsung shows (or the number, for someone not in your
   contacts).
@@ -152,6 +153,132 @@ Long calls that don't fit the model in one go (more than ~20 minutes) are
 split into ~7-minute parts at speaker turns; each part becomes a list of
 concrete notes, and the notes are compressed into one summary
 (`Summarizer.kt`).
+
+**Keeping the model loaded** (Settings → Summaries, default 5 minutes):
+after a summary, the model stays in memory, so the next summary (a call or
+a chat) skips loading it. While it waits, a notification shows until when,
+with **Free now** (`SummaryModel.kt`). It's freed early when memory runs
+low and before a call is transcribed during the call. Measured on a Galaxy
+S25 Ultra with llama.cpp's `llama-bench`: loading takes 6–8s, then the
+model reads ~70 tokens/s and writes ~14 tokens/s. A short WhatsApp summary
+(~600 tokens in, ~250 out) takes ~35s, of which loading is ~7s. Loaded, it
+holds ~2.9GB of memory plus ~1.5GB of file cache that Android can reclaim.
+Loading without llama.cpp's weight repacking takes ~3s, but then reading is
+3.7× slower (19 tokens/s), so repacking stays on.
+
+## WhatsApp summaries and tasks
+
+The 💬 button on the home screen opens **WhatsApp summaries**. It uses the
+same **your contacts** list as calls: adding someone there (or ☆ on a call)
+transcribes their calls and saves their WhatsApp messages. Groups can be
+added too. A number that isn't in your contacts matches however it's written
+("050-123-4567" in a call, "+972 50-123-4567" in WhatsApp). The app saves
+their messages, transcribes
+their voice messages, and on **Summarize** writes a summary and a task list
+(who has to do what, by when). You tick tasks off as they're done. Everything
+stays on the phone, with the same models as for calls.
+
+WhatsApp has no way for other apps to read chats, so the messages come from
+WhatsApp's **notifications** (`WhatsAppListener.kt`). That means:
+
+- Only messages that show a notification are saved. Not saved: messages
+  that arrive while that chat is open on the phone, muted chats, and replies
+  typed in WhatsApp itself (replies sent from the notification are saved).
+  Nothing from before you followed the chat is saved.
+- Voice messages arrive in the notification as just "🎤 Voice message
+  (0:12)". The app finds the audio among the files WhatsApp saves
+  (`Android/media/com.whatsapp/…/WhatsApp Voice Notes/`), by when the file
+  arrived and its length. This needs **All files access**. Two voice
+  messages of the same length arriving at the same moment could be mixed
+  up.
+
+Setup, on the WhatsApp screen: allow **notification access**, and **All
+files access** for voice messages. If notification access is greyed out
+(Android 13+ does this for apps installed from a file rather than over
+USB), go to App info → ⋮ → **Allow restricted settings** first. Then add chats
+from **Recent**, where names appear as messages arrive, or add one by name
+as it appears in your contacts. Battery: Unrestricted lets voice
+messages be transcribed a minute after they arrive; otherwise that happens
+when you tap Summarize.
+
+**Automatic summaries** (on by default): each new message from a contact
+restarts a 5-minute countdown for them (`ChatSummaryJob`, a JobScheduler job
+per contact, so it survives the app being closed). When it runs out, the app
+summarizes everything since that contact's last summary (the chat's
+*watermark*), voice messages included. It waits a little longer if a voice
+message's file hasn't arrived yet, and a chat that never goes quiet is
+summarized 30 minutes after its first new message anyway. Each burst gets its
+own summary; the chat page lists them newest first.
+
+**About each contact**: on a contact's WhatsApp page, **About → Add** takes
+three things in your own words: who they are ("my accountant, handles the
+business's taxes"), what their summaries should cover ("only money,
+documents and deadlines"), and what to remind you about ("payments I have to
+make, documents they ask for"). They go into that contact's summary prompt
+(`Profiles.kt`, `Summarizer.chatStyle`), so small talk drops out and only
+reminders of that kind are made.
+
+**Reminders**: each comes with a due date (and time) when the messages give
+one, and the app notifies you then, at 9:00 when there's no hour, with a
+**Done** button (`Reminders.kt`). Notifications are exact if the app is
+allowed Settings → Apps → Special access → **Alarms & reminders**, else they
+may come a few minutes late. Gemma can't work out dates itself: asked to,
+it put "by Tuesday", said on a Thursday, on that Saturday. So before the
+model sees the messages, the app writes each date word's date next to it,
+worked out from that message's day: "עד יום שלישי [2026-10-13]", "מחר",
+"today", "Wednesday", and weeks and months: "סוף השבוע הבא" (next week's
+Thursday: Hebrew weeks run Sunday to Thursday), "בשבוע הבא", "בעוד שבועיים",
+"סוף החודש", "end of next week" (next week's Friday), "next month". Tried on
+sample Hebrew chats and calls with llama.cpp on the Mac, the model then
+copied the right dates. Two wordings came out of those tries: the reminders
+line asks for *all* requests, even small ones (without it, "buy flowers and
+wine on the way" was dropped every time), and a voice message is marked
+inside the line ("Yossi: [voice message] …"; as "Yossi (voice message):", a
+payment asked for in it was skipped every time).
+
+**Calls** get the same: the contact's About text goes into their call
+summaries, and a call's "next steps" are reminders, with dates and
+notifications. They're kept in the contact's reminders list (marked 📞) and
+shown on the call's page, where About can be edited too. Summarizing a call
+again replaces the open reminders from that call. Without an About text,
+the model sometimes gives a reminder to the wrong person (in a sample call
+with a wife, her mother); saying who the contact is fixed that.
+
+**Pictures and documents** (an invitation, a notice, a PDF): with Gemma's
+vision part downloaded (Settings → Summaries → "Gemma 4 E4B — pictures",
+950MB, from the same Google repository; `deploy.sh` copies it from the Mac),
+a picture or PDF in a followed chat is read on the phone, its text copied
+word for word (`ImageReader.kt`, llama.cpp's `mtmd` in the `llama` module),
+and goes into the summary like a message. The notification says only
+"📷 Photo" or "📄 name.pdf"; the file is the one WhatsApp saves
+(`WhatsApp Images`, `WhatsApp Documents`): a document by its name, a picture
+by when it arrived. That can swap two pictures from different chats that
+arrive together, so the chat page shows each picture with what was read.
+Documents WhatsApp doesn't download by itself (on mobile data) are read once
+you download them in WhatsApp. Tried on a Hebrew wedding invitation with
+llama.cpp on the Mac: every date, time, place and phone number came out
+right (a few words wrong); asking for a description instead got the weekday
+and the street wrong. A picture is ~1,100 tokens to the model.
+
+**Events**: summaries also list events, with their date and time (an
+invitation's wedding, a meeting), reminded of that morning at 9:00, or the
+evening before at 20:00 when they start before 11:00. They're a section of
+their own because mixed in with the reminders, the wedding was left out
+(nothing to "do"). A request to whoever reads (an invitation's "please
+RSVP") is yours.
+
+**Groups** are followed like contacts: they appear under Recent (👥) after a
+message arrives from them. A muted group (or an archived one, with WhatsApp's
+"Keep chats archived" on) sends no notifications, so nothing can be saved
+from it. To follow one: unmute it in WhatsApp (custom notifications: tone
+None, vibrate Off), add it, and turn on **Hide its WhatsApp notifications** on
+its page: each message is saved and its notification taken away
+(`Settings.quietChats`).
+
+**Summarize** covers the period you pick (new since the last summary, 24
+hours, 7 days, all). Tasks build up across summaries: a new summary replaces
+only the open tasks from the messages it covers, and the rest stay until
+ticked off or removed (`Chats.kt`).
 
 ## Speed
 

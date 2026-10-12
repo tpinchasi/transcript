@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -86,7 +87,7 @@ val dateFormat: DateTimeFormatter = DateTimeFormatter.ofLocalizedDateTime(Format
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun HomeScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit, onWhatsApp: () -> Unit) {
     val context = LocalContext.current
     var resumeCount by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
@@ -132,7 +133,10 @@ fun HomeScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("Call transcripts") },
-                actions = { IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") } },
+                actions = {
+                    IconButton(onClick = onWhatsApp) { Icon(Icons.Default.Forum, "WhatsApp summaries") }
+                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
+                },
             )
         },
     ) { padding ->
@@ -211,7 +215,7 @@ fun HomeScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (settings.autoContacts.isNotEmpty()) {
                         Text(
-                            if (settings.autoTranscribe) "Also marked to always transcribe:" else "Always transcribed automatically:",
+                            "Your contacts — calls always transcribed, WhatsApp messages saved:",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -229,7 +233,7 @@ fun HomeScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit) {
                     }
                     if (!settings.autoTranscribe) {
                         Text(
-                            "Or tap ☆ next to a call to always transcribe calls with that contact from now on.",
+                            "Or tap ☆ next to a call to add that contact: their calls are transcribed and their WhatsApp messages saved from now on.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -307,7 +311,7 @@ fun HomeScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit) {
 }
 
 @Composable
-private fun SetupItem(text: String, action: String, onClick: () -> Unit) {
+fun SetupItem(text: String, action: String, onClick: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
         modifier = Modifier.fillMaxWidth(),
@@ -341,7 +345,7 @@ private fun RecordingRow(
                 IconButton(onClick = onMark) {
                     Icon(
                         if (marked) Icons.Default.Star else Icons.Default.StarBorder,
-                        if (marked) "Stop always transcribing this contact" else "Always transcribe calls with this contact",
+                        if (marked) "Remove from your contacts" else "Add to your contacts: transcribe their calls, save their WhatsApp messages",
                         tint = if (marked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

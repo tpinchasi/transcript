@@ -1,0 +1,257 @@
+package io.github.tpinchasi.calltranscripts
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ChatsTest {
+    @Test
+    fun tasksAreSplitFromTheSummary() {
+        val reply = """
+            **בקצרה:** דנה מחכה להצעת המחיר.
+            **עיקרי הדברים:**
+            * המחיר עלה ל-12,000 ש"ח.
+            **תזכורות:**
+            - אני: לשלוח לדנה את הצעת המחיר | 2026-10-15 10:30
+            - דנה: לאשר את התאריך | 2026-10-16
+            - אני: לבדוק את החוזה
+        """.trimIndent()
+        val (summary, tasks) = Chats.parseTasks(reply, utc)
+        assertEquals("**בקצרה:** דנה מחכה להצעת המחיר.\n**עיקרי הדברים:**\n* המחיר עלה ל-12,000 ש\"ח.", summary)
+        assertEquals(
+            listOf(
+                ParsedTask("אני", "לשלוח לדנה את הצעת המחיר", at("2026-10-15T10:30:00Z"), timed = true),
+                ParsedTask("דנה", "לאשר את התאריך", at("2026-10-16T09:00:00Z")),  // no time: 9:00
+                ParsedTask("אני", "לבדוק את החוזה", null),
+            ),
+            tasks,
+        )
+    }
+
+    private val utc = java.time.ZoneOffset.UTC
+    private fun at(iso: String) = java.time.Instant.parse(iso).toEpochMilli()
+
+    @Test
+    fun oldTaskHeadingAndBadDates() {
+        val (_, tasks) = Chats.parseTasks("**Tasks:**\n- Me: pay the invoice | 2026-13-45\n- Dana: call (2026-10-15)", utc)
+        assertEquals(listOf(ParsedTask("Me", "pay the invoice", null), ParsedTask("Dana", "call", at("2026-10-15T09:00:00Z"))), tasks)
+    }
+
+    @Test
+    fun noTasks() {
+        assertEquals(emptyList<ParsedTask>(), Chats.parseTasks("**In short:** Hi.\n**Reminders:** None").second)
+        assertEquals(emptyList<ParsedTask>(), Chats.parseTasks("**בקצרה:** שלום.\n**תזכורות:** אין").second)
+        assertEquals("no tasks section" to emptyList<ParsedTask>(), Chats.parseTasks("no tasks section"))
+    }
+
+    @Test
+    fun taskWithoutOwner() {
+        assertEquals(listOf(ParsedTask("", "Book the venue")), Chats.parseTasks("**Reminders:**\n1. Book the venue").second)
+    }
+
+    @Test
+    fun voiceMessages() {
+        assertEquals(12, Chats.message(0, "Dana", "🎤 Voice message (0:12)").voice?.seconds)
+        assertEquals(75, Chats.message(0, "Dana", "🎤 הודעה קולית (1:15)").voice?.seconds)
+        assertNull(Chats.message(0, "Dana", "🎤 הודעה קולית").voice?.seconds)
+        assertNull(Chats.message(0, "Dana", "see you at 10:30").voice)
+    }
+
+    @Test
+    fun summaryInputLines() {
+        val day = 24 * 3600_000L
+        val chat = Chat(
+            "Dana",
+            messages = listOf(
+                ChatMessage(1_000_000_000_000, "Dana", "Can you send the quote?"),
+                ChatMessage(1_000_000_000_000 + 60_000, null, "Sure"),
+                ChatMessage(1_000_000_000_000 + day, "Dana", "🎤 Voice message (0:05)", VoiceNote(5, transcript = "Thursday is fine")),
+                ChatMessage(1_000_000_000_000 + day + 1, "Dana", "🎤 Voice message (0:03)", VoiceNote(3)),
+            ),
+        )
+        val (header, lines) = Chats.summaryInput(chat, chat.messages, hebrew = false)
+        assert(header.startsWith("Message details: WhatsApp messages with Dana, from ")) { header }
+        assert(!header.contains("Who Dana is")) { header }
+        val (withAbout, _) = Chats.summaryInput(chat, chat.messages, hebrew = false, about = "My accountant")
+        assert(withAbout.endsWith("\nWho Dana is: My accountant")) { withAbout }
+        assertEquals(6, lines.size)
+        assert(lines[0].startsWith("--- ")) { lines[0] }
+        assertEquals("Dana: Can you send the quote?", lines[1])
+        assertEquals("Me: Sure", lines[2])
+        assertEquals("Dana: [voice message] Thursday [2001-09-13] is fine", lines[4])
+        assertEquals("Dana: [voice message, not transcribed]", lines[5])
+    }
+
+    @Test
+    fun longMessagesAreSplit() {
+        val text = (1..1000).joinToString(" ") { "word$it" }
+        val (_, lines) = Chats.summaryInput(Chat("X", messages = listOf(ChatMessage(0, "X", text))), listOf(ChatMessage(0, "X", text)), false)
+        assert(lines.drop(1).all { it.length <= 2000 + 3 }) { lines.map { it.length } }
+        assertEquals(text, lines.drop(1).joinToString(" ") { it.removePrefix("X: ") })
+    }
+
+    @Test
+    fun watermarkIsTheLastSummarizedMessage() {
+        val msgs = (1..5).map { ChatMessage(it * 1000L, "Dana", "m$it") }
+        val none = Chat("Dana", messages = msgs)
+        assertEquals(0L, none.watermark)
+        assertEquals(5, none.unsummarized.size)
+        val s = ChatSummary("…", "gemma", 0, 1, from = 1000, to = 3000, messages = 3)
+        val one = none.copy(summaries = listOf(s))
+        assertEquals(3000L, one.watermark)
+        assertEquals(listOf("m4", "m5"), one.unsummarized.map { it.text })
+        // A later summary of an older period doesn't move it back.
+        val older = one.copy(summaries = listOf(s, s.copy(from = 1000, to = 2000)))
+        assertEquals(3000L, older.watermark)
+    }
+
+    @Test
+    fun dateWordsGetTheirDates() {
+        val thursday = java.time.LocalDate.parse("2026-10-08")
+        assertEquals("עד יום שלישי [2026-10-13] ומחר [2026-10-09] בבוקר", Chats.annotateDates("עד יום שלישי ומחר בבוקר", thursday))
+        assertEquals("ביום ה' [2026-10-15], בשבת [2026-10-10], מחרתיים [2026-10-10]", Chats.annotateDates("ביום ה', בשבת, מחרתיים", thursday))
+        assertEquals("by Tuesday [2026-10-13], the day after tomorrow [2026-10-10]", Chats.annotateDates("by Tuesday, the day after tomorrow", thursday))
+        // Not inside other words, and a weekday named on that day is next week's.
+        assertEquals("ממחרת, שבתון", Chats.annotateDates("ממחרת, שבתון", thursday))
+        assertEquals("יום חמישי [2026-10-15]", Chats.annotateDates("יום חמישי", thursday))
+    }
+
+    @Test
+    fun annotationsAreHiddenFromTheSummary() {
+        assertEquals("* עד יום שלישי.", Chats.parseTasks("* עד יום שלישי [2026-10-13].\n**תזכורות:** אין").first)
+        assertEquals("* עד סוף השבוע הבא.", Chats.parseTasks("* עד סוף השבוע הבא (2026-10-22).\n**תזכורות:** אין").first)
+    }
+
+    @Test
+    fun notesAfterTheDate() {
+        assertEquals(
+            listOf(ParsedTask("אני", "לקנות מתנה לחתונה של דני", at("2026-10-26T09:00:00Z"))),
+            Chats.parseTasks("**תזכורות:**\n- אני: לקנות מתנה לחתונה של דני | 2026-10-26 (הערה: שבועיים מהשיחה)", utc).second,
+        )
+    }
+
+    @Test
+    fun weeksAndMonths() {
+        val monday = java.time.LocalDate.parse("2026-10-12")
+        fun he(text: String) = Chats.annotateDates(text, monday)
+        // Hebrew weeks run Sunday to Thursday.
+        assertEquals("עד סוף השבוע הבא [2026-10-22]", he("עד סוף השבוע הבא"))
+        assertEquals("עד סוף שבוע הבא [2026-10-22]", he("עד סוף שבוע הבא"))
+        assertEquals("בשבוע הבא [2026-10-18]", he("בשבוע הבא"))
+        assertEquals("עד סוף השבוע [2026-10-15], השבוע [2026-10-15]", he("עד סוף השבוע, השבוע"))
+        assertEquals("בעוד שבועיים [2026-10-26], בעוד 3 ימים [2026-10-15]", he("בעוד שבועיים, בעוד 3 ימים"))
+        assertEquals("עד סוף החודש [2026-10-31], בחודש הבא [2026-11-01]", he("עד סוף החודש, בחודש הבא"))
+        assertEquals("סוף השבוע [2026-10-16]", Chats.annotateDates("סוף השבוע", java.time.LocalDate.parse("2026-10-16")))
+        // English weeks run Monday to Friday.
+        assertEquals("by end of next week [2026-10-23]", he("by end of next week"))
+        assertEquals("next week [2026-10-19], by the end of the week [2026-10-16]", he("next week, by the end of the week"))
+        assertEquals("in 3 days [2026-10-15], next month [2026-11-01]", he("in 3 days, next month"))
+    }
+
+    @Test
+    fun voiceMessageAfterDirectionMark() {
+        assertEquals(12, Chats.message(0, "Dana", "\u200E🎤 Voice message (0:12)").voice?.seconds)
+    }
+
+    /** With PROMPT_OUT set, writes a sample call's prompt (see writeSamplePrompt). */
+    @Test
+    fun writeSampleCallPrompt() {
+        val out = System.getenv("CALL_PROMPT_OUT") ?: return
+        val day = java.time.LocalDate.parse("2026-10-12")
+        val header = "פרטי השיחה: שיחת טלפון עם אשתי, 12 אוקטובר 2026 (יום שני 2026-10-12), משך 01:40 דקות. \"אני\" (בעל הטלפון) הוא תומר." +
+            System.getenv("ABOUT").orEmpty().let { if (it.isEmpty()) "" else "\nמי זה אשתי: $it" }
+        val lines = listOf(
+            "אשתי: היי, רציתי להזכיר לך שצריך לחדש את הביטוח של האוטו עד סוף השבוע הבא, הם שלחו הודעה",
+            "תומר: אוקיי, אני אטפל בזה. משהו נוסף?",
+            "אשתי: כן, אמא שלי מגיעה ביום חמישי בערב, תקנה בדרך פרחים ויין. ותזמין תור לרופא שיניים לנועה, היא מתלוננת כבר שבוע",
+            "תומר: סגור. ואת זוכרת שבעוד שבועיים יש את החתונה של דני?",
+            "אשתי: כן, צריך לקנות מתנה. טוב, ביי",
+        ).map { Chats.annotateDates(it, day) }
+        val (system, user) = Summarizer.callPrompt(header, lines, true, System.getenv("FOCUS").orEmpty(), System.getenv("REMIND").orEmpty())
+        java.io.File(out).writeText(org.json.JSONObject().put("system", system).put("user", user).toString())
+    }
+
+    @Test
+    fun dueDatesAnywhereInTheLine() {
+        val (_, tasks) = Chats.parseTasks(
+            "**תזכורות:**\n- אני: להגיש חשבוניות עד 2026-10-13 | אין\n- אני: להגיש עד יום שלישי [2026-10-13] | 2026-10-13\n- Me: give the reason 2026-10-14",
+            utc,
+        )
+        assertEquals(
+            listOf(
+                ParsedTask("אני", "להגיש חשבוניות", at("2026-10-13T09:00:00Z")),
+                ParsedTask("אני", "להגיש עד יום שלישי", at("2026-10-13T09:00:00Z")),
+                ParsedTask("Me", "give the reason", at("2026-10-14T09:00:00Z")),
+            ),
+            tasks,
+        )
+    }
+
+    /** With PROMPT_OUT set, writes the prompt the app would give the model
+     *  for a sample chat, to try it with llama.cpp on a computer. */
+    @Test
+    fun writeSamplePrompt() {
+        val out = System.getenv("PROMPT_OUT") ?: return
+        val day = { d: String, hm: String -> java.time.LocalDateTime.parse("${d}T$hm").atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }
+        val y = "יוסי רו\"ח"
+        val chat = Chat(
+            y,
+            messages = listOf(
+                ChatMessage(day("2026-10-08", "09:12"), y, "היי, מה שלומך? איך היה בחופש?"),
+                ChatMessage(day("2026-10-08", "09:13"), y, "תקשיב, אני צריך ממך את חשבוניות הספקים של ספטמבר עד יום שלישי, אחרת לא אספיק להגיש את הדוח למע\"מ"),
+                ChatMessage(
+                    day("2026-10-08", "09:20"), y, "🎤 הודעה קולית (0:21)",
+                    VoiceNote(21, transcript = "ועוד דבר, המקדמה למס הכנסה של החודש יוצאת 4,350 שקל, צריך לשלם עד ה-15 לחודש. אני אשלח לך את השובר מחר בבוקר"),
+                ),
+                ChatMessage(day("2026-10-11", "08:40"), y, "שלחתי לך את השובר למייל"),
+                ChatMessage(day("2026-10-11", "08:41"), y, "אגב, הבן שלי התחיל ללמוד באוניברסיטה, ממש מתרגש"),
+                ChatMessage(day("2026-10-11", "08:45"), y, "ותזכיר לי בפגישה ביום רביעי בעשר לדבר על רכישת הרכב לעסק"),
+            ),
+        )
+        val about = System.getenv("ABOUT").orEmpty()
+        val (header, lines) = Chats.summaryInput(chat, chat.messages, hebrew = true, about = about)
+        val (system, user) = Summarizer.chatPrompt(header, lines, true, System.getenv("FOCUS").orEmpty(), System.getenv("REMIND").orEmpty())
+        java.io.File(out).writeText(org.json.JSONObject().put("system", system).put("user", user).toString())
+    }
+
+    @Test
+    fun eventsAreTheirOwnKind() {
+        val reply = """
+            **בקצרה:** הזמנה לחתונה.
+            **אירועים:**
+            - חתונה של נועה ודניאל | 2026-10-26 20:30
+            - פגישה: עם יוסי | 2026-10-14
+            **תזכורות:**
+            - אני: לאשר הגעה | 2026-10-15
+        """.trimIndent()
+        val (summary, tasks) = Chats.parseTasks(reply, utc)
+        assertEquals("**בקצרה:** הזמנה לחתונה.", summary)
+        assertEquals(
+            listOf(
+                ParsedTask("", "חתונה של נועה ודניאל", at("2026-10-26T20:30:00Z"), timed = true, event = true),
+                ParsedTask("", "פגישה: עם יוסי", at("2026-10-14T09:00:00Z"), timed = false, event = true),
+                ParsedTask("אני", "לאשר הגעה", at("2026-10-15T09:00:00Z")),
+            ),
+            tasks,
+        )
+        // Reminded that morning, or the evening before an early one.
+        assertEquals(at("2026-10-26T09:00:00Z"), Chats.eventReminder(at("2026-10-26T20:30:00Z"), true, utc))
+        assertEquals(at("2026-10-13T20:00:00Z"), Chats.eventReminder(at("2026-10-14T08:00:00Z"), true, utc))
+    }
+
+    @Test
+    fun weekdayWithItsDateIsLeftAlone() {
+        val monday = java.time.LocalDate.parse("2026-10-12")
+        assertEquals("שתתקיים ביום שני, 26 באוקטובר", Chats.annotateDates("שתתקיים ביום שני, 26 באוקטובר", monday))
+        assertEquals("on Monday 26.10", Chats.annotateDates("on Monday 26.10", monday))
+        assertEquals("ביום שני [2026-10-19] בערב", Chats.annotateDates("ביום שני בערב", monday))
+    }
+
+    @Test
+    fun picturesAndDocuments() {
+        assertEquals(MediaNote("image"), Chats.message(0, "אמא", "📷 תמונה").media)
+        assertEquals(MediaNote("image", "ההזמנה של נועה"), Chats.message(0, "אמא", "\u200E📷 ההזמנה של נועה").media)
+        assertEquals(MediaNote("document", "invite.pdf"), Chats.message(0, "אמא", "📄 invite.pdf (2 pages)").media)
+        assertNull(Chats.message(0, "אמא", "שלום").media)
+    }
+}

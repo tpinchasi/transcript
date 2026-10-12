@@ -92,7 +92,11 @@ class NewRecordingJob : JobService() {
     override fun onStopJob(params: JobParameters) = false
 }
 
-/** Content-trigger jobs don't survive a reboot or app update; re-arm. */
+/** Content-trigger jobs and reminders' alarms don't survive a reboot or
+ *  app update; re-arm. */
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = NewRecordingJob.schedule(context)
+    override fun onReceive(context: Context, intent: Intent) {
+        NewRecordingJob.schedule(context)
+        Reminders.rescheduleAll(context)
+    }
 }
