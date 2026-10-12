@@ -1,0 +1,363 @@
+package io.github.tpinchasi.perfectspouse.ui
+
+import android.content.Intent
+import android.provider.CalendarContract
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.Snooze
+import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import io.github.tpinchasi.perfectspouse.Chats
+import io.github.tpinchasi.perfectspouse.Dates
+import io.github.tpinchasi.perfectspouse.Jobs
+import io.github.tpinchasi.perfectspouse.MyVoice
+import io.github.tpinchasi.perfectspouse.People
+import io.github.tpinchasi.perfectspouse.Reminders
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.temporal.TemporalAdjusters
+
+private enum class Bucket(val title: String) {
+    OVERDUE("באיחור"), TODAY("היום"), TOMORROW("מחר"), WEEK("השבוע"), LATER("בהמשך"), UNDATED("בלי תאריך"), DONE("בוצעו")
+}
+
+private fun bucket(t: io.github.tpinchasi.perfectspouse.ChatTask, now: Long): Bucket? {
+    if (t.done) return Bucket.DONE
+    val whenMs = t.at ?: t.due ?: return Bucket.UNDATED
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.now(zone)
+    val day = Instant.ofEpochMilli(whenMs).atZone(zone).toLocalDate()
+    return when {
+        // Events archive themselves once they're over; reminders stay until done.
+        t.event && day.isBefore(today) -> null
+        !t.event && whenMs < now -> Bucket.OVERDUE
+        day == today -> Bucket.TODAY
+        day == today.plusDays(1) -> Bucket.TOMORROW
+        // Hebrew weeks end on Saturday.
+        !day.isAfter(today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))) -> Bucket.WEEK
+        else -> Bucket.LATER
+    }
+}
+
+/** Every reminder and event, by when: the user's own, or (a filter) others'. */
+@Composable
+fun RemindersScreen(padding: PaddingValues) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    val refresh = rememberRefresh()
+    var mine by rememberSaveable { mutableStateOf(true) }
+    var showDone by rememberSaveable { mutableStateOf(false) }
+    val owner = remember(refresh) { MyVoice.load(context).name }
+    val items by loaded(refresh, emptyList<People.Item>()) { People.items(context) }
+    var sheet by remember { mutableStateOf<People.Item?>(null) }
+    val highlight = nav.highlight.value
+    val now = System.currentTimeMillis()
+    val shown = items.filter { Reminders.isMine(it.task, owner) == mine }
+    val groups = shown.groupBy { bucket(it.task, now) }.filterKeys { it != null }.mapKeys { it.key!! }
+    // The list's rows, so that a reminder's position is known (to scroll to it).
+    val rows = buildList<Any> {
+        for (b in Bucket.entries) {
+            val list = groups[b].orEmpty().sortedBy { it.task.at ?: it.task.due ?: Long.MAX_VALUE }
+            if (list.isEmpty()) continue
+            add(b)
+            if (b != Bucket.DONE || showDone) addAll(list)
+        }
+    }
+    val listState = rememberLazyListState()
+    val currentRows by androidx.compose.runtime.rememberUpdatedState(rows)
+
+    LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = mine, onClick = { mine = true }, label = { Text("שלי") })
+                FilterChip(selected = !mine, onClick = { mine = false }, label = { Text("של אחרים") })
+            }
+        }
+        if (groups.keys.none { it != Bucket.DONE }) {
+            item {
+                EmptyState(
+                    Icons.Default.TaskAlt, "אין תזכורות פתוחות",
+                    if (mine) "כשמישהו יבקש ממך משהו בשיחה או בוואטסאפ, זה יופיע כאן."
+                    else "כשמישהו אחר יקבל על עצמו משהו בשיחה או בוואטסאפ, זה יופיע כאן.",
+                )
+            }
+        }
+        items(rows, key = { r -> if (r is People.Item) r.person + "\u0001" + r.task.id else (r as Bucket).name }) { r ->
+            when {
+                r == Bucket.DONE -> TextButton(onClick = { showDone = !showDone }, Modifier.padding(horizontal = 8.dp)) {
+                    Text((if (showDone) "להסתיר" else "להציג") + " בוצעו (${groups[Bucket.DONE].orEmpty().size})")
+                }
+                r is Bucket -> SectionTitle(r.title, Modifier.padding(horizontal = 16.dp))
+                r is People.Item -> SwipeableReminder(r, owner, highlight = r.task.id == highlight, onOpen = { sheet = r })
+            }
+        }
+    }
+    // Opened from a reminder's notification: show it (in the right list), then stop pointing it out.
+    LaunchedEffect(highlight, items) {
+        if (highlight == null || items.isEmpty()) return@LaunchedEffect
+        val target = items.firstOrNull { it.task.id == highlight } ?: return@LaunchedEffect
+        if (Reminders.isMine(target.task, owner) != mine) mine = !mine
+        if (target.task.done) showDone = true
+        kotlinx.coroutines.delay(100)
+        val index = currentRows.indexOfFirst { it is People.Item && it.task.id == highlight }
+        if (index >= 0) listState.animateScrollToItem(index + 1 + if (groups.keys.none { it != Bucket.DONE }) 1 else 0)
+        kotlinx.coroutines.delay(3000)
+        nav.highlight.value = null
+    }
+    sheet?.let { ReminderSheet(it, onDismiss = { sheet = null }) }
+}
+
+/** Swipe from the start edge: done; from the end edge: in an hour. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableReminder(item: People.Item, owner: String, highlight: Boolean, onOpen: () -> Unit) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    fun done(on: Boolean) = markDone(context, nav, item.person, item.task, on)
+    if (item.task.done || item.task.event) {
+        ReminderRow(item, owner, ::done, onOpen, highlight = highlight)
+        return
+    }
+    val state = rememberSwipeToDismissBoxState()
+    // Acted on once the swipe has settled (the check while dragging can be
+    // called more than once), then back in place: the list redraws from the
+    // saved reminders.
+    LaunchedEffect(state.currentValue) {
+        when (state.currentValue) {
+            SwipeToDismissBoxValue.StartToEnd -> done(true)
+            SwipeToDismissBoxValue.EndToStart -> {
+                val before = item.task.due
+                Chats.setDue(context, item.person, item.task, System.currentTimeMillis() + Reminders.SNOOZE_MS)
+                Jobs.changes.value++
+                nav.tell("נזכיר לך בעוד שעה") {
+                    if (before != null) Chats.setDue(context, item.person, item.task, before)
+                    Jobs.changes.value++
+                }
+            }
+            SwipeToDismissBoxValue.Settled -> return@LaunchedEffect
+        }
+        state.reset()
+    }
+    SwipeToDismissBox(
+        state = state,
+        backgroundContent = {
+            val toDone = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            Box(
+                Modifier.fillMaxSize().background(if (toDone) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (toDone) Alignment.CenterStart else Alignment.CenterEnd,
+            ) {
+                Icon(if (toDone) Icons.Default.Check else Icons.Default.Snooze, if (toDone) "בוצע" else "בעוד שעה")
+            }
+        },
+    ) { ReminderRow(item, owner, ::done, onOpen, highlight = highlight) }
+}
+
+/** A reminder's actions: done, later, a new time, where it came from, delete. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReminderSheet(item: People.Item, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    val t = item.task
+    var snoozing by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    fun changed() {
+        Jobs.changes.value++
+        onDismiss()
+    }
+    fun snooze(at: Long, label: String) {
+        val before = t.due
+        Chats.setDue(context, item.person, t, at)
+        nav.tell("נזכיר לך $label") { if (before != null) Chats.setDue(context, item.person, t, before); Jobs.changes.value++ }
+        changed()
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(bottom = 24.dp)) {
+            Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(taskText(t, MyVoice.load(context).name), style = MaterialTheme.typography.titleLarge)
+                Text(Reminders.origin(item.person, t, item.via), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                (t.at ?: t.due)?.let { Text(if (t.at != null && !t.timed) Dates.day(it) else Dates.dayAndTime(it), style = MaterialTheme.typography.bodyMedium) }
+            }
+            if (!snoozing) {
+                if (!t.event) Action(Icons.Default.Check, if (t.done) "לסמן כלא בוצע" else "לסמן כבוצע") {
+                    Chats.setTask(context, item.person, t, !t.done)
+                    if (!t.done) nav.tell("התזכורת סומנה כבוצעה") { Chats.setTask(context, item.person, t, false); Jobs.changes.value++ }
+                    changed()
+                }
+                if (!t.event && !t.done) Action(Icons.Default.Snooze, "להזכיר לי מאוחר יותר") { snoozing = true }
+                Action(Icons.Default.EditCalendar, "לשנות מועד") { picking = true }
+                if (t.event && t.at != null) Action(Icons.Default.CalendarMonth, "להוסיף ליומן") {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                                .putExtra(CalendarContract.Events.TITLE, t.what)
+                                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, t.at)
+                                .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, !t.timed),
+                        )
+                    }
+                    onDismiss()
+                }
+                Action(Icons.AutoMirrored.Filled.OpenInNew, "לראות מאיפה זה הגיע") {
+                    onDismiss()
+                    when {
+                        t.source.startsWith("call:") -> nav.call(t.source.removePrefix("call:"))
+                        t.source == Reminders.MANUAL -> nav.person(item.person)
+                        else -> nav.messages(item.person, t.to)
+                    }
+                }
+                Action(Icons.Default.Delete, "למחוק") {
+                    Chats.setTask(context, item.person, t, null)
+                    nav.tell("התזכורת נמחקה") { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
+                    changed()
+                }
+            } else {
+                val now = java.time.ZonedDateTime.now()
+                Action(Icons.Default.Snooze, "בעוד שעה") { snooze(System.currentTimeMillis() + Reminders.SNOOZE_MS, "בעוד שעה") }
+                if (now.hour < 19) Action(Icons.Default.Snooze, "הערב ב-20:00") {
+                    snooze(now.withHour(20).withMinute(0).withSecond(0).toInstant().toEpochMilli(), "הערב ב-20:00")
+                }
+                Action(Icons.Default.Snooze, "מחר ב-9:00") {
+                    snooze(now.plusDays(1).withHour(9).withMinute(0).withSecond(0).toInstant().toEpochMilli(), "מחר ב-9:00")
+                }
+                Action(Icons.Default.EditCalendar, "לבחור מועד…") { picking = true }
+            }
+        }
+    }
+    if (picking) {
+        DueTimePicker(t.at ?: t.due, onDismiss = { picking = false }) { at ->
+            picking = false
+            Chats.setDue(context, item.person, t, at)
+            nav.tell("נזכיר לך " + Dates.dayAndTime(if (t.event) Chats.eventReminder(at, true) else at))
+            changed()
+        }
+    }
+}
+
+@Composable
+private fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(label) }, leadingContent = { Icon(icon, null) }, modifier = Modifier.clickableRow(onClick),
+        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+    )
+}
+
+/** A date, then a time (24-hour), in Hebrew; `onPicked` gets epoch ms. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DueTimePicker(initial: Long?, onDismiss: () -> Unit, onPicked: (Long) -> Unit) {
+    val zone = ZoneId.systemDefault()
+    val start = initial?.let { Instant.ofEpochMilli(it).atZone(zone) } ?: java.time.ZonedDateTime.now(zone).plusHours(1)
+    val dateState = rememberDatePickerState(
+        initialSelectedDateMillis = start.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+    )
+    var date by remember { mutableStateOf<LocalDate?>(null) }
+    val timeState = rememberTimePickerState(start.hour, start.minute, is24Hour = true)
+    if (date == null) {
+        DatePickerDialog(
+            onDismissRequest = onDismiss,
+            confirmButton = {
+                TextButton(onClick = {
+                    date = dateState.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
+                }) { Text("להמשיך") }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
+        ) { DatePicker(dateState, showModeToggle = false) }
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("באיזו שעה?") },
+            // The clock's numbers are laid out the usual way, whatever the language.
+            text = { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { TimePicker(timeState) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    onPicked(date!!.atTime(LocalTime.of(timeState.hour, timeState.minute)).atZone(zone).toInstant().toEpochMilli())
+                }) { Text("לשמור") }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
+        )
+    }
+}
+
+/** A reminder the user adds by hand, for `person`. */
+@Composable
+fun AddReminderDialog(person: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    var what by remember { mutableStateOf("") }
+    var due by remember { mutableStateOf<Long?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("תזכורת חדשה") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.OutlinedTextField(
+                    what, { what = it }, Modifier.fillMaxWidth(), label = { Text("על מה להזכיר?") },
+                    placeholder = { Text("למשל: להזמין שולחן לסוף השבוע") },
+                )
+                TextButton(onClick = { picking = true }) { Text(due?.let { "מתי: " + Dates.dayAndTime(it) } ?: "להוסיף מועד") }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = what.isNotBlank(), onClick = {
+                Chats.addTask(context, person, what, due)
+                Jobs.changes.value++
+                nav.tell("התזכורת נשמרה")
+                onDismiss()
+            }) { Text("לשמור") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
+    )
+    if (picking) DueTimePicker(due, onDismiss = { picking = false }) { due = it; picking = false }
+}

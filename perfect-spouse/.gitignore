@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+.cxx/
+app/src/main/assets/diarization/
+*.apk
+.DS_Store

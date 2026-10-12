@@ -1,0 +1,347 @@
+# שמתי לב — Perfect Spouse (Android)
+
+A Hebrew app that keeps track of what the people who matter to you say and
+ask for, in calls and on WhatsApp. It sums up each conversation and reminds
+you of what was asked of you, on time ("buy milk on the way", "Dana's
+birthday on Thursday"). It also keeps the personal details worth
+remembering: what they liked, what's on their mind, gift ideas.
+
+It is built on the [Call Transcripts](../android/README.md) engine and has
+the same requirements:
+- Everything runs on the phone.
+- Speech to text uses whisper.cpp with ivrit.ai's Hebrew model.
+- Speaker labels use sherpa-onnx.
+- Summaries, reminders and reading pictures use Gemma 4 E4B through llama.cpp.
+- Calls come from Samsung's call recorder.
+- WhatsApp messages come from WhatsApp's notifications.
+
+Nothing is uploaded anywhere. What's different is that this app is for
+everyone, not for its developer:
+
+- **No technical settings.** The user never sees model choice, CPU threads,
+  decoding, language, speaker count, timings or "model loaded" notices. These
+  are fixed at what Call Transcripts found works best (`Settings.kt`).
+- **First start does the setup.** It downloads the models by itself and asks
+  for every permission, each one explained in plain Hebrew first.
+- **Built around people, not recordings.** You pick the people to follow.
+  Each person gets one page with their calls and WhatsApp together, and there
+  is one list of reminders across everyone.
+- **Hebrew, right to left,** whatever the phone's language, with gender-neutral
+  wording throughout.
+
+The UX was designed and then reviewed by a UX architect (an AI agent): first
+a review of Call Transcripts' UI and a spec for this app, then a review of
+the implementation against that spec. The fixes from that second review are
+in, and every screen was run on an Android 15 emulator with sample data
+(onboarding with the network off, and Today, Reminders, People, a person,
+a call, a WhatsApp summary and Settings with data loaded).
+
+## Install
+
+Set up the Mac the way Call Transcripts needs it (see
+[../android/README.md](../android/README.md#install)). Connect the phone by
+USB, then:
+
+```bash
+./deploy.sh
+```
+
+This does four things:
+1. Makes the Hebrew speech model once, if Call Transcripts hasn't already.
+2. Builds the app with that model inside (about 850MB).
+3. Installs the app.
+4. Copies Gemma over USB if it's on the Mac (`~/.cache/slm-models/`). This
+   is much faster than downloading it on the phone.
+
+Then the app opens on the phone and walks you through the rest. Without USB,
+send `app/build/outputs/apk/release/app-release.apk` to the phone and open it.
+
+**Shared engine.** The engine isn't copied:
+- The llama.cpp module is `../android/llama`, used as is (`settings.gradle.kts`).
+- The native code is built from `../android/app/src/main/cpp`.
+- The sherpa-onnx `.aar` is shared in `../android/app/libs/`.
+
+A fix to the engine there is a fix here too. The Kotlin classes that hold
+the native functions keep their original package
+(`io.github.tpinchasi.calltranscripts`, `NativeBindings.kt`), because the
+native symbols are named after it. Everything else is in
+`io.github.tpinchasi.perfectspouse`.
+
+## First start
+
+The first-start flow (`OnboardingScreen.kt`) resumes where it was left off,
+and every step can be skipped. Anything skipped shows up as a "לתקן" banner
+on the Today screen and in Settings → "הכול עובד?" (`Health.kt`).
+
+1. **Welcome.** What the app does, and that everything stays on the phone.
+2. **Getting ready.** The app checks free space, then starts the 6.1GB download
+   (Gemma 4 E4B, 5.15GB, plus its pictures part, 0.99GB):
+   - It uses Android's DownloadManager, which carries on with the app closed
+     and resumes after a lost connection.
+   - It downloads over Wi-Fi only, unless the user agrees to mobile data.
+   - The user can carry on with setup meanwhile.
+   - Calls and voice messages are transcribed even before it finishes, since
+     the speech model is inside the APK.
+   - When it finishes, everything that waited is summarized and a "הכול מוכן!"
+     notification appears (`Backlog.kt`).
+3. **Your name.** Calls then say "תומר" instead of "Speaker 1". The voice
+   sample is asked for later: a card appears on Today after the first call
+   that has "דובר 1" in it.
+4. **Your people.** Picked with the phone's contact picker. This needs no
+   contacts permission: Android lets the app read only the contact picked.
+   - The contact's name is the one Samsung's recordings and WhatsApp's
+     notifications use. Their number covers calls that show a number instead.
+   - "מי X בשבילך?" chips (אשתי, אמא, מהעבודה…) fill in who the person is for
+     the summaries. Without that, the model sometimes gives a reminder to the
+     wrong person.
+5. **Permissions, by what they're for.** Steps that are already granted are
+   skipped.
+   - **Reminders:** notifications. Exact alarms come with `USE_EXACT_ALARM`,
+     which is granted at install.
+   - **Calls:** call recordings and phone state, then a guide to turning on
+     Samsung's auto-record.
+   - **WhatsApp and SMS:** notification access, then All files access.
+     - If notification access comes back still off, the app explains Android
+       13's "restricted setting" block for apps installed from a file, and how
+       to lift it.
+   - **Background:** battery Unrestricted.
+   
+   Before Android's own wording appears, the app explains what it means:
+   "music and audio" is where call recordings are, and "make and manage
+   phone calls" only means knowing when a call starts.
+6. **Done.** The app offers to summarize the past week's calls with the
+   people chosen, so day one isn't empty.
+
+## Screens
+
+**Tabs.** In RTL order, starting from the right: **היום · תזכורות · אנשים**.
+Settings is the gear icon in the top bar.
+
+**היום (Today)** shows, from the top:
+- one health banner, if something is broken. Anything the app can work
+  without has "לא עכשיו", which hides it for a week.
+- the download progress, while the models are getting ready
+- what's being worked on, in plain words ("מסכמים את השיחה עם אשתי…")
+- overdue reminders and today's
+- "חדש": new reminders of yours with no date, from the last two days ("לקנות
+  חלב בדרך" usually comes without one)
+- events in the next week
+- "מה חדש": the past week's call and WhatsApp summaries
+
+**תזכורות (Reminders)** lists everyone's reminders, grouped as באיחור · היום ·
+מחר · השבוע · בהמשך · בלי תאריך, with completed ones at the bottom.
+- **שלי / של אחרים:** "שלי" is what was asked of you. "של אחרים" is what
+  others took on ("Dana: bring the cake"), shown under a filter and never
+  rung (`Reminders.isMine`).
+- **Swipe** one way to mark a reminder done, the other way to be reminded in
+  an hour.
+- **Tap a reminder** for:
+  - בוצע (done)
+  - remind me later: in an hour, tonight at 20:00, tomorrow at 9:00, or a time
+    you choose
+  - change the date (the model's dates can be wrong)
+  - add to the calendar (events)
+  - see where it came from
+  - delete, with undo
+- **Notifications** have "בוצע" (done) and "בעוד שעה" (in an hour) buttons.
+
+**אנשים (People)** lists the people followed, each with how many reminders are
+open. "להוסיף" adds someone from the contacts, from recent calls, or a
+WhatsApp group. "אולי גם…" suggests people called often this week.
+
+A **person's page** shows:
+- their open reminders, with others' tasks folded away
+- upcoming events
+- **כדאי לזכור:** personal details (below)
+- **מה היה:** calls and WhatsApp summaries in one timeline
+- **על X:** three questions in your own words that steer that person's
+  summaries:
+  - who they are
+  - what matters in these conversations
+  - what to remind you of
+
+**Call page.** The summary comes first, then the call's reminders, events
+and details. The whole call (player and transcript) is folded below. Tapping
+a speaker asks "מי מדבר כאן?". "זה אני" also teaches the app your voice as
+it sounds in calls.
+
+A call stays after its recording is deleted in the Phone app: calls are
+listed from the saved transcripts (`Store`), and only the player needs the
+recording. A summary that failed is remembered (`<name>.summary-error`), so
+the call says so and offers "לנסות שוב" instead of "summarizing soon" forever.
+
+**WhatsApp summary page.** The summary, its reminders, and the messages
+themselves, folded. Voice messages can be played, with their transcript, and
+pictures and documents show what was read in them.
+
+**Settings** has:
+- "הכול עובד?": every permission and setting the app needs, with "לתקן"
+- your name and voice
+- whether to notify on new summaries
+- privacy, with "delete all the data"
+- storage
+- help
+
+## SMS: appointments and deadlines
+
+SMS are read from the messaging app's notifications (`MessageListener`,
+`Sms.kt`), with the notification access the app already has for WhatsApp.
+That works with Samsung Messages and Google Messages, and needs no SMS
+permission, which Play Protect is even stricter about.
+
+Each SMS goes one of two ways:
+
+- **From someone you follow:** it goes into their timeline with their
+  WhatsApp messages, and is summarized the same way.
+- **From a service** (a clinic, a bank, the city): only an appointment, a
+  payment or a deadline that says when is read. One-time codes and ads are
+  not. The app summarizes it a minute after it arrives:
+  - The appointment becomes an event, reminded of that morning, or the
+    evening before if it starts before 11:00.
+  - A deadline becomes a reminder ("לשלם ארנונה" by 31.10).
+  - A notification says what was added: "נוסף: תור לד״ר אורית כהן · 20.10
+    ב-10:30".
+  - Services are listed under **שירותים** on the People tab. A service's page
+    can stop its messages from being read.
+
+You don't follow services. Settings → SMS turns the whole feature off.
+
+**What counts as a service.** A sender that isn't in the phone's contacts:
+a sender name ("Maccabi", "מכבי"), a short code, or a stranger's number. The
+messaging app says which: a saved contact's message carries a link to the
+contact, and a sender name or a stranger's number has none (checked on
+Google Messages). Without that link, the app guesses from the name. A
+contact you don't follow is never read.
+
+**Tested** on an Android 15 emulator, with real SMS sent to it and Gemma
+running on it. Results:
+- A clinic's appointment SMS from "Maccabi" became an event with the right
+  date and time, plus the "נוסף" notification.
+- A saved contact's SMS was not read.
+- A one-time code was skipped.
+
+The prompts were also tried with llama.cpp on the Mac. They gave:
+- the clinic's appointment, and "לאשר הגעה" as a task
+- a fasting blood test "מחר בשעה 08:15", reminded the evening before
+- a city tax bill, due 31.10
+
+Dates written in numbers ("20/10", "31.10", "20.10.26") now get their full
+date next to them, as "מחר" already did (`Chats.annotateDates`). Day comes
+first, and a year-less date that's months past is next year's.
+
+For a service, the model gives requests like "לאשר הגעה" the appointment's
+time, which is too late to be useful, so they get no time of their own. Tasks
+that just restate the appointment ("להגיע לתור") are dropped
+(`Chats.forService`).
+
+**Limits:**
+- Only SMS that show a notification are read; none from before the app.
+- **Android 15 hides "sensitive" notifications from apps like this one, to
+  protect one-time codes.** The text arrives as "Sensitive notification
+  content hidden", so those are skipped. On the emulator this happened to
+  every SMS from a 4-digit short code, and never to a sender name or a
+  regular number. If a clinic's reminders come from a short code, check on
+  the phone that they're read.
+- On the 6GB emulator, Android sometimes killed the app while it loaded the
+  5GB model. The message wasn't lost: waiting messages are summarized the
+  next time the app opens (`Backlog`). Phones the app is meant for have more
+  memory.
+
+## Personal details ("כדאי לזכור")
+
+The tracking goes beyond requests. Each summary has a fourth section,
+**לזכור**: personal details about the people in the conversation that are
+worth remembering a month from now. That covers likes and dislikes, things
+they saw and wanted (gift ideas), sizes, hobbies, what's on their mind, and
+important dates and people.
+
+These details are kept per person (`Chat.notes`, `PersonNote`):
+- A call that is summarized again replaces its own details.
+- A detail already there in other words is dropped (`Chats.sameNote`).
+- Group chats get none, since there's no one subject.
+- They are shown on the person's page and on the call or WhatsApp summary
+  they came from. Each can be removed, with undo, and the user can add their
+  own ("מידה M").
+
+The prompt (`Summarizer.NOTES_HE`) was tried with llama.cpp on the Mac, using
+the same Gemma file, on a sample call with a wife:
+- The first wording left out the scarf she saw and liked, a gift idea, and
+  "tired of sushi". Adding "even ones said in passing" and examples in
+  brackets kept both, in each run.
+- On the existing sample WhatsApp chat with an accountant, the reminders came
+  out the same as before. Its "לזכור" picked up "his son started university".
+
+To try prompt changes:
+1. `CALL_PROMPT_OUT=… PROMPT_OUT=… ./gradlew :app:testReleaseUnitTest`
+   writes the prompts (`ChatsTest`).
+2. Give them to `llama-server` with `enable_thinking: false`, as the app does.
+
+## What's fixed, and why
+
+| Was a setting in Call Transcripts | Here |
+|---|---|
+| Speech model choice, download, import | The built-in ivrit.ai Hebrew model only |
+| Summary and pictures models | Downloaded automatically on first start |
+| Language, speakers, decoding, CPU threads | Hebrew, 2, greedy, automatic |
+| Summaries on/off, WhatsApp automatic summaries | Always on |
+| Keep the model loaded (5 min, with a notification) | 30 s, enough for the next job in line; no notification |
+| Transcribe all calls | Only the people followed |
+| Transcribe during calls | Always, except with Battery Saver on |
+| Name speakers in earlier calls | Automatic, after recording your voice |
+| Hide a group's WhatsApp notifications | Kept, as a switch on a group's page |
+
+## Health checks
+
+`Health.kt` checks:
+- notifications
+- call recordings
+- call-start detection
+- WhatsApp notification access
+- All files access
+- battery
+- exact alarms
+- Samsung auto-record
+
+Auto-record can't be read by another app, so the app infers it. A call that
+lasts over 90 seconds and leaves no recording means auto-record is probably
+off. The app then shows "השיחה האחרונה לא הוקלטה", at most once a week, and
+the flag clears when a recording turns up or the user taps "הפעלתי".
+
+Two problems are told by notification even with the app closed, at most once
+a day:
+- WhatsApp notification access was turned off (`MessageListener.onListenerDisconnected`).
+- A voice message or picture came in without All files access.
+
+The app is in Hebrew even on a phone set to another language. Its locale is
+he-IL (`MainActivity.attachBaseContext`), so Android's own date and time
+pickers are in Hebrew too, with the week starting on Sunday.
+
+## Not done yet
+
+The UX review suggested these follow-ups:
+- grouping "כדאי לזכור" by kind (likes, gift ideas, what's on their mind,
+  dates), letting passing worries fade
+- a yearly reminder for a date in a detail (a birthday)
+- a morning digest notification
+- a home-screen widget
+
+## Code
+
+- `Settings.kt`: what the user chooses (people, quiet groups, notification
+  preference) and the fixed values.
+- `Models.kt`: the downloads.
+- `Health.kt`: the checks.
+- `Backlog.kt`: work that waited for the models, and the past week's calls.
+- `People.kt`: the people-centered views over the stores.
+- `Reminders.kt`: alarms and notifications.
+- `Dates.kt`: Hebrew dates.
+- `Summaries.kt`: reads a summary's sections.
+- `ui/`: the screens.
+  - `Setup.kt`: each permission step, shared by first start and "לתקן".
+  - `Theme.kt`: the warm palette and Rubik.
+- **Copied from Call Transcripts and adapted:** the pipeline, live call
+  transcription, WhatsApp listener, chats and summarizer. Their README
+  explains how they work.
+
+Rubik (`res/font/rubik.ttf`) is under the SIL Open Font License
+([RUBIK-OFL.txt](RUBIK-OFL.txt)).

@@ -1,0 +1,378 @@
+package io.github.tpinchasi.perfectspouse.ui
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import io.github.tpinchasi.perfectspouse.BuildConfig
+import io.github.tpinchasi.perfectspouse.Health
+import io.github.tpinchasi.perfectspouse.Jobs
+import io.github.tpinchasi.perfectspouse.MyVoice
+import io.github.tpinchasi.perfectspouse.PcmFile
+import io.github.tpinchasi.perfectspouse.People
+import io.github.tpinchasi.perfectspouse.Recordings
+import io.github.tpinchasi.perfectspouse.Reminders
+import io.github.tpinchasi.perfectspouse.Settings
+import io.github.tpinchasi.perfectspouse.Store
+import io.github.tpinchasi.perfectspouse.TranscribeService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.sqrt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen() {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    val refresh = rememberRefresh()
+    var settings by remember { mutableStateOf(Settings.load(context)) }
+    var voice by remember(refresh) { mutableStateOf(MyVoice.load(context)) }
+    var name by remember { mutableStateOf(MyVoice.load(context).name) }
+    var recording by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val storage by loaded(refresh, 0L to 0L) { People.storage(context) }
+    val scope = rememberCoroutineScope()
+
+    // The name decides which reminders are the user's (Reminders.isMine):
+    // saved as typed, and the alarms set again once typing stops.
+    LaunchedEffect(name) {
+        if (name.trim() == voice.name) return@LaunchedEffect
+        withContext(Dispatchers.IO) { MyVoice.setName(context, name) }
+        voice = MyVoice.load(context)
+        delay(800)
+        withContext(Dispatchers.IO) { Reminders.rescheduleAll(context) }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("הגדרות") },
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "חזרה") } },
+            )
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            SectionTitle("הכול עובד?")
+            Health.Item.entries.forEach { item ->
+                val ok = remember(refresh, item) { if (item == Health.Item.AUTO_RECORD) stepOk(context, SetupStep.AUTO_RECORD) else Health.ok(context, item) }
+                ListItem(
+                    headlineContent = { Text(item.title) },
+                    supportingContent = when {
+                        item == Health.Item.AUTO_RECORD && ok && Health.recordingsSeenRecently(context) -> ({ Text("נראה שזה פועל") })
+                        item == Health.Item.AUTO_RECORD && ok -> ({ Text("סומן כמופעל") })
+                        item == Health.Item.AUTO_RECORD && !Health.ok(context, item) -> ({ Text(item.problem) })
+                        item == Health.Item.AUTO_RECORD -> ({ Text("אי אפשר לבדוק אוטומטית") })
+                        !ok -> ({ Text(item.problem) })
+                        else -> null
+                    },
+                    trailingContent = {
+                        if (ok) Row { Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.tertiary); Text(" פועל") }
+                        else TextButton(onClick = { nav.fix(SetupStep.of(item)) }) { Text("לתקן") }
+                    },
+                )
+            }
+
+            SectionTitle("עליי")
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("השם שלי") })
+            ListItem(
+                headlineContent = { Text("הקול שלי") },
+                supportingContent = { Text(if (voice.hasVoice) "שמור — כך מופיע השם שלך בשיחות ולא ״דובר 1״" else "עוד לא הוקלט") },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { recording = true }) { Text(if (voice.hasVoice) "להקליט מחדש" else "להקליט") }
+                if (voice.hasVoice) TextButton(onClick = {
+                    MyVoice.forgetVoice(context)
+                    voice = MyVoice.load(context)
+                    nav.tell("הקול שלך נמחק")
+                }) { Text("למחוק את הקול שלי") }
+            }
+
+            SectionTitle("SMS")
+            ListItem(
+                headlineContent = { Text("תזכורות מהודעות SMS") },
+                supportingContent = {
+                    Text(
+                        "תורים, בדיקות ותשלומים בהודעות מקופת החולים, מהבנק, מהעירייה ועוד — נוסיף לתזכורות. " +
+                            "לא נקראים קודי אימות ופרסומות, וגם לא הודעות מאנשים שלא ברשימה שלך.",
+                    )
+                },
+                trailingContent = {
+                    Switch(settings.smsReminders, onCheckedChange = { on ->
+                        settings = Settings.update(context) { it.copy(smsReminders = on) }
+                    })
+                },
+            )
+            settings.ignoredSenders.sorted().forEach { sender ->
+                ListItem(
+                    headlineContent = { Text(sender) },
+                    supportingContent = { Text("לא נקרא") },
+                    trailingContent = {
+                        TextButton(onClick = {
+                            settings = Settings.update(context) { it.copy(ignoredSenders = it.ignoredSenders - sender) }
+                        }) { Text("להחזיר") }
+                    },
+                )
+            }
+
+            SectionTitle("התראות")
+            ListItem(
+                headlineContent = { Text("להודיע כשיש סיכום חדש") },
+                supportingContent = { Text("תזכורות מגיעות תמיד.") },
+                trailingContent = {
+                    Switch(settings.notifySummaries, onCheckedChange = { on ->
+                        settings = Settings.update(context) { it.copy(notifySummaries = on) }
+                    })
+                },
+            )
+
+            SectionTitle("פרטיות")
+            Text(PRIVACY, style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { confirmDelete = true }) { Text("למחוק את כל המידע", color = MaterialTheme.colorScheme.error) }
+
+            SectionTitle("אחסון")
+            Text(
+                "האפליקציה תופסת ${gb(storage.first)} ג׳יגה · המידע שלך: ${storage.second / 1_048_576} מ״ב",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+
+            SectionTitle("עזרה")
+            Text("איך זה עובד", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "אחרי כל שיחה עם מישהו מהאנשים שבחרת, האפליקציה כותבת את השיחה ומסכמת אותה — על הטלפון עצמו. " +
+                    "מה שביקשו ממך הופך לתזכורת עם מועד, ופרטים ששווה לזכור נשמרים בדף של אותו אדם. " +
+                    "הודעות וואטסאפ מסוכמות כמה דקות אחרי ההודעה האחרונה.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text("למה חלק מההודעות בוואטסאפ חסרות?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+            Text(
+                "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            SmallNote("גרסה ${BuildConfig.VERSION_NAME}")
+            Text("", Modifier.padding(bottom = 32.dp))
+        }
+    }
+
+    if (recording) VoiceRecordDialog {
+        recording = false
+        voice = MyVoice.load(context)
+    }
+    if (confirmDelete) ConfirmDialog(
+        "למחוק את כל המידע?",
+        "כל הסיכומים, ההודעות השמורות, התמלולים, התזכורות והאנשים יימחקו, ואי אפשר לבטל. ההקלטות עצמן נשארות באפליקציית הטלפון.",
+        "למחוק", onDismiss = { confirmDelete = false },
+    ) {
+        scope.launch {
+            withContext(Dispatchers.IO) { People.deleteAll(context) }
+            Jobs.changes.value++
+            nav.tell("כל המידע נמחק")
+            // Back to first-run setup.
+            context.findActivity()?.recreate()
+        }
+    }
+}
+
+/** A setup step on its own, from "לתקן". */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FixScreen(step: SetupStep) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "חזרה") } },
+            )
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
+            SetupStepScreen(step, followedNames(context), onDone = { nav.back() }, onSkip = { nav.back() }, skipLabel = "לא עכשיו")
+        }
+    }
+}
+
+private const val RECORD_SECONDS = 30
+private const val MIN_SECONDS = 10
+
+private const val READ_ALOUD = "שלום, זו הקלטה של הקול שלי, כדי שהאפליקציה תזהה אותי בשיחות. " +
+    "בבוקר שתיתי קפה, קראתי את החדשות, ואחר כך יצאתי לעבודה. " +
+    "בדרך התקשרתי לחבר כדי לקבוע פגישה לשבוע הבא, ביום שלישי בשעה ארבע. " +
+    "אחד, שתיים, שלוש, ארבע, חמש, שש, שבע, שמונה, תשע, עשר. " +
+    "אחר הצהריים עברתי בסופר, קניתי לחם, חלב וירקות, וחזרתי הביתה."
+
+/**
+ * Records the user reading a short text, and keeps its voiceprint, so calls
+ * name them instead of "דובר 1"; then names the speakers of the calls
+ * already summarized, by it.
+ */
+@Composable
+fun VoiceRecordDialog(onDone: () -> Unit) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf("ready") }  // ready, recording, saving
+    var elapsed by remember { mutableFloatStateOf(0f) }
+    var level by remember { mutableFloatStateOf(0f) }
+    var stop by remember { mutableStateOf(false) }
+    var cancelled by remember { mutableStateOf(false) }
+    var micDenied by remember { mutableStateOf(false) }
+    var micDeniedForGood by remember { mutableStateOf(false) }
+
+    fun start() {
+        state = "recording"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = File(context.cacheDir, "my-voice.pcm").apply { delete() }
+                    try {
+                        PcmFile(file).use { pcm ->
+                            record(pcm, onProgress = { s, l -> elapsed = s; level = l }, shouldStop = { stop })
+                            if (cancelled) return@runCatching null
+                            if (pcm.seconds < MIN_SECONDS) return@runCatching "ההקלטה קצרה מדי. אפשר לנסות שוב."
+                            state = "saving"
+                            val v = MyVoice.voiceprint(context, pcm) ?: return@runCatching "לא שמענו מספיק דיבור. אפשר לנסות שוב, קרוב יותר לטלפון."
+                            MyVoice.addSample(context, v)
+                            // Name the speakers of the calls already summarized.
+                            val ids = Recordings.list(context).filter { Store.has(context, it) }.map { it.id }
+                            if (ids.isNotEmpty()) runCatching { TranscribeService.nameSpeakers(context, ids) }
+                            val name = MyVoice.load(context).name
+                            "הקול שלך נשמר. מעכשיו יופיע " + (if (name.isNotBlank()) io.github.tpinchasi.perfectspouse.Dates.bidi(name) else "השם שלך") + " בשיחות — גם בקודמות."
+                        }
+                    } finally {
+                        file.delete()
+                    }
+                }.getOrElse { "לא הצלחנו להקליט. אפשר לנסות שוב." }
+            }
+            Jobs.changes.value++
+            result?.let { nav.tell(it) }
+            onDone()
+        }
+    }
+
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) start() else {
+            micDenied = true
+            micDeniedForGood = context.findActivity()?.let {
+                !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.RECORD_AUDIO)
+            } == true
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("הקלטת הקול שלך") },
+        text = {
+            // Scrolls, so the buttons stay on screen with large text.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "להחזיק את הטלפון כמו בשיחה ולהקריא בקצב רגיל ($RECORD_SECONDS שניות). אפשר גם סתם לדבר על משהו.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(READ_ALOUD, style = MaterialTheme.typography.bodyLarge)
+                if (micDenied) Text(
+                    "כדי להקליט את הקול שלך צריך גישה למיקרופון. ההקלטה נשארת בטלפון ומשמשת רק לזיהוי שלך בשיחות.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                )
+                when (state) {
+                    "recording" -> {
+                        LinearProgressIndicator(progress = { elapsed / RECORD_SECONDS }, Modifier.fillMaxWidth())
+                        LinearProgressIndicator(progress = { level }, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.tertiary)
+                        Text("מקליטים… ${elapsed.toInt()} שניות", style = MaterialTheme.typography.bodySmall)
+                    }
+                    "saving" -> Text("שומרים…", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                state == "ready" && micDeniedForGood -> TextButton(onClick = {
+                    runCatching { context.startActivity(io.github.tpinchasi.perfectspouse.Health.appDetailsIntent(context)) }
+                    onDone()
+                }) { Text("לפתוח את ההגדרות") }
+                state == "ready" -> TextButton(onClick = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
+                    else mic.launch(Manifest.permission.RECORD_AUDIO)
+                }) { Text("להתחיל") }
+                state == "recording" -> TextButton(enabled = elapsed >= MIN_SECONDS, onClick = { stop = true }) { Text("סיימתי") }
+            }
+        },
+        dismissButton = {
+            when (state) {
+                "ready" -> TextButton(onClick = onDone) { Text("ביטול") }
+                // Stops without keeping anything.
+                "recording" -> TextButton(onClick = { cancelled = true; stop = true }) { Text("ביטול") }
+            }
+        },
+    )
+}
+
+/** Records the microphone into `pcm` (16kHz) for up to RECORD_SECONDS, with
+ *  the processing the phone applies to calls, so it sounds like a call. */
+@SuppressLint("MissingPermission")  // checked before recording starts
+private fun record(pcm: PcmFile, onProgress: (Float, Float) -> Unit, shouldStop: () -> Boolean) {
+    val rate = PcmFile.RATE
+    val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate))
+    check(rec.state == AudioRecord.STATE_INITIALIZED) { "microphone not available" }
+    val buf = ShortArray(rate / 10)
+    try {
+        rec.startRecording()
+        while (pcm.size < RECORD_SECONDS * rate && !shouldStop()) {
+            val n = rec.read(buf, 0, buf.size)
+            if (n <= 0) continue
+            val samples = FloatArray(n) { buf[it] / 32768f }
+            pcm.append(samples)
+            val rms = sqrt(samples.sumOf { it.toDouble() * it } / n).toFloat()
+            onProgress(pcm.seconds.toFloat(), (rms * 6).coerceAtMost(1f))
+        }
+    } finally {
+        rec.stop()
+        rec.release()
+    }
+}

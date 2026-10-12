@@ -1,0 +1,413 @@
+package io.github.tpinchasi.perfectspouse
+
+import android.content.Context
+import android.media.AudioManager
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import android.os.Environment
+import android.os.SystemClock
+import android.telephony.TelephonyManager
+import android.util.Log
+import io.github.tpinchasi.calltranscripts.WhisperLib
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.CancellationException
+
+/**
+ * Transcribes calls while they're still going on ("near-live").
+ *
+ * Samsung's call recorder writes each recording into Recordings/Call/ as the
+ * call goes, adding the MP4 index only at hang-up. Every few seconds this
+ * decodes whatever new audio has been written (aac_growing.c, which doesn't
+ * need the index, and only reads what's new) and transcribes it about a
+ * minute at a time, cutting at the quietest moment so words aren't split.
+ *
+ * A session lasts as long as the phone is in a call, and follows every
+ * recording made meanwhile — with call waiting there can be several:
+ *  - a recording that stops growing (its call put on hold) has everything
+ *    so far transcribed and saved, and picks up from there if it resumes;
+ *  - a recording that's finished (its call ended) gets the rest
+ *    transcribed and its speakers identified, and is handed to `onDone`
+ *    right away;
+ *  - at the end of the session, the rest are finished the same way.
+ * Summaries are left to the caller, for after the session: the summary
+ * model is too big to run alongside a call.
+ *
+ * Progress per recording (what's transcribed, and where in the file that
+ * got to) is kept in cacheDir/live/, so if the app is stopped mid-call a
+ * later session continues from there.
+ */
+class LiveSession(
+    private val context: Context,
+    private val settings: Settings,
+    private val model: ModelRef,
+    private val pipeline: Pipeline,
+) {
+    companion object {
+        private const val TAG = "LiveSession"
+        private const val POLL_MS = 15_000L
+        private const val PIECE_SECONDS = 60
+        /** During the call: fewer threads, so the phone stays cooler and the
+         *  call itself keeps a core or two. Still well ahead of real time. */
+        private const val LIVE_THREADS = 4
+        private val FOLDERS = listOf("Recordings/Call", "Call")
+        private const val RATE = PcmFile.RATE
+        /** AAC-LC, 48kHz, mono: what Samsung's recorder writes, if no finished
+         *  recording is around to read the settings from. */
+        private val DEFAULT_ASC = byteArrayOf(0x11, 0x88.toByte())
+        /** Saved progress older than this is from a call long over. */
+        private const val STALE_MS = 24 * 60 * 60 * 1000L
+        /** A call this long that left no recording means auto-record is off. */
+        private const val NOT_RECORDED_MS = 90_000L
+    }
+
+    data class Result(val recording: Recording, val transcript: Transcript)
+
+    /** The recording file couldn't be read while being written (the app may
+     *  need "all files" access on this phone). */
+    class NoAccessException(message: String) : Exception(message)
+
+    /** True until the call is over; after that, only finishing up is left
+     *  (and a new call needs a session of its own). */
+    @Volatile var followingCall = true
+        private set
+
+    private val stateDir = File(context.cacheDir, "live").apply { mkdirs() }
+    private val tracks = mutableListOf<Track>()
+    private var handle = 0L
+    private var asc = DEFAULT_ASC
+    private var sourceRate = 48_000
+    private var sawFolder = false
+    /** A recording of this call was visible (even if not one to transcribe). */
+    private var sawRecording = false
+    private var progress: (String, Float) -> Unit = { _, _ -> }
+
+    /**
+     * Whether a call is going on — including one on hold, or one waiting.
+     * The phone state stays "off hook" through all of that; the audio mode
+     * can leave MODE_IN_CALL for a moment while switching calls, so it's
+     * only the fallback.
+     */
+    private fun callGoingOn(): Boolean = try {
+        @Suppress("DEPRECATION")
+        context.getSystemService(TelephonyManager::class.java).callState != TelephonyManager.CALL_STATE_IDLE
+    } catch (e: SecurityException) {
+        context.getSystemService(AudioManager::class.java).mode == AudioManager.MODE_IN_CALL
+    }
+
+    /** Over = idle for a couple of seconds, so a blip while calls are
+     *  switched doesn't end the session. */
+    private fun callOver(): Boolean {
+        repeat(3) {
+            if (callGoingOn()) return false
+            Thread.sleep(1_000)
+        }
+        return !callGoingOn()
+    }
+
+    /**
+     * Follows the call(s) until the phone is idle, handing each finished
+     * transcript to `onDone` (saving it is the caller's job). Throws
+     * [NoAccessException] if no recording could be read during the call.
+     */
+    fun run(callStartMs: Long, progress: (String, Float) -> Unit, onDone: (Result) -> Unit) {
+        this.progress = progress
+        cleanUpStale()
+        progress("שיחה פעילה — מחכים להקלטה…", 0f)
+        try {
+            // During the call.
+            var everTracked = false
+            while (true) {
+                discover(callStartMs)
+                everTracked = everTracked || tracks.isNotEmpty()
+                if (tracks.isNotEmpty()) step(onDone)
+                // Look for the recording often until it's there.
+                val until = SystemClock.elapsedRealtime() + if (everTracked) POLL_MS else 3_000
+                while (callGoingOn() && SystemClock.elapsedRealtime() < until) Thread.sleep(500)
+                if (!callGoingOn() && callOver()) break
+            }
+            followingCall = false
+
+            // After hang-up: let the recorder finish each file, then the rest.
+            val endedAt = SystemClock.elapsedRealtime()
+            progress("השיחה הסתיימה — מסיימים לכתוב אותה…", 0f)
+            if (!everTracked) {
+                if (!sawRecording) checkAccess(callStartMs)
+                return
+            }
+            Health.callRecorded(context)
+            discover(callStartMs)
+            for (t in tracks.toList()) {
+                t.endedAt = t.endedAt.takeIf { it > 0 } ?: endedAt
+                finishOrDrop(t, onDone) { finish(t, waitForFinished(t), Device.transcriptionThreads()) }
+            }
+        } finally {
+            followingCall = false
+            // Leaves the saved progress of anything unfinished, for a later session.
+            tracks.forEach { it.close(deleteState = false) }
+            tracks.clear()
+            if (handle != 0L) pipeline.closeWhisper(handle)
+            handle = 0L
+        }
+    }
+
+    /** One round during the call: decode what's new in each recording, then
+     *  do the most pressing piece of work. */
+    private fun step(onDone: (Result) -> Unit) {
+        // Deleted meanwhile: nothing more to do.
+        tracks.filter { !it.file.exists() }.forEach { it.close(deleteState = true); tracks -= it }
+        val finished = Recordings.list(context).associateBy { it.fileName }
+        for (t in tracks) t.decode(final = false)
+
+        // A call that ended (e.g. the one that was waiting): finish it now.
+        tracks.firstOrNull { finished.containsKey(it.name) }?.let { t ->
+            t.endedAt = SystemClock.elapsedRealtime()
+            finishOrDrop(t, onDone) { finish(t, finished.getValue(t.name), LIVE_THREADS) }
+            return
+        }
+        // A call put on hold: transcribe all of it so far and save that.
+        tracks.firstOrNull { !it.growing && it.pending > 0 }?.let { t ->
+            transcribe(t, t.pcm.size, LIVE_THREADS, "בהמתנה — נכתב עד")
+            return
+        }
+        // The call going on: transcribe the next minute, if there is one.
+        tracks.filter { it.pending >= PIECE_SECONDS * RATE }.maxByOrNull { it.pending }?.let { t ->
+            val end = t.pcm.size
+            transcribe(t, t.pcm.quietPoint(end - 5 * RATE, end - RATE / 2), LIVE_THREADS, "כותבים את השיחה תוך כדי:")
+        }
+    }
+
+    /** Finishes a recording and stops following it. If that fails, the
+     *  recording is left to the normal after-the-call route, and the session
+     *  goes on with the others. */
+    private fun finishOrDrop(t: Track, onDone: (Result) -> Unit, finish: () -> Result) {
+        try {
+            onDone(finish())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "couldn't finish ${t.name}", e)
+        }
+        t.close(deleteState = true)
+        tracks -= t
+    }
+
+    /** Starts following call recordings that appeared since the call began. */
+    private fun discover(callStartMs: Long) {
+        val root = Environment.getExternalStorageDirectory()
+        val files = FOLDERS.mapNotNull { File(root, it).listFiles()?.also { sawFolder = true } }.flatMap { it.asList() }
+        val done = File(context.filesDir, "transcripts")
+        for (f in files.sortedBy { it.lastModified() }) {
+            if (!f.isFile || !f.name.endsWith(".m4a") || f.lastModified() < callStartMs - 10_000) continue
+            if (tracks.any { it.name == f.name } || File(done, f.name + ".json").exists()) continue
+            sawRecording = true
+            Health.callRecorded(context)
+            // Only calls to transcribe automatically (all, or chosen contacts).
+            if (!settings.autoForContact(Recording(0, Uri.EMPTY, f.name, 0, 0).contact)) continue
+            if (tracks.isEmpty()) audioConfig(f)
+            Log.i(TAG, "live-transcribing ${f.name}")
+            tracks += Track(f)
+        }
+    }
+
+    /** Transcribes a recording up to `until` (samples), in pieces of at most
+     *  5 minutes like [Pipeline.run], saving the progress after each. */
+    private fun transcribe(t: Track, until: Int, threads: Int, label: String) {
+        // Loaded on first use: a call that isn't transcribed doesn't load it.
+        if (handle == 0L && until > t.done) handle = pipeline.openWhisper(model)
+        while (t.done < until) {
+            val cut = if (until - t.done > 300 * RATE) t.pcm.quietPoint(t.done + 295 * RATE, t.done + 300 * RATE) else until
+            val start = SystemClock.elapsedRealtime()
+            t.raw += pipeline.transcribePiece(handle, t.pcm.read(t.done, cut), t.done.toDouble() / RATE, settings, threads) {}
+            t.transcribeMs += SystemClock.elapsedRealtime() - start
+            t.done = cut
+            t.save()
+            progress("$label ${formatTime(t.done.toDouble() / RATE)}" + if (tracks.size > 1) " (${t.title})" else "", 0f)
+        }
+    }
+
+    /** The rest of a finished recording, then speakers. */
+    private fun finish(t: Track, recording: Recording, threads: Int): Result {
+        progress("מסיימים לכתוב את השיחה: ${t.title}", 0f)
+        t.decode(final = true)
+        transcribe(t, t.pcm.size, threads, "מסיימים לכתוב את השיחה:")
+        val transcript = pipeline.finish(
+            t.pcm, t.raw, model, settings, t.decodeMs, t.transcribeMs, progress,
+            afterCallMs = 1,  // placeholder, set below once speakers are done
+        )
+        val afterCall = SystemClock.elapsedRealtime() - t.endedAt
+        return Result(recording, transcript.copy(timings = transcript.timings?.copy(afterCallMs = afterCall)))
+    }
+
+    /** Nothing could be read during the call: say why, if it's a lack of access. */
+    private fun checkAccess(callStartMs: Long) {
+        if (!sawFolder) throw NoAccessException("can't list the call-recordings folder")
+        // A recording of this call exists now, but wasn't visible while it
+        // was being written: Android hid it from the app.
+        Thread.sleep(5_000)
+        if (Recordings.list(context).any {
+                it.addedSec * 1000 >= callStartMs - 10_000 && !Store.has(context, it) && settings.autoForContact(it.contact)
+            }) {
+            throw NoAccessException("the recording wasn't visible during the call")
+        }
+        // Otherwise there was no recording: auto-record is probably off — if
+        // the call went on for a while (an unanswered call isn't recorded).
+        if (System.currentTimeMillis() - callStartMs > NOT_RECORDED_MS) Health.callNotRecorded(context)
+    }
+
+    /** Waits until the recorder has finished the file and MediaStore lists it. */
+    private fun waitForFinished(t: Track): Recording {
+        val deadline = SystemClock.elapsedRealtime() + 60_000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            Recordings.list(context).firstOrNull { it.fileName == t.name }?.let { return it }
+            Thread.sleep(1_000)
+        }
+        throw IllegalStateException("${t.name} didn't finish saving")
+    }
+
+    /** The recorder's audio settings (AudioSpecificConfig and sample rate),
+     *  read from the newest finished recording; Samsung's are fixed. */
+    private fun audioConfig(current: File) {
+        val previous = Recordings.list(context).firstOrNull { it.fileName != current.name && it.fileName.endsWith(".m4a") }
+            ?: return
+        val ex = MediaExtractor()
+        try {
+            ex.setDataSource(context, previous.uri, null)
+            for (i in 0 until ex.trackCount) {
+                val f = ex.getTrackFormat(i)
+                val csd = f.getByteBuffer("csd-0")
+                if (f.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC && csd != null) {
+                    asc = ByteArray(csd.remaining()).also { csd.get(it) }
+                    sourceRate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    return
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "couldn't read audio settings from ${previous.fileName}", e)
+        } finally {
+            ex.release()
+        }
+    }
+
+    private fun cleanUpStale() {
+        val now = System.currentTimeMillis()
+        stateDir.listFiles()?.filter { now - it.lastModified() > STALE_MS }?.forEach { it.delete() }
+    }
+
+    /** A call recording being followed. Its audio so far is in `pcm`
+     *  (16kHz), of which the first `done` samples are transcribed. */
+    private inner class Track(val file: File) {
+        val name: String = file.name
+        val title = Recording(0, Uri.EMPTY, name, 0, 0).title
+        private val stateFile = File(stateDir, "$name.json")
+        val pcm = PcmFile(File(stateDir, "$name.pcm"))
+        private val decoder = WhisperLib.nativeGrowingOpen(asc)
+        private val sink = PcmSink(pcm, sourceRate)
+        var done = 0
+        val raw = mutableListOf<RawSegment>()
+        var decodeMs = 0L
+        var transcribeMs = 0L
+        /** Whether the file grew since the previous look. */
+        var growing = true
+            private set
+        private var lastLength = -1L
+        /** When its call ended, as far as is known. */
+        var endedAt = 0L
+
+        val pending: Int get() = pcm.size - done
+
+        init {
+            check(decoder != 0L) { "couldn't start the audio decoder" }
+            if (!resume()) pcm.truncate(0)
+        }
+
+        fun decode(final: Boolean) {
+            val length = file.length()
+            growing = length != lastLength
+            lastLength = length
+            if (!growing && !final) return
+            val t = SystemClock.elapsedRealtime()
+            while (true) {  // a piece at a time
+                val audio = WhisperLib.nativeGrowingDecode(decoder, file.path, final)
+                    ?: throw NoAccessException("can't read $name while it's being recorded")
+                if (audio.isEmpty()) break
+                sink.write(audio)
+            }
+            if (final) sink.flush()
+            decodeMs += SystemClock.elapsedRealtime() - t
+        }
+
+        /** Saves progress: what's transcribed, and how far into the file the
+         *  audio in `pcm` goes. Audio first, so the two always match. */
+        fun save() {
+            pcm.sync()
+            val json = JSONObject()
+                .put("offset", WhisperLib.nativeGrowingOffset(decoder))
+                .put("samples", pcm.size)
+                .put("done", done)
+                .put("decodeMs", decodeMs)
+                .put("transcribeMs", transcribeMs)
+                .put("raw", JSONArray().apply { raw.forEach { put(it.toJson()) } })
+            val tmp = File(stateDir, "$name.json.tmp")
+            FileOutputStream(tmp).use { out ->
+                out.write(json.toString().toByteArray())
+                out.fd.sync()
+            }
+            tmp.renameTo(stateFile)
+        }
+
+        /** Continues from saved progress, if there's any that fits. */
+        private fun resume(): Boolean {
+            if (!stateFile.exists()) return false
+            return try {
+                val json = JSONObject(stateFile.readText())
+                val samples = json.getInt("samples")
+                if (pcm.size < samples) return false
+                pcm.truncate(samples)
+                WhisperLib.nativeGrowingResumeAt(decoder, json.getLong("offset"))
+                done = json.getInt("done")
+                decodeMs = json.getLong("decodeMs")
+                transcribeMs = json.getLong("transcribeMs")
+                val arr = json.getJSONArray("raw")
+                for (i in 0 until arr.length()) raw += rawSegmentFromJson(arr.getJSONObject(i))
+                Log.i(TAG, "resuming $name at ${formatTime(done.toDouble() / RATE)}")
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "couldn't resume $name", e)
+                raw.clear()
+                done = 0
+                decodeMs = 0
+                transcribeMs = 0
+                WhisperLib.nativeGrowingResumeAt(decoder, 0)
+                false
+            }
+        }
+
+        fun close(deleteState: Boolean) {
+            sink.close()
+            WhisperLib.nativeGrowingFree(decoder)
+            pcm.close()
+            if (deleteState) {
+                stateFile.delete()
+                pcm.file.delete()
+            }
+        }
+    }
+}
+
+private fun RawSegment.toJson(): JSONObject = JSONObject()
+    .put("start", start)
+    .put("end", end)
+    .put("text", text)
+    .put("words", JSONArray().apply { words.forEach { put(JSONArray().put(it[0]).put(it[1])) } })
+
+private fun rawSegmentFromJson(o: JSONObject): RawSegment {
+    val w = o.getJSONArray("words")
+    return RawSegment(
+        o.getDouble("start"), o.getDouble("end"), o.getString("text"),
+        List(w.length()) { w.getJSONArray(it).let { p -> doubleArrayOf(p.getDouble(0), p.getDouble(1)) } },
+    )
+}

@@ -1,0 +1,217 @@
+package io.github.tpinchasi.perfectspouse
+
+import android.app.Notification
+import android.app.Person
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.util.Log
+
+/**
+ * Saves messages from notifications: WhatsApp's, and the SMS app's (Sms.kt).
+ *
+ * WhatsApp: the messages of followed chats (Settings.autoContacts) — WhatsApp
+ * has no other way in. Its
+ * notifications are MessagingStyle: each lists the chat's unread messages
+ * with sender and time, so a message is seen even if one notification is
+ * missed (Chats.add skips repeats).
+ *
+ * What it can't see: messages that never make a notification (the chat
+ * is open on the phone, the chat is muted) and replies typed in WhatsApp
+ * itself. Voice messages arrive as "🎤 Voice message (0:12)"; their audio
+ * is found and transcribed afterwards (Chats.matchVoiceFiles), with the
+ * summary that follows when the chat goes quiet (ChatSummaryJob).
+ */
+class MessageListener : NotificationListenerService() {
+    companion object {
+        private const val TAG = "MessageListener"
+        private val PACKAGES = setOf("com.whatsapp", "com.whatsapp.w4b")
+        /** A service's SMS stands alone: summarized a minute after it came
+         *  (more may follow, as in "your appointment… / to confirm, reply 1"). */
+        private const val SERVICE_QUIET_MS = 60_000L
+        /** Wait for WhatsApp to download a voice message (and for more to
+         *  come) before transcribing. */
+        private const val VOICE_DELAY_MS = 60_000L
+        /** "Family (3 messages)", "דנה (2 הודעות)". */
+        private val COUNT_SUFFIX = Regex("""\s*\(\d+[^)]*\)\s*$""")
+        private const val DIRECTION_MARKS = "‎‏‪‫‬‭‮⁨⁩"
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val transcribeVoice = Runnable {
+        // Needs battery "Unrestricted" to start from the background; if
+        // Android refuses, the voice messages are done with the next summary.
+        runCatching { TranscribeService.chat(this, null) }
+            .onFailure { Log.w(TAG, "can't start transcribing voice messages", it) }
+    }
+
+    /** Notification access was turned off (or Android stopped the listener):
+     *  messages from the people followed aren't saved any more. */
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        if (Settings.load(this).anyAuto && !Health.ok(this, Health.Item.WHATSAPP)) {
+            Health.notifyProblem(this, Health.Item.WHATSAPP, "ההודעות מוואטסאפ ומ-SMS לא מגיעות", "לגעת כדי לתקן — לוקח חצי דקה")
+        }
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (sbn.packageName !in PACKAGES && sbn.packageName !in Sms.PACKAGES) return
+        try {
+            if (sbn.packageName in Sms.PACKAGES) handleSms(sbn) else handle(sbn)
+        } catch (e: Exception) {
+            Log.e(TAG, "couldn't read a notification", e)
+        }
+    }
+
+    /**
+     * An SMS: from someone followed, into their timeline (with their
+     * WhatsApp messages); from a service, only an appointment or a deadline
+     * (Sms.worthReading), into the service's own list. The messaging apps
+     * show MessagingStyle notifications like WhatsApp's; older ones just a
+     * title and a text.
+     */
+    private fun handleSms(sbn: StatusBarNotification) {
+        val n = sbn.notification
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        val extras = n.extras
+        // Group texts: not handled (no one subject).
+        if (extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)) return
+        @Suppress("DEPRECATION")
+        val bundles = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+        if (bundles == null && n.category != Notification.CATEGORY_MESSAGE) return
+        // Android 15 hid it ("sensitive": see Sms.kt): nothing to read.
+        val title = chatName(extras, false) ?: return
+        val me = person(extras, Notification.EXTRA_MESSAGING_PERSON)?.name?.toString()
+        val messages = bundles?.mapNotNull { b ->
+            if (b !is Bundle) return@mapNotNull null
+            val text = b.getCharSequence("text")?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val sender = (person(b, "sender_person")?.name ?: b.getCharSequence("sender"))?.toString()
+                ?.filterNot { it in DIRECTION_MARKS }?.trim()
+                ?.takeIf { it.isNotEmpty() && it != me }
+            ChatMessage(b.getLong("time"), sender, text, sms = true)
+        } ?: listOfNotNull(
+            (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))
+                ?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { ChatMessage(sbn.postTime, title, it, sms = true) },
+        )
+        if (messages.isEmpty()) return
+        // Who sent it: a saved contact links to it (see Sms.isService).
+        val lastSender = (bundles?.lastOrNull() as? Bundle)?.let { person(it, "sender_person") }
+        val settings = Settings.load(this)
+        val person = settings.contactFor(title)
+        // What was decided, never what the message says.
+        val added = when {
+            person != null -> Chats.add(this, person, false, messages)
+            !settings.smsReminders || title in settings.ignoredSenders ||
+                !Sms.isService(title, lastSender?.uri, known = lastSender != null) -> {
+                Log.i(TAG, "SMS from a person not followed (or SMS reminders off): not read")
+                return
+            }
+            else -> messages.filter { it.sender != null && Sms.worthReading(it.text) }
+                .takeIf { it.isNotEmpty() }?.let { Chats.add(this, title, false, it, service = true) } ?: run {
+                    Log.i(TAG, "SMS from $title: nothing to remind of")
+                    return
+                }
+        }
+        Log.i(TAG, "SMS from ${person ?: title}: ${added.size} saved")
+        if (added.isEmpty()) return
+        Jobs.changes.value++
+        val name = person ?: title
+        Chats.load(this, name)?.let { ChatSummaryJob.messagesArrived(this, it, if (person == null) SERVICE_QUIET_MS else ChatSummaryJob.QUIET_MS) }
+    }
+
+    private fun handle(sbn: StatusBarNotification) {
+        val n = sbn.notification
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        val extras = n.extras
+        // Only chat messages have these (not calls, backups, WhatsApp Web…).
+        @Suppress("DEPRECATION")
+        val bundles = extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return
+        // A group: said so, or WhatsApp's id for the chat is a group's.
+        val group = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION) ||
+            listOfNotNull(sbn.tag, n.shortcutId).any { it.endsWith("@g.us") }
+        val title = chatName(extras, group) ?: return
+        val settings = Settings.load(this)
+        val name = settings.contactFor(title) ?: run {
+            Chats.saw(this, title, group)
+            return
+        }
+        val me = person(extras, Notification.EXTRA_MESSAGING_PERSON)?.name?.toString()
+        val pictures = HashMap<Triple<Long, String?, String>, Uri>()
+        val messages = bundles.mapNotNull { b ->
+            if (b !is Bundle) return@mapNotNull null
+            val text = b.getCharSequence("text")?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val sender = (person(b, "sender_person")?.name ?: b.getCharSequence("sender"))?.toString()
+                ?.filterNot { it in DIRECTION_MARKS }?.trim()
+                ?.takeIf { it.isNotEmpty() && it != me }
+            Chats.message(b.getLong("time"), sender, text).also { m ->
+                // A picture's preview, if WhatsApp put one in the notification.
+                if (m.media?.isImage == true && b.getString("type")?.startsWith("image/") == true) {
+                    uri(b)?.let { pictures[Triple(m.time, m.sender, m.text)] = it }
+                }
+            }
+        }
+        val added = Chats.add(this, name, group, messages)
+        // Chats followed "quietly" (Settings.quietChats): saved, then the
+        // notification is taken away, as if the chat were muted in WhatsApp
+        // (a muted chat sends no notifications, so nothing could be saved).
+        if (name in settings.quietChats) cancelNotification(sbn.key)
+        if (added.isEmpty()) return
+        for (m in added) pictures[Triple(m.time, m.sender, m.text)]?.let { savePicture(name, m, it) }
+        Jobs.changes.value++
+        if (added.any { it.voice != null || it.media != null } && !Chats.canReadVoiceFiles()) {
+            Health.notifyProblem(
+                this, Health.Item.FILES, "הודעה קולית ממתינה",
+                "כדי לשמוע אותה (ולקרוא תמונות ומסמכים) צריך לאשר גישה לקבצים.",
+            )
+        }
+        if (settings.whatsAppAutoSummary) {
+            // Summarized (voice messages too) once the chat goes quiet.
+            Chats.load(this, name)?.let { ChatSummaryJob.messagesArrived(this, it) }
+        } else if (added.any { it.voice != null }) {
+            handler.removeCallbacks(transcribeVoice)
+            handler.postDelayed(transcribeVoice, VOICE_DELAY_MS)
+        }
+    }
+
+    /** The chat's name: the group's, or the contact's. Some WhatsApp
+     *  versions title a group's notification "Group: Sender" (or "Sender @
+     *  Group") instead of giving the group's name. */
+    private fun chatName(extras: Bundle, group: Boolean): String? {
+        fun clean(s: CharSequence?) = s?.toString()?.filterNot { it in DIRECTION_MARKS }?.replace(COUNT_SUFFIX, "")?.trim()?.takeIf { it.isNotEmpty() }
+        clean(extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE))?.let { return it }
+        val title = clean(extras.getCharSequence(Notification.EXTRA_TITLE)) ?: return null
+        if (!group) return title
+        return when {
+            ": " in title -> clean(title.substringBefore(": "))
+            " @ " in title -> clean(title.substringAfter(" @ "))
+            else -> title
+        }
+    }
+
+    /** Copies a picture's preview from the notification, if Android lets
+     *  the app read it; else the picture is found among WhatsApp's files. */
+    private fun savePicture(name: String, m: ChatMessage, uri: Uri) {
+        try {
+            val file = "${m.time}-notification.jpg"
+            contentResolver.openInputStream(uri)?.use { input ->
+                java.io.File(Chats.mediaDir(this), file).outputStream().use { input.copyTo(it) }
+            } ?: return
+            Chats.updateMessage(this, name, m) { it.copy(media = it.media?.copy(source = "notification:$uri", file = file)) }
+        } catch (e: Exception) {
+            Log.i(TAG, "can't read the picture in the notification: ${e.message}")
+        }
+    }
+
+    private fun uri(b: Bundle): Uri? =
+        if (Build.VERSION.SDK_INT >= 33) b.getParcelable("uri", Uri::class.java)
+        else @Suppress("DEPRECATION") b.getParcelable("uri")
+
+    private fun person(b: Bundle, key: String): Person? =
+        if (Build.VERSION.SDK_INT >= 33) b.getParcelable(key, Person::class.java)
+        else @Suppress("DEPRECATION") b.getParcelable(key)
+}

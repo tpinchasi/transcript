@@ -1,0 +1,261 @@
+package io.github.tpinchasi.perfectspouse.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaPlayer
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.tpinchasi.perfectspouse.Chat
+import io.github.tpinchasi.perfectspouse.ChatMessage
+import io.github.tpinchasi.perfectspouse.Chats
+import io.github.tpinchasi.perfectspouse.Dates
+import io.github.tpinchasi.perfectspouse.Health
+import io.github.tpinchasi.perfectspouse.Jobs
+import io.github.tpinchasi.perfectspouse.MediaNote
+import io.github.tpinchasi.perfectspouse.MyVoice
+import io.github.tpinchasi.perfectspouse.People
+import java.io.File
+
+/**
+ * A WhatsApp summary of `name`'s messages — the one ending at `to` — with
+ * its reminders, and the messages themselves folded below. `to` 0: all the
+ * messages saved.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MessagesScreen(name: String, to: Long) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    val refresh = rememberRefresh()
+    val chat by loaded(refresh to name, null as Chat?) { Chats.load(context, name) }
+    val owner = remember(refresh) { MyVoice.load(context).name }
+    val summary = chat?.summaries?.let { list -> if (to == 0L) null else list.firstOrNull { it.to == to } ?: list.lastOrNull { it.to <= to } }
+    var showMessages by rememberSaveable { mutableStateOf(to == 0L) }
+    var sheet by remember { mutableStateOf<People.Item?>(null) }
+
+    // Voice messages: the one playing, if any.
+    var playing by remember { mutableStateOf<String?>(null) }
+    val player = remember { mutableStateOf<MediaPlayer?>(null) }
+    DisposableEffect(Unit) { onDispose { player.value?.release() } }
+    fun play(file: String) {
+        player.value?.release()
+        player.value = null
+        if (playing == file) {
+            playing = null
+            return
+        }
+        val mp = runCatching { MediaPlayer().apply { setDataSource(File(Chats.voiceDir(context), file).path); prepare(); start() } }.getOrNull()
+        mp?.setOnCompletionListener { playing = null }
+        player.value = mp
+        playing = mp?.let { file }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    val c = chat
+                    val sms = c != null && (c.service || c.messages.isNotEmpty() && c.messages.all { it.sms })
+                    val mixed = c != null && !sms && c.messages.any { it.sms }
+                    Text((if (sms) "SMS · " else if (mixed) "הודעות · " else "וואטסאפ · ") + Dates.bidi(name), maxLines = 1)
+                },
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "חזרה") } },
+            )
+        },
+    ) { padding ->
+        val c = chat ?: return@Scaffold
+        val messages = if (summary != null) c.messages.filter { it.time in summary.from..summary.to } else c.messages
+        val tasks = if (summary != null) c.tasks.filter { it.source.isEmpty() && it.from >= summary.from && it.to <= summary.to } else emptyList()
+        val notes = if (summary != null) c.notes.filter { it.source.isEmpty() && it.time == summary.to } else emptyList()
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (summary != null) {
+                item { SmallNote(Dates.dayAndTime(summary.from) + " · " + Dates.plural(summary.messages, "הודעה אחת", "2 הודעות", "{n} הודעות")) }
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Column(Modifier.padding(16.dp)) { SummaryText(summary.text) }
+                    }
+                }
+                val todo = tasks.filter { !it.event }
+                if (todo.isNotEmpty()) {
+                    item { SectionTitle("תזכורות") }
+                    items(todo, key = { "t${it.id}" }) { t ->
+                        ReminderRow(People.Item(name, t, Chats.via(chat, t)), owner, { on -> markDone(context, nav, name, t, on) }, { sheet = People.Item(name, t, Chats.via(chat, t)) }, showPerson = false)
+                    }
+                }
+                val events = tasks.filter { it.event }
+                if (events.isNotEmpty()) {
+                    item { SectionTitle("אירועים") }
+                    items(events, key = { "e${it.id}" }) { t -> ReminderRow(People.Item(name, t, Chats.via(chat, t)), owner, {}, { sheet = People.Item(name, t, Chats.via(chat, t)) }, showPerson = false) }
+                }
+                if (notes.isNotEmpty()) {
+                    item { SectionTitle("כדאי לזכור") }
+                    items(notes, key = { "n${it.id}" }) { n -> NoteRow(name, n) }
+                }
+                item { SmallNote("הסיכום נכתב אוטומטית. פרטים חשובים כדאי לבדוק בהודעות עצמן.") }
+                item {
+                    TextButton(onClick = { showMessages = !showMessages }) {
+                        Text(if (showMessages) "להסתיר את ההודעות" else "להציג את ההודעות (${messages.size})")
+                    }
+                }
+            } else {
+                item { SectionTitle("ההודעות השמורות") }
+                item {
+                    SmallNote(
+                        if (c.service) "נשמרות רק הודעות עם תור, מועד או תשלום — לא קודי אימות ולא פרסומות."
+                        else "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ.",
+                    )
+                }
+            }
+            if (showMessages) {
+                items(messages.asReversed(), key = { m -> "m" + m.time + m.sender + m.text.hashCode() }) { m ->
+                    MessageView(m, refresh, playing = playing != null && playing == m.voice?.file, onPlay = ::play)
+                    HorizontalDivider(Modifier.padding(top = 8.dp))
+                }
+            }
+        }
+    }
+    sheet?.let { ReminderSheet(it) { sheet = null } }
+}
+
+@Composable
+private fun MessageView(m: ChatMessage, refresh: Int, playing: Boolean, onPlay: (String) -> Unit) {
+    val nav = LocalNav.current
+    val context = LocalContext.current
+    val canRead = remember(refresh) { Health.ok(context, Health.Item.FILES) }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(m.sender ?: "אני", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.width(8.dp))
+            Text(Dates.dayAndTime(m.time), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val needFiles: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SmallNote("כדי לשמוע ולקרוא קבצים צריך לאשר גישה לקבצים.")
+                TextButton(onClick = { nav.fix(SetupStep.FILES) }) { Text("לאשר") }
+            }
+        }
+        m.media?.let { d ->
+            MediaView(d)
+            when {
+                d.text != null -> {}
+                d.error != null -> Pending(d.error, error = true)
+                d.file == null && !canRead -> needFiles()
+                d.file == null -> SmallNote("מחכים שוואטסאפ יוריד את הקובץ.")
+                else -> SmallNote("ייקרא עם הסיכום הבא.")
+            }
+            return@Column
+        }
+        val v = m.voice
+        if (v == null) {
+            Text(m.text, style = MaterialTheme.typography.bodyLarge)
+            return@Column
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Mic, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(4.dp))
+            Text("הודעה קולית" + (v.seconds?.let { " · " + io.github.tpinchasi.perfectspouse.formatTime(it.toDouble()) } ?: ""),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            v.file?.let { f ->
+                IconButton(onClick = { onPlay(f) }) {
+                    Icon(if (playing) Icons.Default.Stop else Icons.Default.PlayArrow, if (playing) "לעצור" else "לנגן")
+                }
+            }
+        }
+        when {
+            v.transcript != null -> Text(v.transcript, style = MaterialTheme.typography.bodyLarge)
+            v.error != null -> Pending(v.error, error = true)
+            v.file == null && !canRead -> needFiles()
+            v.file == null -> SmallNote("מחכים שוואטסאפ יוריד את הקובץ.")
+            else -> SmallNote("נקשיב לה עם הסיכום הבא.")
+        }
+    }
+}
+
+/** A picture (small) or a document, and what was read in it. */
+@Composable
+private fun MediaView(d: MediaNote) {
+    val context = LocalContext.current
+    val file = d.file?.let { File(Chats.mediaDir(context), it) }
+    if (d.isImage) {
+        val preview = remember(file) { file?.let(::previewOf) }
+        preview?.let {
+            Image(
+                it.asImageBitmap(), "תמונה",
+                Modifier.padding(vertical = 4.dp).size(width = 200.dp, height = 200.dp * it.height / it.width.coerceAtLeast(1)).clip(RoundedCornerShape(8.dp)),
+            )
+        } ?: Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Image, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("תמונה", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        d.name?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }  // the caption
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Description, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("מסמך: " + (d.name ?: ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    d.text?.let {
+        Text(if (d.isImage) "מה כתוב בה:" else "מה כתוב בו:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+        Text(it, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** A picture scaled down to about 400px, for the preview. */
+private fun previewOf(f: File): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(f.path, bounds)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 400) sample *= 2
+    BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
+}.getOrNull()
