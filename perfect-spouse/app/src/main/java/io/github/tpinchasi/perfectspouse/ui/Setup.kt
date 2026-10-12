@@ -1,0 +1,270 @@
+package io.github.tpinchasi.perfectspouse.ui
+
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AlarmOn
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
+import io.github.tpinchasi.perfectspouse.Health
+import io.github.tpinchasi.perfectspouse.Settings
+import kotlinx.coroutines.delay
+
+/** The things the app needs from the phone, one screen each, in the order
+ *  first-run setup asks for them. */
+enum class SetupStep(val items: List<Health.Item>) {
+    NOTIFICATIONS(listOf(Health.Item.NOTIFICATIONS)),
+    ALARMS(listOf(Health.Item.ALARMS)),
+    CALLS(listOf(Health.Item.RECORDINGS, Health.Item.CALL_START)),
+    AUTO_RECORD(listOf(Health.Item.AUTO_RECORD)),
+    WHATSAPP(listOf(Health.Item.WHATSAPP)),
+    FILES(listOf(Health.Item.FILES)),
+    BATTERY(listOf(Health.Item.BATTERY));
+
+    companion object {
+        fun of(item: Health.Item): SetupStep = entries.first { item in it.items }
+    }
+}
+
+/** The groups on the permissions overview, as the user thinks of them. */
+val SETUP_GROUPS = listOf(
+    "תזכורות" to listOf(SetupStep.NOTIFICATIONS, SetupStep.ALARMS),
+    "שיחות" to listOf(SetupStep.CALLS, SetupStep.AUTO_RECORD),
+    "וואטסאפ ו-SMS" to listOf(SetupStep.WHATSAPP, SetupStep.FILES),
+    "עבודה ברקע" to listOf(SetupStep.BATTERY),
+)
+
+/** Whether a step is done: granted, or (auto-record, which can't be checked)
+ *  the user said so, or recordings are turning up. */
+fun stepOk(context: android.content.Context, step: SetupStep): Boolean = when (step) {
+    SetupStep.AUTO_RECORD -> Health.ok(context, Health.Item.AUTO_RECORD) &&
+        (Health.recordingsSeenRecently(context) || context.getSharedPreferences("onboarding", 0).getBoolean("autoRecordConfirmed", false))
+    else -> step.items.all { Health.ok(context, it) }
+}
+
+/**
+ * One setup step: what it's for, in plain words; what Android is going to
+ * say (its wording is scary: "make and manage phone calls"); the button.
+ * Checked again whenever the user comes back from Android's settings; once
+ * it's done, a check mark, and on to the next after a moment.
+ */
+@Composable
+fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String = "לדלג") {
+    val context = LocalContext.current
+    val refresh = rememberRefresh()
+    var tick by remember { mutableStateOf(0) }
+    val ok = remember(refresh, tick, step) { stepOk(context, step) }
+    // A runtime permission refused for good: only Android's settings can change it.
+    var deniedForGood by rememberSaveable(step) { mutableStateOf(false) }
+    var denied by rememberSaveable(step) { mutableStateOf(false) }
+    // Came back from the notification-access screen without it: the switch
+    // may have been blocked ("restricted setting", for apps installed from a file).
+    var triedListener by rememberSaveable(step) { mutableStateOf(false) }
+
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        tick++
+        val refused = result.filterValues { !it }.keys
+        denied = refused.isNotEmpty()
+        val activity = context.findActivity()
+        deniedForGood = activity != null && refused.any { !ActivityCompat.shouldShowRequestPermissionRationale(activity, it) }
+    }
+    val settingsScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        tick++
+        if (step == SetupStep.WHATSAPP) triedListener = true
+        // Back from Android's settings without it: say what that means.
+        denied = !stepOk(context, step)
+    }
+    fun open(intent: Intent?) {
+        intent ?: return
+        try {
+            settingsScreen.launch(intent)
+        } catch (e: ActivityNotFoundException) {
+            runCatching { settingsScreen.launch(Health.appDetailsIntent(context)) }
+        }
+    }
+
+    LaunchedEffect(ok) {
+        if (ok) {
+            delay(600)
+            onDone()
+        }
+    }
+
+    val names = people.take(2).joinToString(" ועם ") { io.github.tpinchasi.perfectspouse.Dates.bidi(it) }
+    val c = copyFor(step, names)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        BigIcon(c.icon)
+        Text(c.title, style = MaterialTheme.typography.headlineSmall)
+        Text(c.body, style = MaterialTheme.typography.bodyLarge)
+        c.note?.let {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                Text(it, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        // Recordings turn up, and no call went unrecorded lately: it seems on.
+        if (step == SetupStep.AUTO_RECORD && !ok && Health.ok(context, Health.Item.AUTO_RECORD) && Health.recordingsSeenRecently(context)) {
+            Text("נראה שזה כבר פועל", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.titleSmall)
+        }
+        if (ok) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.tertiary)
+                Spacer(Modifier.width(8.dp))
+                Text("אושר", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.tertiary)
+            }
+            return@Column
+        }
+        if (denied && c.denied != null) Text(c.denied, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+
+        when {
+            deniedForGood -> {
+                Text("כדי לשנות את זה: הגדרות ← אפליקציות ← שמתי לב ← הרשאות", style = MaterialTheme.typography.bodyMedium)
+                Button(onClick = { open(Health.appDetailsIntent(context)) }, Modifier.fillMaxWidth()) { Text("לפתוח את ההגדרות") }
+            }
+            step == SetupStep.NOTIFICATIONS -> Button(onClick = {
+                if (Build.VERSION.SDK_INT >= 33 && !denied) permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                else open(Health.settingsIntent(context, Health.Item.NOTIFICATIONS))
+            }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לאפשר התראות") }
+            step == SetupStep.CALLS -> Button(onClick = {
+                permissions.launch(arrayOf(Health.AUDIO_PERMISSION, Manifest.permission.READ_PHONE_STATE))
+            }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לאפשר") }
+            step == SetupStep.AUTO_RECORD -> {
+                Button(onClick = {
+                    try {
+                        context.startActivity(Health.callSettingsIntent())
+                    } catch (e: ActivityNotFoundException) {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL)) }
+                    }
+                }, Modifier.fillMaxWidth()) { Text("לפתוח את הגדרות השיחות") }
+                OutlinedButton(onClick = {
+                    context.getSharedPreferences("onboarding", 0).edit().putBoolean("autoRecordConfirmed", true).apply()
+                    Health.callRecorded(context)  // the next unrecorded call will say so again
+                    tick++
+                }, Modifier.fillMaxWidth()) { Text("הפעלתי") }
+            }
+            step == SetupStep.WHATSAPP -> {
+                Button(onClick = { open(Health.settingsIntent(context, Health.Item.WHATSAPP)) }, Modifier.fillMaxWidth()) {
+                    Text(if (triedListener) "לנסות שוב" else "לאפשר")
+                }
+                if (triedListener) RestrictedHelp { open(Health.appDetailsIntent(context)) }
+            }
+            else -> Button(onClick = { open(Health.settingsIntent(context, step.items.first())) }, Modifier.fillMaxWidth()) {
+                Text(if (step == SetupStep.BATTERY) "לאשר" else "לאפשר")
+            }
+        }
+        TextButton(onClick = onSkip, Modifier.align(Alignment.CenterHorizontally)) {
+            Text(if (step == SetupStep.AUTO_RECORD) "אעשה את זה אחר כך" else skipLabel)
+        }
+    }
+}
+
+/** Android 13+ blocks notification access for apps installed from a file,
+ *  until it's allowed on the app's page (the ⋮ menu appears only after the
+ *  user tried the switch once). */
+@Composable
+private fun RestrictedHelp(onOpenApp: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("המתג אפור, או הופיעה הודעה ״הגדרה מוגבלת״?", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "אנדרואיד חוסם את זה באפליקציות שהותקנו מקובץ. כך משחררים:\n" +
+                    "1. ״לפתוח את פרטי האפליקציה״\n" +
+                    "2. ⋮ למעלה ← ״לאפשר הגדרות מוגבלות״\n" +
+                    "3. לאשר בטביעת אצבע או בקוד\n" +
+                    "4. לחזור לכאן ולנסות שוב",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            OutlinedButton(onClick = onOpenApp) { Text("לפתוח את פרטי האפליקציה") }
+        }
+    }
+}
+
+private data class StepCopy(val icon: ImageVector, val title: String, val body: String, val note: String? = null, val denied: String? = null)
+
+private fun copyFor(step: SetupStep, names: String): StepCopy = when (step) {
+    SetupStep.NOTIFICATIONS -> StepCopy(
+        Icons.Default.NotificationsActive, "תזכורות בזמן",
+        "כדי שנוכל להזכיר לך מה שביקשו ממך, צריך לאפשר התראות.",
+        denied = "בלי התראות לא נוכל להזכיר לך כלום. אפשר לאפשר בכל רגע.",
+    )
+    SetupStep.ALARMS -> StepCopy(
+        Icons.Default.AlarmOn, "תזכורות בדקה המדויקת",
+        "בלי זה תזכורות עלולות להגיע באיחור של כמה דקות. במסך שייפתח: להפעיל את המתג ולחזור לכאן.",
+        denied = "התזכורות עלולות להגיע באיחור של כמה דקות.",
+    )
+    SetupStep.CALLS -> StepCopy(
+        Icons.Default.Call, "סיכומי שיחות",
+        "כדי לסכם את השיחות" + (if (names.isNotEmpty()) " עם $names" else "") +
+            ", צריך גישה להקלטות השיחות ולדעת מתי שיחה מתחילה — כך הסיכום מוכן כדקה אחרי שמנתקים.",
+        note = "אנדרואיד ישאל על ״ביצוע וניהול של שיחות טלפון״ — אנחנו רק יודעים מתי שיחה מתחילה ונגמרת; לא מתקשרים, לא מנתקים " +
+            "ולא רואים מספרים. ועל ״מוזיקה ואודיו״ — שם נשמרות הקלטות השיחות.",
+        denied = "בלי זה לא נוכל לסכם שיחות.",
+    )
+    SetupStep.AUTO_RECORD -> StepCopy(
+        Icons.Default.FiberManualRecord, "להפעיל הקלטה אוטומטית של שיחות",
+        "את ההקלטה עושה אפליקציית הטלפון של סמסונג. צריך להפעיל את זה פעם אחת:",
+        note = "1. לפתוח את הגדרות השיחות (בכפתור כאן למטה)\n2. ״הקלטת שיחות״\n3. להפעיל ״הקלטה אוטומטית של שיחות״ ולבחור ״כל השיחות״",
+    )
+    SetupStep.WHATSAPP -> StepCopy(
+        Icons.Default.Forum, "סיכומי וואטסאפ ו-SMS",
+        "וואטסאפ לא מאפשר לאפליקציות לקרוא צ׳אטים, אז אנחנו שומרים הודעות מההתראות: מהאנשים שבחרת, " +
+            "ותורים ומועדים מהודעות SMS של קופת החולים, הבנק או העירייה.",
+        note = "אנדרואיד יזהיר שהאפליקציה תוכל לקרוא את כל ההתראות. בפועל נשמרות רק הודעות מהאנשים שבחרת, ושום דבר לא יוצא מהטלפון. " +
+            "במסך שייפתח: לבחור ב״שמתי לב״ ולהפעיל.",
+        denied = "בלי זה לא נוכל לסכם הודעות מוואטסאפ ומ-SMS.",
+    )
+    SetupStep.FILES -> StepCopy(
+        Icons.Default.Folder, "הודעות קוליות ותמונות",
+        "וואטסאפ שומר הודעות קוליות, תמונות ומסמכים (כמו הזמנה לחתונה) כקבצים. כדי לשמוע ולקרוא אותם צריך ״גישה לכל הקבצים״. " +
+            "אנחנו קוראים רק את הקבצים של וואטסאפ ואת הקלטות השיחות.",
+        note = "במסך שייפתח: להפעיל את המתג ולחזור לכאן.",
+        denied = "בלי זה נסכם את ההודעות בלי ההודעות הקוליות והתמונות.",
+    )
+    SetupStep.BATTERY -> StepCopy(
+        Icons.Default.BatteryChargingFull, "לעבוד ברקע",
+        "כדי שהסיכומים והתזכורות יגיעו לבד, גם כשהאפליקציה סגורה, צריך לאשר שימוש בסוללה ללא הגבלה.",
+        denied = "בלי זה נשלח לך התראה ״לגעת כדי לסכם״ אחרי כל שיחה.",
+    )
+}
+
+/** The people followed, for the copy ("עם אשתי ואמא"). */
+fun followedNames(context: android.content.Context): List<String> = Settings.load(context).autoContacts.keys.toList()

@@ -1,0 +1,215 @@
+package io.github.tpinchasi.perfectspouse
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
+import io.github.tpinchasi.calltranscripts.WhisperLib
+import org.json.JSONArray
+import java.io.File
+import java.util.concurrent.CancellationException
+
+/**
+ * Decode (into a [PcmFile] on disk) → transcribe (in 5-minute chunks, like
+ * the desktop app) → speaker identification → assign speakers. Runs synchronously; call from a worker
+ * thread.
+ *
+ * The steps are also used piecemeal by [LiveSession], which transcribes a
+ * call's recording while the call is still going.
+ */
+class Pipeline(private val context: Context) {
+    companion object {
+        private const val CHUNK_SECONDS = 300
+        /** sherpa-onnx's diarization stops getting faster beyond ~4 threads. */
+        private const val DIARIZATION_THREADS = 4
+    }
+
+    @Volatile private var whisperHandle = 0L
+    @Volatile private var cancelled = false
+
+    fun cancel() {
+        cancelled = true
+        whisperHandle.takeIf { it != 0L }?.let { WhisperLib.nativeCancel(it) }
+    }
+
+    fun run(
+        uri: Uri,
+        model: ModelRef,
+        settings: Settings,
+        progress: (stage: String, fraction: Float) -> Unit,
+    ): Transcript {
+        progress("מכינים את ההקלטה…", 0f)
+        var t = SystemClock.elapsedRealtime()
+        // One transcription at a time, so one scratch file will do.
+        val file = File(context.cacheDir, "transcribing.pcm").apply { delete() }
+        PcmFile(file).use { pcm ->
+            try {
+                AudioDecoder.decode(context, uri, pcm)
+                val decodeMs = SystemClock.elapsedRealtime() - t
+                checkCancelled()
+
+                t = SystemClock.elapsedRealtime()
+                progress("מתכוננים…", 0f)
+                val handle = openWhisper(model)
+                val raw = mutableListOf<RawSegment>()
+                try {
+                    val chunk = CHUNK_SECONDS * PcmFile.RATE
+                    val nChunks = maxOf(1, (pcm.size + chunk - 1) / chunk)
+                    for (c in 0 until nChunks) {
+                        val from = c * chunk
+                        raw += transcribePiece(
+                            handle, pcm.read(from, minOf(pcm.size, from + chunk)),
+                            from.toDouble() / PcmFile.RATE, settings, Device.transcriptionThreads(),
+                        ) { pct -> progress("כותבים את השיחה…", (c + pct / 100f) / nChunks) }
+                    }
+                } finally {
+                    closeWhisper(handle)
+                }
+                val transcribeMs = SystemClock.elapsedRealtime() - t
+                return finish(pcm, raw, model, settings, decodeMs, transcribeMs, progress)
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
+    fun openWhisper(model: ModelRef): Long {
+        val handle = Models.openWhisper(context, model)
+        require(handle != 0L) { "Couldn't load ${model.name} — is the file complete?" }
+        whisperHandle = handle
+        return handle
+    }
+
+    fun closeWhisper(handle: Long) {
+        whisperHandle = 0L
+        WhisperLib.nativeFree(handle)
+    }
+
+    /** The text of a short recording (a WhatsApp voice message), with an
+     *  already open whisper `handle`: no speakers, no timings. */
+    fun transcribeText(handle: Long, uri: Uri, settings: Settings): String {
+        val file = File(context.cacheDir, "voice.pcm").apply { delete() }
+        PcmFile(file).use { pcm ->
+            try {
+                AudioDecoder.decode(context, uri, pcm)
+                val chunk = CHUNK_SECONDS * PcmFile.RATE
+                return (0 until pcm.size step chunk).flatMap { from ->
+                    transcribePiece(
+                        handle, pcm.read(from, minOf(pcm.size, from + chunk)),
+                        from.toDouble() / PcmFile.RATE, settings, Device.transcriptionThreads(),
+                    ) {}
+                }.joinToString(" ") { it.text }
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
+    /** Whisper over one piece of audio starting `offset` seconds into the call. */
+    fun transcribePiece(
+        handle: Long,
+        samples: FloatArray,
+        offset: Double,
+        settings: Settings,
+        threads: Int,
+        onProgress: (Int) -> Unit,
+    ): List<RawSegment> {
+        checkCancelled()
+        val bytes = WhisperLib.nativeTranscribe(handle, samples, settings.language, threads, settings.beamSize) {
+            onProgress(it)
+        } ?: run { checkCancelled(); error("transcription failed") }
+        return parseSegments(bytes, offset)
+    }
+
+    /**
+     * Speaker identification over the whole call, then speaker assignment.
+     * Runs after transcription rather than alongside it: alongside, its
+     * threads competed with whisper's for the same cores (with the app off
+     * screen, 12 threads on 6 cores), which on a phone that's already
+     * throttling made long calls disproportionately slow.
+     */
+    fun finish(
+        pcm: PcmFile,
+        raw: List<RawSegment>,
+        model: ModelRef,
+        settings: Settings,
+        decodeMs: Long,
+        transcribeMs: Long,
+        progress: (String, Float) -> Unit,
+        afterCallMs: Long = 0,
+    ): Transcript {
+        var turns: List<Turn> = emptyList()
+        var warning: String? = null
+        var diarizeMs = 0L
+        if (settings.speakers != 0) {
+            progress("מזהים מי אמר מה…", 1f)
+            val t = SystemClock.elapsedRealtime()
+            try {
+                val threads = minOf(DIARIZATION_THREADS, Device.allowedCores())
+                turns = Diarization.run(context, pcm, settings.speakers, threads)
+                if (turns.isEmpty()) warning = "No speaker labels: no speech detected"
+            } catch (e: Exception) {
+                warning = "No speaker labels: ${e.message}"
+            }
+            diarizeMs = SystemClock.elapsedRealtime() - t
+            checkCancelled()
+        }
+        val (segments, names) = if (turns.isNotEmpty()) {
+            val (segs, n) = assignSpeakers(raw, turns)
+            segs to List(n) { "Speaker ${it + 1}" }
+        } else {
+            raw.map { Segment(it.start, it.end, it.text) } to emptyList()
+        }
+        // Voiceprints, to tell which speaker is the phone's owner (MyVoice.kt).
+        var voices: List<FloatArray?>? = null
+        if (names.isNotEmpty()) {
+            val t = SystemClock.elapsedRealtime()
+            voices = try {
+                MyVoice.speakerVoices(context, pcm, segments, names.size)
+            } catch (e: Exception) {
+                null
+            }
+            diarizeMs += SystemClock.elapsedRealtime() - t
+        }
+        return Transcript(
+            language = settings.language,
+            model = model.name.removePrefix("ggml-").removeSuffix(".bin"),
+            duration = pcm.seconds,
+            speakers = names,
+            warning = warning,
+            segments = segments,
+            voices = voices,
+            timings = Timings(
+                decodeMs, diarizeMs, transcribeMs, Device.transcriptionThreads(),
+                "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})",
+                Device.socName(),
+                totalMs = if (afterCallMs > 0) 0 else decodeMs + transcribeMs + diarizeMs,
+                afterCallMs = afterCallMs,
+            ),
+        )
+    }
+
+    private fun checkCancelled() {
+        if (cancelled) throw CancellationException("cancelled")
+    }
+
+    /** Like _parse_segment() in transcribe.py: token timings → word timings. */
+    private fun parseSegments(bytes: ByteArray, offset: Double): List<RawSegment> {
+        // Invalid UTF-8 (a token holding half a character) decodes to U+FFFD.
+        val arr = JSONArray(String(bytes, Charsets.UTF_8))
+        return (0 until arr.length()).mapNotNull { i ->
+            val s = arr.getJSONObject(i)
+            val text = s.getString("text").trim()
+            if (text.isEmpty()) return@mapNotNull null
+            val words = mutableListOf<DoubleArray>()
+            val tokens = s.getJSONArray("tokens")
+            for (j in 0 until tokens.length()) {
+                val tok = tokens.getJSONArray(j)
+                val a = tok.getLong(0) / 1000.0 + offset
+                val b = tok.getLong(1) / 1000.0 + offset
+                if (tok.getInt(2) == 1 || words.isEmpty()) words += doubleArrayOf(a, b) else words.last()[1] = b
+            }
+            RawSegment(s.getLong("t0") / 1000.0 + offset, s.getLong("t1") / 1000.0 + offset, text, words)
+        }
+    }
+}

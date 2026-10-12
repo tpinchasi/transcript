@@ -1,0 +1,126 @@
+package io.github.tpinchasi.perfectspouse
+
+import android.content.Context
+import org.json.JSONObject
+
+/**
+ * What the user chooses: the people they follow, and little else. Everything
+ * technical is fixed (see the `val`s below), at what Call Transcripts found
+ * works best for Hebrew calls on a phone; none of it is shown in the app.
+ */
+data class Settings(
+    /** The people the user follows: their calls are transcribed and summarized
+     *  automatically, and their WhatsApp and SMS messages saved (MessageListener).
+     *  Name (as the phone's contacts name them: Recording.contact, or the
+     *  chat's name in WhatsApp's notifications; a WhatsApp group too) → since
+     *  when (epoch seconds; only calls from then on). */
+    val autoContacts: Map<String, Long> = emptyMap(),
+    /** The phone numbers of people picked from the contacts, by name: a call
+     *  or chat that shows the number instead (someone renamed or deleted
+     *  the contact) is still theirs. */
+    val phones: Map<String, String> = emptyMap(),
+    /** People (usually groups) whose WhatsApp notifications are taken away
+     *  once their messages are saved: "muted", but still followed. */
+    val quietChats: Set<String> = emptySet(),
+    /** First-run setup was gone through (OnboardingScreen). */
+    val onboarded: Boolean = false,
+    /** The user agreed to download the models over mobile data. */
+    val downloadOnMobileData: Boolean = false,
+    /** Notify when a summary is ready (reminders always notify). */
+    val notifySummaries: Boolean = true,
+    /** The user said whether to summarize the past week's calls (BacklogOffer). */
+    val backfillAsked: Boolean = false,
+    /** Appointments and deadlines in services' SMS become reminders (Sms.kt). */
+    val smsReminders: Boolean = true,
+    /** Services whose SMS the user doesn't want read. */
+    val ignoredSenders: Set<String> = emptySet(),
+) {
+    // Fixed, not settings.
+    /** Transcription language: Hebrew (the built-in model is ivrit.ai's). */
+    val language: String get() = "he"
+    /** Speakers per call: two, a phone call. */
+    val speakers: Int get() = 2
+    /** Greedy decoding: much faster than beam search, as good on calls. */
+    val beamSize: Int get() = 1
+    /** Calls and chats are always summarized. */
+    val summaries: Boolean get() = true
+    /** Calls of people followed are transcribed while they go on. */
+    val liveDuringCalls: Boolean get() = true
+    val whatsAppAutoSummary: Boolean get() = true
+    /** The summary model stays loaded this long after a summary (SummaryModel):
+     *  long enough for the next job in the queue, not to wait around for
+     *  one (that would keep 3GB of memory and a notification). */
+    val keepModelMs: Long get() = 30_000
+
+    /** Whether anything is transcribed automatically. */
+    val anyAuto: Boolean get() = autoContacts.isNotEmpty()
+
+    /** Whether a new recording should be transcribed automatically. */
+    fun autoFor(r: Recording): Boolean =
+        r.contact?.let { c -> contactFor(c)?.let { r.addedSec >= autoContacts[it]!! } } == true
+
+    /** Whether calls with this contact are to be transcribed during the call
+     *  (the recording's time isn't known yet). */
+    fun autoForContact(contact: String?): Boolean = contact != null && contactFor(contact) != null
+
+    /** The person a call or chat is with, as followed (or the name itself). */
+    fun personFor(name: String): String = contactFor(name) ?: name
+
+    /** Which of autoContacts `name` is: the same name, or for someone who
+     *  isn't in the phone's contacts, the same number however it's written
+     *  (the Phone app's "050-123-4567", WhatsApp's "+972 50-123-4567"). */
+    fun contactFor(name: String): String? =
+        name.takeIf { it in autoContacts } ?: phoneKey(name)?.let { k ->
+            autoContacts.keys.firstOrNull { phoneKey(it) == k || phones[it]?.let(::phoneKey) == k }
+        }
+
+    fun withContact(contact: String, on: Boolean, phone: String? = null): Settings = copy(
+        autoContacts = if (on) autoContacts + (contact to (autoContacts[contact] ?: (System.currentTimeMillis() / 1000))) else autoContacts - contact,
+        phones = if (on && !phone.isNullOrBlank()) phones + (contact to phone) else if (on) phones else phones - contact,
+    )
+
+    companion object {
+        private const val PREFS = "settings"
+
+        /** A number's last 9 digits (without the country code or leading 0). */
+        private fun phoneKey(s: String): String? =
+            s.filter { it.isDigit() }.takeIf { d -> d.length >= 7 && s.none { it.isLetter() } }?.takeLast(9)
+
+        fun load(context: Context): Settings {
+            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            return Settings(
+                autoContacts = runCatching {
+                    JSONObject(p.getString("autoContacts", "{}")!!).let { o -> o.keys().asSequence().associateWith { o.getLong(it) } }
+                }.getOrDefault(emptyMap()),
+                phones = runCatching {
+                    JSONObject(p.getString("phones", "{}")!!).let { o -> o.keys().asSequence().associateWith { o.getString(it) } }
+                }.getOrDefault(emptyMap()),
+                quietChats = p.getStringSet("quietChats", emptySet())!!.toSet(),
+                onboarded = p.getBoolean("onboarded", false),
+                downloadOnMobileData = p.getBoolean("downloadOnMobileData", false),
+                notifySummaries = p.getBoolean("notifySummaries", true),
+                backfillAsked = p.getBoolean("backfillAsked", false),
+                smsReminders = p.getBoolean("smsReminders", true),
+                ignoredSenders = p.getStringSet("ignoredSenders", emptySet())!!.toSet(),
+            )
+        }
+
+        fun save(context: Context, s: Settings) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("autoContacts", JSONObject(s.autoContacts).toString())
+                .putString("phones", JSONObject(s.phones).toString())
+                .putStringSet("quietChats", s.quietChats)
+                .putBoolean("onboarded", s.onboarded)
+                .putBoolean("downloadOnMobileData", s.downloadOnMobileData)
+                .putBoolean("notifySummaries", s.notifySummaries)
+                .putBoolean("backfillAsked", s.backfillAsked)
+                .putBoolean("smsReminders", s.smsReminders)
+                .putStringSet("ignoredSenders", s.ignoredSenders)
+                .apply()
+        }
+
+        /** Changes the saved settings (re-read first, so concurrent changes elsewhere aren't lost). */
+        fun update(context: Context, change: (Settings) -> Settings): Settings =
+            change(load(context)).also { save(context, it) }
+    }
+}
