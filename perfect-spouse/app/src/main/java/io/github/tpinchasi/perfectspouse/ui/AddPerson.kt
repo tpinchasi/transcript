@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -52,9 +53,11 @@ val RELATIONSHIPS = listOf(
     "חבר" to "חבר קרוב", "חברה" to "חברה קרובה", "עמית/ה לעבודה" to "מישהו מהעבודה",
 )
 
-/** Follows `name` (calls and WhatsApp), with their number if picked from the contacts. */
+/** Follows `name` (calls, WhatsApp and SMS), with their number if picked
+ *  from the contacts; their messages still showing are read right away. */
 fun follow(context: Context, name: String, phone: String? = null) {
     Settings.update(context) { it.withContact(name, true, phone) }
+    io.github.tpinchasi.perfectspouse.MessageListener.rescan()
 }
 
 /** Saves the relationship, and puts it in "who are they" if that's still empty. */
@@ -122,12 +125,12 @@ fun RelationshipSheet(name: String, onDone: () -> Unit) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (String) -> Unit) {
+fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (name: String, person: Boolean) -> Unit) {
     val context = LocalContext.current
     val settings = remember { Settings.load(context) }
     val picker = rememberContactPicker { name, phone ->
         follow(context, name, phone)
-        onAdded(name)
+        onAdded(name, true)
     }
     val groups by loaded(Unit, emptyList<String>()) {
         Chats.seen(context).filter { Chats.isGroup(context, it) && settings.contactFor(it) == null }
@@ -136,6 +139,9 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (String) -> Unit) {
         Chats.seen(context).filter { !Chats.isGroup(context, it) && settings.contactFor(it) == null }.take(5)
     }
     val callers by loaded(Unit, emptyList<Pair<String, Int>>()) { People.frequentCallers(context, settings).take(5) }
+    val smsSenders by loaded(Unit, emptyList<Pair<String, Boolean>>()) {
+        Chats.smsSeen(context).filter { settings.contactFor(it.first) == null }.take(8)
+    }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             Text("להוסיף", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
@@ -152,7 +158,7 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (String) -> Unit) {
                         headlineContent = { Text(name) },
                         supportingContent = { Text(Dates.plural(n, "שיחה אחת לאחרונה", "2 שיחות לאחרונה", "{n} שיחות לאחרונה")) },
                         leadingContent = { Icon(Icons.Default.Call, null) },
-                        modifier = Modifier.clickableRow { follow(context, name); onAdded(name) },
+                        modifier = Modifier.clickableRow { follow(context, name); onAdded(name, true) },
                         colors = SHEET_ROW,
                     )
                 }
@@ -161,7 +167,24 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (String) -> Unit) {
                         headlineContent = { Text(name) },
                         supportingContent = { Text("וואטסאפ") },
                         leadingContent = { Avatar(name, 36) },
-                        modifier = Modifier.clickableRow { follow(context, name); onAdded(name) },
+                        modifier = Modifier.clickableRow { follow(context, name); onAdded(name, true) },
+                        colors = SHEET_ROW,
+                    )
+                }
+            }
+            if (smsSenders.isNotEmpty()) {
+                SubHeader("מהודעות SMS")
+                smsSenders.forEach { (name, service) ->
+                    ListItem(
+                        headlineContent = { Text(name) },
+                        supportingContent = { Text(if (service) "לשמור ולסכם את כל ההודעות שלהם" else "מאנשי הקשר") },
+                        leadingContent = { Icon(Icons.Default.Sms, null) },
+                        modifier = Modifier.clickableRow {
+                            follow(context, name)
+                            // A service: everything it sends, kept as a service's.
+                            if (service) Chats.update(context, name) { it.copy(service = true) }
+                            onAdded(name, !service)
+                        },
                         colors = SHEET_ROW,
                     )
                 }
@@ -171,7 +194,7 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (String) -> Unit) {
                 ListItem(
                     headlineContent = { Text(name) },
                     leadingContent = { Icon(Icons.Default.Groups, null) },
-                    modifier = Modifier.clickableRow { follow(context, name); onAdded(name) },
+                    modifier = Modifier.clickableRow { follow(context, name); onAdded(name, true) },
                     colors = SHEET_ROW,
                 )
             }

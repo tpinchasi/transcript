@@ -129,6 +129,14 @@ fun PersonScreen(name: String) {
                             },
                         )
                         if (service) DropdownMenuItem(
+                            text = { Text(if (d.following) "לשמור רק תורים ומועדים" else "לשמור ולסכם את כל ההודעות שלהם") },
+                            onClick = {
+                                menu = false
+                                if (d.following) People.unfollow(context, name) else follow(context, name)
+                                Jobs.changes.value++
+                            },
+                        )
+                        if (service) DropdownMenuItem(
                             text = { Text(if (ignored) "לקבל שוב תזכורות מ-SMS שלהם" else "להפסיק לקבל תזכורות מ-SMS שלהם") },
                             onClick = {
                                 menu = false
@@ -159,7 +167,7 @@ fun PersonScreen(name: String) {
                     Spacer(Modifier.width(16.dp))
                     Column {
                         Text(name, style = MaterialTheme.typography.headlineSmall)
-                        if (service) SmallNote("הודעות SMS עם תורים ומועדים")
+                        if (service) SmallNote(if (d.following) "כל הודעות ה-SMS שלהם נשמרות ומסוכמות" else "הודעות SMS עם תורים ומועדים")
                         else if (d.profile.relationship.isNotEmpty()) SmallNote(d.profile.relationship)
                     }
                 }

@@ -191,9 +191,9 @@ fun TodayScreen(padding: PaddingValues) {
     }
     sheet?.let { ReminderSheet(it, onDismiss = { sheet = null }) }
     if (recordVoice) VoiceRecordDialog { recordVoice = false }
-    if (adding) AddPersonSheet(onDismiss = { adding = false }) { name ->
+    if (adding) AddPersonSheet(onDismiss = { adding = false }) { name, isPerson ->
         adding = false
-        askRelationship = name
+        if (isPerson) askRelationship = name
     }
     askRelationship?.let { RelationshipSheet(it) { askRelationship = null; Jobs.changes.value++ } }
 }
