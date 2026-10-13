@@ -96,8 +96,8 @@ class Summarizer(
         /** Events get their own section: listed with the reminders, Gemma
          *  left out the wedding of an invitation (nothing to "do"); on their
          *  own it listed them, with their times. */
-        private const val EVENTS_HE = """**אירועים:** אירועים שנקבעו או שאני מוזמן אליהם (חתונה, יום הולדת, פגישה, ביקור, תור), שורה לכל אירוע, בצורה: "- מה, של מי ואיפה | מועד", עם התאריך והשעה. אם אין — "אין"."""
-        private const val EVENTS_EN = """**Events:** events that were set or that I'm invited to (a wedding, a birthday, a meeting, a visit, an appointment), one line per event, as: "- What, whose and where | when", with the date and time. If none, "None"."""
+        private const val EVENTS_HE = """**אירועים:** אירועים שנקבעו או שאני מוזמן אליהם (חתונה, יום הולדת, פגישה, ביקור, תור), שורה לכל אירוע, בצורה: "- מה, של מי ואיפה | מועד". המועד בצורה YYYY-MM-DD HH:MM, או YYYY-MM-DD בלי שעה; ליד תאריכים בהודעות כתוב בסוגריים מרובעים התאריך המלא — העתק אותו משם. אם אין — "אין"."""
+        private const val EVENTS_EN = """**Events:** events that were set or that I'm invited to (a wedding, a birthday, a meeting, a visit, an appointment), one line per event, as: "- What, whose and where | when". "When" as YYYY-MM-DD HH:MM, or YYYY-MM-DD without a time; dates in the messages have the full date after them in square brackets — copy it from there. If none, "None"."""
 
         private const val REMINDERS_HE = """**תזכורות:** {criteria}, כל הבקשות בלי לדלג, גם קטנות (למשל לקנות משהו בדרך), שורה לכל תזכורת — גם כמה בקשות באותו משפט, כל אחת בשורה משלה — בצורה: "- מי: מה לעשות | מועד". "מי" הוא "אני" או שם האדם. בהזמנה, כל מה שהמוזמנים מתבקשים לעשות או להביא (למשל "נא לאשר הגעה", "להביא אוכל לפיקניק") הוא שלי, כל דבר בשורה משלו; מה שהמארגנים יעשו הוא שלהם, בשם שלהם; ובקשה בתנאי, שנוגעת רק לחלק מהמוזמנים ("מי שיש לו רכב — לעדכן"), אינה תזכורת. כתוב כל תזכורת כך שתובן גם לבד, עם בשביל מה היא. המועד בצורה YYYY-MM-DD HH:MM, או YYYY-MM-DD בלי שעה, ורק אם נאמר {in}; ליד מילים כמו "מחר" או "יום שלישי" כתוב בסוגריים מרובעים התאריך שלהן — העתק אותו משם. אם משהו צריך להיעשות לקראת אירוע (פגישה, ביקור, חתונה), המועד הוא של האירוע. אם אין מועד, השמט את "| מועד". אם אין — "אין"."""
 
@@ -110,6 +110,9 @@ class Summarizer(
          *  same as without this section, on the sample calls and chats. */
         private const val NOTES_HE = """**לזכור:** פרטים אישיים על האנשים {where} (לא עליי) ששווה לזכור גם בעוד חודש, גם כאלה שנאמרו בדרך אגב: מה אוהבים ומה לא (אוכל, בגדים, מקומות), דברים שראו ורצו ורעיונות למתנה, מידות ותחביבים, מה מעסיק או מדאיג, ותאריכים ואנשים חשובים בחייהם. רק מה שנאמר, כל פרט בשורה משלו, בצורה: "- פרט". אל תחזור על בקשות ואירועים שכבר כתבת. אם אין — "אין"."""
         private const val NOTES_EN = """**To remember:** personal details about the people {where} (not me) worth remembering a month from now, even ones said in passing: likes and dislikes (food, clothes, places), things they saw and wanted and gift ideas, sizes and hobbies, what's on their mind or worrying them, and important dates and people in their lives. Only what was said, each detail on its own line, as: "- detail". Don't repeat requests or events already listed. If none, "None"."""
+        /** With what's already saved listed (Chats.summaryInput): which of it the messages cancel or move (Chats.parseChanges). */
+        private const val CHANGES_HE = """**ביטולים ושינויים:** רק אם {in} נאמר שאחד מהאירועים או מהתזכורות שכבר נשמרו (הרשימה הממוספרת ב{details}) בוטל או זז: שורה לכל אחד, בצורה "- בוטל: מספר" או "- זז: מספר | מועד חדש", המועד בצורה YYYY-MM-DD HH:MM. מה שזז — אל תכתוב אותו שוב באירועים. אם אין — "אין"."""
+        private const val CHANGES_EN = """**Changes:** only if {in} says one of the events or reminders already saved (the numbered list in the {details}) was cancelled or moved: one line each, as "- Cancelled: number" or "- Moved: number | new time", the time as YYYY-MM-DD HH:MM. Don't list what moved again under Events. If none, "None"."""
         private const val PART_NOTES_HE = " וכן פרטים אישיים ששווה לזכור (מה אוהבים, משאלות, מה מעסיק)."
         private const val PART_NOTES_EN = " Also personal details worth remembering (likes, wishes, what's on their mind)."
 
@@ -176,14 +179,25 @@ class Summarizer(
 
         /** The prompts of a chat summary done in one pass: system, user. (To
          *  try the prompt out on a computer; see ChatsTest.) */
-        fun chatPrompt(header: String, lines: List<String>, hebrew: Boolean, focus: String, remind: String): Pair<String, String> =
-            Prompts(withProfile(if (hebrew) CHAT_HE else CHAT_EN, hebrew, call = false, focus.trim(), remind.trim()), header)
+        /** `changes`: the input lists what's saved (Chats.savedList): ask which of it is cancelled or moved. */
+        private fun withChanges(style: Style, hebrew: Boolean, changes: Boolean, call: Boolean = false): Style {
+            if (!changes) return style
+            val section = (if (hebrew) CHANGES_HE else CHANGES_EN)
+                .replace("{in}", if (hebrew) (if (call) "בשיחה" else "בהודעות") else (if (call) "the call" else "the messages"))
+                .replace("{details}", if (hebrew) (if (call) "פרטי השיחה" else "פרטי ההודעות") else (if (call) "call details" else "message details"))
+            return style.copy(format = style.format + "\n" + section)
+        }
+
+        fun chatPrompt(header: String, lines: List<String>, hebrew: Boolean, focus: String, remind: String, changes: Boolean = false): Pair<String, String> =
+            Prompts(withChanges(withProfile(if (hebrew) CHAT_HE else CHAT_EN, hebrew, call = false, focus.trim(), remind.trim()), hebrew, changes), header)
                 .let { it.system to it.single(lines.joinToString("\n")) }
 
         /** The same for a call, with its header (see header()). */
-        fun callPrompt(header: String, lines: List<String>, hebrew: Boolean, focus: String, remind: String): Pair<String, String> =
-            Prompts(withProfile(if (hebrew) CALL_HE else CALL_EN, hebrew, call = true, focus.trim(), remind.trim()), header)
-                .let { it.system to it.single(lines.joinToString("\n")) }
+        fun callPrompt(header: String, lines: List<String>, hebrew: Boolean, focus: String, remind: String, open: List<ChatTask> = emptyList()): Pair<String, String> =
+            Prompts(
+                withChanges(withProfile(if (hebrew) CALL_HE else CALL_EN, hebrew, call = true, focus.trim(), remind.trim()), hebrew, open.isNotEmpty(), call = true),
+                header + Chats.savedList(open, hebrew),
+            ).let { it.system to it.single(lines.joinToString("\n")) }
 
         /** `base` with the user's instructions for the contact (ContactProfile)
          *  and the reminders line: a call's "next steps" become reminders too. */
@@ -233,14 +247,16 @@ class Summarizer(
         profile: ContactProfile,
         me: String,
         progress: (stage: String, fraction: Float) -> Unit,
+        open: List<ChatTask> = emptyList(),
     ): Result {
         val hebrew = transcript.language == "he" || transcript.segments.joinToString(" ") { it.text }
             .let { t -> t.count { it in '֐'..'׿' } > t.count { it in 'A'..'z' } }
         // Date words get their dates, as in messages (Chats.annotateDates).
         val day = recording.time.toLocalDate()
         val lines = turns(transcript, hebrew).map { Chats.annotateDates(it, day) }
-        val style = withProfile(if (hebrew) CALL_HE else CALL_EN, hebrew, call = true, profile.focus.trim(), profile.remind.trim())
-        return run(style, header(recording, transcript, hebrew, profile.about, me), lines, progress)
+        val style = withChanges(withProfile(if (hebrew) CALL_HE else CALL_EN, hebrew, call = true, profile.focus.trim(), profile.remind.trim()), hebrew, open.isNotEmpty(), call = true)
+        // What's saved with them, numbered: the call may cancel or move some of it.
+        return run(style, header(recording, transcript, hebrew, profile.about, me) + Chats.savedList(open, hebrew), lines, progress)
     }
 
     /** Summary and reminders of WhatsApp messages: `lines` from
@@ -253,7 +269,8 @@ class Summarizer(
         focus: String,
         remind: String,
         progress: (stage: String, fraction: Float) -> Unit,
-    ): Result = run(withProfile(if (hebrew) CHAT_HE else CHAT_EN, hebrew, call = false, focus.trim(), remind.trim()), header, lines, progress)
+        changes: Boolean = false,
+    ): Result = run(withChanges(withProfile(if (hebrew) CHAT_HE else CHAT_EN, hebrew, call = false, focus.trim(), remind.trim()), hebrew, changes), header, lines, progress)
 
 
 

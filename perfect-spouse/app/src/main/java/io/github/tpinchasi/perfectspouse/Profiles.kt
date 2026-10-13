@@ -16,8 +16,21 @@ data class ContactProfile(
     val remind: String = "",
     /** "אשתי", "אמא", … as chosen when they were added (RelationshipChips). */
     val relationship: String = "",
+    /** What of theirs to show: a busy group's every summary is noise. */
+    val show: Show = Show.ALL,
 ) {
-    val isEmpty: Boolean get() = about.isBlank() && focus.isBlank() && remind.isBlank()
+    val isEmpty: Boolean get() = about.isBlank() && focus.isBlank() && remind.isBlank() && show == Show.ALL
+
+    /** Where a summary of theirs appears: "מה חדש" and its notification (it's
+     *  always on their page). */
+    enum class Show {
+        /** Every summary, with its reminders. */
+        ALL,
+        /** A summary only when it brought the user a reminder or an event. */
+        MINE,
+        /** Summaries, without reminders. */
+        SUMMARIES,
+    }
 }
 
 /** Profiles, by the person's name (as in Settings.autoContacts). */
@@ -28,7 +41,10 @@ object Profiles {
         prefs(context).getString(name, null)?.let { s ->
             runCatching {
                 JSONObject(s).let { o ->
-                    ContactProfile(o.optString("about"), o.optString("focus"), o.optString("remind"), o.optString("relationship"))
+                    ContactProfile(
+                        o.optString("about"), o.optString("focus"), o.optString("remind"), o.optString("relationship"),
+                        runCatching { ContactProfile.Show.valueOf(o.optString("show")) }.getOrDefault(ContactProfile.Show.ALL),
+                    )
                 }
             }.getOrNull()
         } ?: ContactProfile()
@@ -39,7 +55,7 @@ object Profiles {
         else e.putString(
             name,
             JSONObject().put("about", p.about.trim()).put("focus", p.focus.trim()).put("remind", p.remind.trim())
-                .put("relationship", p.relationship.trim()).toString(),
+                .put("relationship", p.relationship.trim()).put("show", p.show.name).toString(),
         )
         e.apply()
     }

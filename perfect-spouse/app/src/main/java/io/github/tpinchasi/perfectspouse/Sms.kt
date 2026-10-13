@@ -68,10 +68,14 @@ object Sms {
         """(?i)תור|פגישה|ביקור|בדיקה|חיסון|זימון|מועד|תזכורת|נקבע|לאשר|אישור\s+הגעה|לתשלום|יש\s+לשלם|לשלם\s+עד|תשלום|הגשה|להגיש|אסיפה|appointment|reminder|meeting|visit|scheduled|due\s+date|payment""",
     )
     private val TIME = Regex("""(?<!\d)\d{1,2}:\d{2}(?!\d)""")
+    /** "התור בוטל", "ביטול הפגישה": no date needed, it's about one already saved (Chats.parseChanges). */
+    private val CANCEL = Regex("""(?i)בוטל|מבוטל|ביטול|לבטל|נדחה|נדחתה|שונה\s+ה?מועד|cancel|postpone|reschedul""")
     private val DATE = Regex("""(?<![\d/.])\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?(?![\d])|(?<!\p{L})[ובלמה]?(?:מחר|היום|מחרתיים|יום\s+(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|[אבגדהו]['׳])|שבת)(?!\p{L})|(?i)\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""")
 
     /** Whether a service's SMS is worth a reminder: it speaks of an
-     *  appointment, a payment or a deadline, and says when. */
+     *  appointment, a payment or a deadline, and says when — or that one
+     *  is cancelled or moved. */
     fun worthReading(text: String): Boolean =
-        !CODE.containsMatchIn(text) && CUE.containsMatchIn(text) && (DATE.containsMatchIn(text) || TIME.containsMatchIn(text))
+        !CODE.containsMatchIn(text) && CUE.containsMatchIn(text) &&
+            (DATE.containsMatchIn(text) || TIME.containsMatchIn(text) || CANCEL.containsMatchIn(text))
 }

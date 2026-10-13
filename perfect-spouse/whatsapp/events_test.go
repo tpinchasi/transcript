@@ -144,6 +144,20 @@ func TestDocumentAndPicture(t *testing.T) {
 	}
 }
 
+func TestVideo(t *testing.T) {
+	msg := &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
+		Caption: proto.String("ככה נראית ההזמנה"), Seconds: proto.Uint32(8),
+		DirectPath: proto.String("/v/video"), MediaKey: []byte{9},
+	}}
+	m, ok := convert(incoming(dana, dana, msg), stubNames{})
+	if !ok || m.Kind != "video" || m.Seconds != 8 || m.Text != "ככה נראית ההזמנה" || m.Media == "" {
+		t.Fatalf("got %+v", m)
+	}
+	if d, err := decodeMedia(m.Media); err != nil || d.Type != "WhatsApp Video Keys" {
+		t.Fatalf("media %+v %v", d, err)
+	}
+}
+
 func TestSkipped(t *testing.T) {
 	reaction := &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{Text: proto.String("👍")}}
 	if _, ok := convert(incoming(dana, dana, reaction), stubNames{}); ok {

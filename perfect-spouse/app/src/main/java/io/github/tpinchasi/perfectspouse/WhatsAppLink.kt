@@ -67,8 +67,16 @@ object WhatsAppLink {
     const val DROPPED = "disconnected"
     /** A code was issued and not typed yet. */
     @Volatile private var pairing = false
-    /** History asked of WhatsApp, by chat id: for whom, and from when (summarized when it's in). */
-    private val fetches = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    /** History asked of WhatsApp, by chat id: for whom, from when (summarized
+     *  when it's in), and — `redo`, to summarize again — what came, to replace
+     *  what's saved of that time once it's all in. */
+    private class Fetch(val person: String, val since: Long, val redo: Boolean) {
+        val startedAt = System.currentTimeMillis()
+        val got = java.util.Collections.synchronizedList(mutableListOf<ChatMessage>())
+        /** All came: WhatsApp didn't stop answering partway. */
+        @Volatile var whole = true
+    }
+    private val fetches = java.util.concurrent.ConcurrentHashMap<String, Fetch>()
 
     @Volatile private var opened = false
     /** Connecting and fetching: one at a time, off the caller's thread. */
@@ -237,10 +245,21 @@ object WhatsAppLink {
 
     private fun chatsPrefs(context: Context) = context.getSharedPreferences("whatsapp_chats", Context.MODE_PRIVATE)
 
-    private fun rememberChat(context: Context, chat: String, name: String, phone: String?, group: Boolean) {
+    private fun rememberChat(context: Context, chat: String, name: String, phone: String?, group: Boolean) =
+        rememberChats(context, listOf(Contact(chat, name, phone, group, 0, false)))
+
+    private fun rememberChats(context: Context, chats: List<Contact>) {
         val p = chatsPrefs(context)
-        val value = JSONObject().put("n", name).put("p", phone.orEmpty()).put("g", group).toString()
-        if (chat.isNotEmpty() && p.getString(chat, null) != value) p.edit().putString(chat, value).apply()
+        val e = p.edit()
+        var changed = false
+        for (c in chats) {
+            val value = JSONObject().put("n", c.name).put("p", c.phone.orEmpty()).put("g", c.group).toString()
+            if (c.chat.isNotEmpty() && p.getString(c.chat, null) != value) {
+                e.putString(c.chat, value)
+                changed = true
+            }
+        }
+        if (changed) e.apply()
     }
 
     /** `person`'s chat id (as followed: by name, or by their number), if WhatsApp told of it. */
@@ -251,25 +270,62 @@ object WhatsAppLink {
         }?.key
     }
 
-    /** Whether `person`'s WhatsApp messages can be asked of WhatsApp (CatchUp). */
-    fun canFetch(context: Context, person: String): Boolean = active(context) && chatFor(context, person) != null
+    /** Whether `person`'s WhatsApp messages can be asked of WhatsApp (CatchUp):
+     *  their chat is known, and a message of it to ask from. Not on the main thread. */
+    fun canFetch(context: Context, person: String): Boolean {
+        val active = active(context)
+        val chat = if (active) chatFor(context, person) else null
+        val history = chat != null && open(context) && Wa.hasHistory(chat)
+        // Why it can't, when it can't (no names): read directly, chat known, a message of it known.
+        if (!history) Log.i(TAG, "can't ask for history: direct=$active chat=${chat != null} known=$history (${chatsPrefs(context).all.size} chats known)")
+        return history
+    }
+
+    /** A person (saved on the phone) or group of the linked WhatsApp, to follow. */
+    data class Contact(val chat: String, val name: String, val phone: String?, val group: Boolean, val time: Long, val history: Boolean)
+
+    /** The linked WhatsApp's people and groups, the most recently active
+     *  first ("להוסיף" → "מוואטסאפ"). Slow (asks WhatsApp for the groups):
+     *  not on the main thread. */
+    fun contacts(context: Context): List<Contact> {
+        if (!open(context) || !Wa.linked()) return emptyList()
+        connect(context)
+        val list = runCatching { JSONArray(Wa.contacts()) }.getOrElse {
+            Log.w(TAG, "can't list WhatsApp's contacts: ${it.message}")
+            return emptyList()
+        }
+        return (0 until list.length()).map { i ->
+            val c = list.getJSONObject(i)
+            Contact(
+                c.getString("chat"), c.getString("name"), c.optString("phone").ifEmpty { null },
+                c.optBoolean("group"), c.optLong("time"), c.optBoolean("history"),
+            )
+        }.also { rememberChats(context, it) }
+    }
 
     /** Asks WhatsApp for `person`'s messages from `since` (epoch ms) on; they're
      *  added to their chat as they come, and summarized once all are in
-     *  (CatchUp.summarize). False if their chat isn't known. */
-    fun fetchHistory(context: Context, person: String, since: Long): Boolean {
+     *  (CatchUp.summarize). `redo`: they replace what's saved of that time,
+     *  to summarize it again (CatchUp.redo). False if their chat isn't known. */
+    fun fetchHistory(context: Context, person: String, since: Long, redo: Boolean = false): Boolean {
         val chat = chatFor(context, person) ?: return false
         val app = context.applicationContext
-        fetches[chat] = person to since
+        val f = Fetch(person, since, redo)
+        fetches[chat] = f
         worker.execute {
             val asked = connect(app) && runCatching { Wa.fetchHistory(chat, since) }
                 .onFailure { Log.w(TAG, "can't ask for history: ${it.message}") }.isSuccess
-            if (!asked) {
-                fetches.remove(chat)
-                CatchUp.summarize(app, person, since)
-            }
+            if (!asked && fetches.remove(chat) != null) fetched(app, f)
         }
         return true
+    }
+
+    /** A fetch is over (all in, or it failed): summarized, its messages
+     *  replacing what was saved if it was to summarize again. */
+    private fun fetched(context: Context, f: Fetch) {
+        if (f.redo) Chats.redo(context, f.person, f.since, f.startedAt, f.got.toList(), f.whole)
+        CatchUp.summarize(context, f.person, f.since)
+        Jobs.changes.value++
     }
 
     private fun dropped(context: Context, problem: String) {
@@ -355,10 +411,10 @@ object WhatsAppLink {
                 Jobs.changes.value++
             }
             // All of a person's history asked for is in: summarized together.
-            "history_done" -> fetches.remove(e.optString("chat"))?.let { (person, since) ->
-                Log.i(TAG, "history in: ${e.optInt("count")} messages")
-                CatchUp.summarize(context, person, since)
-                Jobs.changes.value++
+            "history_done" -> fetches.remove(e.optString("chat"))?.let { f ->
+                Log.i(TAG, "history in: ${e.optInt("count")} messages" + if (e.has("error")) " (stopped: ${e.optString("error")})" else "")
+                f.whole = !e.has("error")
+                fetched(context, f)
             }
         }
     }
@@ -381,14 +437,17 @@ object WhatsAppLink {
             val group = first.optBoolean("group")
             val id = first.optString("chat")
             rememberChat(context, id, name, first.optString("phone"), group)
-            val person = (if (history) fetches[id]?.first else null) ?: followed(settings, name, first.optString("phone"))
+            val asked = if (history) fetches[id] else null
+            val person = asked?.person ?: followed(settings, name, first.optString("phone"))
             val messages = chat.flatMap { toMessages(it, person, history) }
             if (person == null) {
                 if (!history) Chats.saw(context, name, group, messages.maxOfOrNull { it.time } ?: continue)
                 continue
             }
             if (history) {
-                fetch = Chats.addHistory(context, person, group, messages).any(::waiting) || fetch
+                // To summarize again: kept until all is in, then replaces what's saved.
+                if (asked?.redo == true) asked.got += messages
+                else fetch = Chats.addHistory(context, person, group, messages).any(::waiting) || fetch
                 continue
             }
             val (meanwhile, new) = messages.partition { it.time < since }
@@ -448,7 +507,21 @@ object WhatsAppLink {
                     text.takeIf { it.isNotEmpty() }?.let { ChatMessage(time + 1, sender, it, history = history, linked = true) },
                 )
             }
-            "video" -> listOf(message("🎥 סרטון" + (if (text.isNotEmpty()) ": $text" else "")))
+            // Watched if short (Chats.MAX_VIDEO_SECONDS): its sound and middle frame.
+            "video" -> {
+                val s = o.optInt("seconds")
+                listOf(message(
+                    "🎥 סרטון" + (if (s > 0) " (${s / 60}:${"%02d".format(s % 60)})" else "") + (if (text.isNotEmpty()) ": $text" else ""),
+                    note = MediaNote(
+                        "video", text.ifEmpty { null }, source = media,
+                        error = when {
+                            media == null -> "הסרטון לא זמין"
+                            s > Chats.MAX_VIDEO_SECONDS -> Chats.VIDEO_TOO_LONG
+                            else -> null
+                        },
+                    ),
+                ))
+            }
             else -> listOf(message(text + (o.optString("quote").takeIf { it.isNotEmpty() }?.let { " [בתגובה ל: $it]" } ?: "")))
         }
     }
@@ -477,7 +550,14 @@ object WhatsAppLink {
             val media = m.media?.takeIf { it.source?.startsWith(SOURCE) == true && it.file == null && it.error == null }
             val (source, file) = when {
                 voice != null -> voice.source!! to File(Chats.voiceDir(context), "${m.time}-whatsapp.opus")
-                media != null -> media.source!! to File(Chats.mediaDir(context), "${m.time}-" + (media.name?.takeIf { !media.isImage }?.let(::safe) ?: "whatsapp.jpg"))
+                media != null -> media.source!! to File(
+                    Chats.mediaDir(context),
+                    "${m.time}-" + when {
+                        media.isImage -> "whatsapp.jpg"
+                        media.isVideo -> "whatsapp.mp4"
+                        else -> media.name?.let(::safe) ?: "whatsapp.pdf"
+                    },
+                )
                 else -> continue
             }
             val error = try {
@@ -487,8 +567,11 @@ object WhatsAppLink {
             } catch (e: Exception) {
                 Log.w(TAG, "couldn't fetch a ${if (voice != null) "voice message" else media?.kind}: ${e.message}")
                 when {
-                    e.message?.startsWith("gone:") == true || System.currentTimeMillis() - m.time > FETCH_GIVE_UP_MS ->
-                        if (voice != null) "ההודעה הקולית כבר לא זמינה בוואטסאפ" else "הקובץ כבר לא זמין בוואטסאפ"
+                    e.message?.startsWith("gone:") == true || System.currentTimeMillis() - m.time > FETCH_GIVE_UP_MS -> when {
+                        voice != null -> "ההודעה הקולית כבר לא זמינה בוואטסאפ"
+                        media?.isVideo == true -> "הסרטון כבר לא זמין בוואטסאפ"
+                        else -> "הקובץ כבר לא זמין בוואטסאפ"
+                    }
                     else -> continue  // offline, maybe: next time
                 }
             }

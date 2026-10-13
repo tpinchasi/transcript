@@ -68,7 +68,7 @@ private fun load(context: android.content.Context): TodayData {
     val endOfToday = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
     val items = People.items(context)
     val mine = items.filter { !it.task.done && !it.task.event && Reminders.isMine(it.task, owner) && it.task.due != null }
-    val feed = People.feed(context, null, since = now - 7 * DAY_MS).filterNot { it.saysNothing }
+    val feed = People.news(context, since = now - 7 * DAY_MS)
     val voice = MyVoice.load(context)
     return TodayData(
         owner = owner,

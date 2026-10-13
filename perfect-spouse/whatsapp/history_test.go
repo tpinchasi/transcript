@@ -19,3 +19,14 @@ func TestAnchorKeepsNewest(t *testing.T) {
 		t.Fatal("not open: expected an error")
 	}
 }
+
+func TestHasHistory(t *testing.T) {
+	forgetAnchors()
+	noteAnchor("120363000000000001@g.us", anchor{ID: "G", Time: 10})
+	if !HasHistory("120363000000000001@g.us") || HasHistory("972501234567@s.whatsapp.net") {
+		t.Fatal("history is known only for chats with a known message")
+	}
+	if _, err := Contacts(); err == nil {
+		t.Fatal("not open: expected an error")
+	}
+}

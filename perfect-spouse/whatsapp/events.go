@@ -53,7 +53,8 @@ type message struct {
 	// contact, a poll or an event.
 	Text string `json:"text,omitempty"`
 	// "voice", "image", "document", "video", or "" for text.
-	Kind     string `json:"kind,omitempty"`
+	Kind string `json:"kind,omitempty"`
+	// A voice message's or a video's length.
 	Seconds  int    `json:"seconds,omitempty"`
 	FileName string `json:"file_name,omitempty"`
 	// What it answers, if it's a reply.
@@ -201,8 +202,14 @@ func content(msg *waE2E.Message, m *message, viewOnce bool) bool {
 		m.Text = d.GetCaption()
 		m.Media = encodeMedia(d, whatsmeow.MediaDocument)
 	case msg.GetVideoMessage() != nil:
+		v := msg.GetVideoMessage()
 		m.Kind = "video"
-		m.Text = msg.GetVideoMessage().GetCaption()
+		m.Text = v.GetCaption()
+		m.Seconds = int(v.GetSeconds())
+		// The app watches only short ones (and decides which).
+		if !viewOnce {
+			m.Media = encodeMedia(v, whatsmeow.MediaVideo)
+		}
 	case msg.GetLocationMessage() != nil:
 		l := msg.GetLocationMessage()
 		m.Text = "📍 " + firstOf(strings.TrimSpace(l.GetName()+" "+l.GetAddress()), "מיקום")

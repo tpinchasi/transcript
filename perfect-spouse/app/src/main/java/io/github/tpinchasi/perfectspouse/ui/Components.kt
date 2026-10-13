@@ -180,7 +180,15 @@ fun ReminderRow(
         else -> null
     }
     val origin = if (showPerson) Reminders.origin(item.person, t, item.via) else null
-    val label = listOfNotNull(taskText(t, owner), origin, whenText, if (t.event) null else if (t.done) "בוצע" else "לא בוצע").joinToString(". ")
+    val label = listOfNotNull(
+        taskText(t, owner), origin, whenText,
+        when {
+            t.cancelled -> "לא מתקיים"
+            t.event -> null
+            t.done -> "בוצע"
+            else -> "לא בוצע"
+        },
+    ).joinToString(". ")
     Surface(
         color = if (highlight) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth(),
@@ -211,12 +219,13 @@ fun ReminderRow(
                     textDecoration = if (t.done) TextDecoration.LineThrough else null,
                     color = if (t.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 )
-                val meta = listOfNotNull(origin, whenText).joinToString("  ·  ")
+                // Cancelled by a later message or call: struck through, and said so.
+                val meta = listOfNotNull(if (t.cancelled) "לא מתקיים" else null, origin, whenText).joinToString("  ·  ")
                 if (meta.isNotEmpty()) {
                     Text(
                         meta, style = MaterialTheme.typography.bodySmall,
                         color = when {
-                            late -> MaterialTheme.colorScheme.error
+                            late || t.cancelled -> MaterialTheme.colorScheme.error
                             t.event -> MaterialTheme.colorScheme.tertiary
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },

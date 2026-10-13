@@ -308,8 +308,8 @@ class TranscribeService : Service() {
             Store.save(this, recording, transcript)
             Jobs.changes.value++
             pipeline = null
-            summarize(recording, transcript, settings, force = false)
-            notifyDone(recording)
+            val changes = summarize(recording, transcript, settings, force = false)
+            notifyDone(recording, changes)
         } catch (e: CancellationException) {
             Log.i(TAG, "cancelled ${recording.fileName}")
         } catch (e: Throwable) {
@@ -370,8 +370,8 @@ class TranscribeService : Service() {
             Jobs.changes.value++
         }
         for (r in done) {
-            summarize(r.recording, r.transcript, settings, force = false)
-            notifyDone(r.recording)
+            val changes = summarize(r.recording, r.transcript, settings, force = false)
+            notifyDone(r.recording, changes)
         }
     }
 
@@ -422,11 +422,15 @@ class TranscribeService : Service() {
         }
     }
 
+    /** Voice messages, and what's said in short videos: transcribed. */
     private fun transcribeVoice(job: Jobs.ChatJob, settings: Settings, progress: (String, Float) -> Unit) {
         val chats = job.chat?.let { listOfNotNull(Chats.load(this, it)) } ?: Chats.all(this)
         val todo = chats.flatMap { c ->
             c.messages.filter { m ->
-                m.time >= job.since && m.voice?.file != null && m.voice.transcript == null && m.voice.error == null
+                m.time >= job.since && (
+                    (m.voice?.file != null && m.voice.transcript == null && m.voice.error == null) ||
+                        (m.media?.isVideo == true && m.media.file != null && m.media.speech == null && m.media.error == null)
+                    )
             }.map { c.name to it }
         }
         if (todo.isEmpty()) return
@@ -437,6 +441,13 @@ class TranscribeService : Service() {
         try {
             todo.forEachIndexed { i, (name, m) ->
                 progress("מקשיבים להודעות קוליות (${i + 1} מתוך ${todo.size})…", i.toFloat() / todo.size)
+                if (m.voice == null) {
+                    // Listened to first: updateMessage holds the chats' lock.
+                    val video = listenToVideo(p, handle, m.media!!, settings)
+                    Chats.updateMessage(this, name, m) { it.copy(media = video) }
+                    Jobs.changes.value++
+                    return@forEachIndexed
+                }
                 val voice = try {
                     val text = p.transcribeText(handle, Uri.fromFile(java.io.File(Chats.voiceDir(this), m.voice!!.file!!)), settings)
                     m.voice.copy(transcript = text)
@@ -455,7 +466,22 @@ class TranscribeService : Service() {
         }
     }
 
-    /** Pictures and documents: their text, by Gemma's vision part. */
+    /** What's said in a short video ("" if it has no sound); a longer one isn't listened to. */
+    private fun listenToVideo(p: Pipeline, handle: Long, video: MediaNote, settings: Settings): MediaNote {
+        val f = java.io.File(Chats.mediaDir(this), video.file!!)
+        if ((Chats.durationSeconds(f) ?: 0) > Chats.MAX_VIDEO_SECONDS) return video.copy(error = Chats.VIDEO_TOO_LONG)
+        return try {
+            video.copy(speech = p.transcribeText(handle, Uri.fromFile(f), settings).trim())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A video without sound: nothing said, its picture is still read.
+            if (e.message == "no audio track") video.copy(speech = "")
+            else video.copy(error = "לא הצלחנו להקשיב לסרטון").also { Log.e(TAG, "video failed: ${video.file}", e) }
+        }
+    }
+
+    /** Pictures and documents: their text, by Gemma's vision part; a video by its middle frame. */
     private fun readMedia(job: Jobs.ChatJob, settings: Settings, progress: (String, Float) -> Unit) {
         val chats = job.chat?.let { listOfNotNull(Chats.load(this, it)) } ?: Chats.all(this)
         val todo = chats.flatMap { c ->
@@ -466,11 +492,20 @@ class TranscribeService : Service() {
         if (todo.isEmpty()) return
         val model = Models.summaryModelFile(this) ?: return
         val vision = Models.visionModelFile(this) ?: return
+        // A video is read by its middle frame; one without a frame can't be.
+        val frames = todo.associate { (_, m) ->
+            m to m.media!!.takeIf { it.isVideo }?.let { Chats.videoFrame(this, java.io.File(Chats.mediaDir(this), it.file!!)) }
+        }
+        val readable = todo.filter { (_, m) -> !m.media!!.isVideo || frames[m] != null }
+        (todo - readable.toSet()).forEach { (name, m) ->
+            Chats.updateMessage(this, name, m) { it.copy(media = it.media!!.copy(error = "לא הצלחנו לראות את הסרטון")) }
+        }
+        if (readable.isEmpty()) return
         val r = ImageReader(model, vision, Device.transcriptionThreads(), settings.keepModelMs)
         imageReader = r
         try {
-            val results = r.read(todo.map { (_, m) -> java.io.File(Chats.mediaDir(this), m.media!!.file!!) }, progress)
-            todo.zip(results).forEach { (item, result) ->
+            val results = r.read(readable.map { (_, m) -> frames[m] ?: java.io.File(Chats.mediaDir(this), m.media!!.file!!) }, progress)
+            readable.zip(results).forEach { (item, result) ->
                 val (name, m) = item
                 Chats.updateMessage(this, name, m) {
                     it.copy(media = it.media!!.copy(
@@ -480,6 +515,7 @@ class TranscribeService : Service() {
                 }
             }
         } finally {
+            frames.values.forEach { it?.delete() }
             imageReader = null
             Jobs.changes.value++
         }
@@ -490,20 +526,28 @@ class TranscribeService : Service() {
         val chat = Chats.load(this, name) ?: return
         val messages = chat.messages.filter { it.time in since..until }
         if (messages.isEmpty()) return
-        val hebrew = Chats.isHebrew(messages)
+        // Always Hebrew, the app's language: English messages too.
+        val hebrew = true
         val profile = Profiles.load(this, name)
-        val (header, lines) = Chats.summaryInput(chat, messages, hebrew, profile.about)
+        // What's saved, numbered: the messages may cancel or move some of it.
+        val open = Chats.openItems(chat, source = "", from = messages.first().time, to = messages.last().time)
+        val (header, lines) = Chats.summaryInput(chat, messages, hebrew, profile.about, open)
         val s = Summarizer(modelFile, Device.transcriptionThreads(), settings.keepModelMs)
         summarizer = s
-        val r = s.summarizeChat(header, lines, hebrew, profile.focus, profile.remind, progress)
-        val (text, tasks) = Chats.parseTasks(r.text)
+        val r = s.summarizeChat(header, lines, hebrew, profile.focus, profile.remind, progress, changes = open.isNotEmpty())
+        val (text, parsed) = Chats.parseTasks(r.text)
+        // A cancellation only if the messages say one (the model may see one that isn't).
+        val changes = Chats.parseChanges(r.text, open).filter { !it.cancelled || Chats.saysCancelled(messages) }
+        Chats.applyChanges(this, name, changes)
+        // "רק סיכומים": no reminders from them.
+        val tasks = if (profile.show == ContactProfile.Show.SUMMARIES) emptyList() else Chats.withoutChanged(parsed, changes)
         Chats.saveSummary(
             this, name,
             ChatSummary(text, r.model, r.ms, r.passes, messages.first().time, messages.last().time, messages.size, r.loadMs),
             tasks,
             Chats.parseNotes(r.text),
         )
-        notifyChatDone(name)
+        notifyChatDone(name, changes)
     }
 
     private fun progressForChat(chat: String?, work: Jobs.Work): (String, Float) -> Unit {
@@ -519,7 +563,8 @@ class TranscribeService : Service() {
         }
     }
 
-    private fun notifyChatDone(chat: String) {
+    /** `changes`: what the messages cancelled or moved, said in the notification. */
+    private fun notifyChatDone(chat: String, changes: List<Change> = emptyList()) {
         val intent = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(MainActivity.EXTRA_CHAT, chat)
@@ -531,34 +576,43 @@ class TranscribeService : Service() {
         val summary = c.summary ?: return
         val owner = MyVoice.load(this).name
         val fromThis = c.tasks.filter { !it.done && it.source.isEmpty() && it.from >= summary.from && it.to <= summary.to && Reminders.isMine(it, owner) }
+        val changed = changedLines(changes)
         if (c.service) {
-            notifyServiceDone(chat, fromThis, open)
+            notifyServiceDone(chat, fromThis, open, changed)
             return
         }
+        // "רק מה שנוגע אליי": only a summary that brought (or changed) a reminder or an event.
+        if (Profiles.load(this, chat).show == ContactProfile.Show.MINE && fromThis.isEmpty() && changed.isEmpty()) return
         val sms = c.messages.filter { it.time in summary.from..summary.to }.all { it.sms }
         notifySummary(
             (if (sms) "סיכום SMS · " else "סיכום וואטסאפ · ") + Dates.bidi(chat), summary.text,
-            fromThis.count { !it.event }, open, 2_000_000 + (chat.hashCode() and 0xFFFF),
+            fromThis.count { !it.event }, open, 2_000_000 + (chat.hashCode() and 0xFFFF), changed,
         )
+    }
+
+    /** What changed, for a notification: "לא מתקיים: …", "זז: … · יום ראשון 18.10". */
+    private fun changedLines(changes: List<Change>): List<String> = changes.map { ch ->
+        if (ch.cancelled) "לא מתקיים: " + ch.task.what
+        else "זז: " + ch.task.what + " · " + (if (ch.timed) Dates.dayAndTime(ch.at!!) else Dates.day(ch.at!!))
     }
 
     /** A service's SMS (a clinic's appointment) became reminders: say what
      *  was added, and when they'll be reminded — nothing if nothing was. */
-    private fun notifyServiceDone(chat: String, added: List<ChatTask>, open: PendingIntent) {
-        if (added.isEmpty()) return
+    private fun notifyServiceDone(chat: String, added: List<ChatTask>, open: PendingIntent, changed: List<String> = emptyList()) {
+        if (added.isEmpty() && changed.isEmpty()) return
         fun line(t: ChatTask) = t.what + when {
             t.at != null -> " · " + (if (t.timed) Dates.dayAndTime(t.at) else Dates.day(t.at))
             t.due != null -> " · עד " + Dates.dayAndTime(t.due)
             else -> ""
         }
-        val first = added.sortedBy { if (it.event) 0 else 1 }.first()
+        val first = added.sortedBy { if (it.event) 0 else 1 }.firstOrNull()
         val text = Dates.bidi(chat) + " · ב-SMS"
         val n = Notification.Builder(this, Reminders.CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(getColor(R.color.launcher_bg))
-            .setContentTitle("נוסף: " + line(first))
+            .setContentTitle(first?.let { "נוסף: " + line(it) } ?: changed.first())
             .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText((added.map(::line) + text).joinToString("\n")))
+            .setStyle(Notification.BigTextStyle().bigText((added.map { "נוסף: " + line(it) } + changed + text).joinToString("\n")))
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()
@@ -582,9 +636,11 @@ class TranscribeService : Service() {
     /** Adds an on-device summary to a saved transcript, if summaries are on
      *  (or `force`, for the Summarize button) and the model is downloaded.
      *  A failure leaves the transcript as it is. */
-    private fun summarize(recording: Recording, transcript: Transcript, settings: Settings, force: Boolean) {
-        if (!force && !settings.summaries) return
-        val modelFile = Models.summaryModelFile(this) ?: return
+    /** Returns what the call cancelled or moved (said in its notification). */
+    private fun summarize(recording: Recording, transcript: Transcript, settings: Settings, force: Boolean): List<Change> {
+        var changes = emptyList<Change>()
+        if (!force && !settings.summaries) return changes
+        val modelFile = Models.summaryModelFile(this) ?: return changes
         val s = Summarizer(modelFile, Device.transcriptionThreads(), settings.keepModelMs)
         summarizer = s
         try {
@@ -592,8 +648,15 @@ class TranscribeService : Service() {
             // their name in the user's contacts.
             val contact = recording.contact?.let { settings.contactFor(it) ?: it } ?: recording.title
             val profile = Profiles.load(this, contact)
-            val r = s.summarize(recording, transcript, profile, MyVoice.load(this).name, progressFor(recording, summarizing = true))
-            val (text, tasks) = Chats.parseTasks(r.text)
+            // What's saved with them: the call may cancel or move some of it.
+            val open = Chats.load(this, contact)?.let { Chats.openItems(it, source = Chats.callSource(recording)) }.orEmpty()
+            val r = s.summarize(recording, transcript, profile, MyVoice.load(this).name, progressFor(recording, summarizing = true), open)
+            val (text, parsed) = Chats.parseTasks(r.text)
+            // A cancellation only if the call says one.
+            val words = transcript.segments.joinToString(" ") { it.text }
+            changes = Chats.parseChanges(r.text, open).filter { !it.cancelled || Chats.saysCancelled(words) }
+            Chats.applyChanges(this, contact, changes)
+            val tasks = if (profile.show == ContactProfile.Show.SUMMARIES) emptyList() else Chats.withoutChanged(parsed, changes)
             // Re-read in case the transcript changed meanwhile (e.g. speakers renamed).
             val latest = Store.load(this, recording) ?: transcript
             Store.save(this, recording, latest.copy(summary = Summary(text, r.model, r.ms, r.passes)))
@@ -607,6 +670,7 @@ class TranscribeService : Service() {
             summarizer = null
             Jobs.changes.value++
         }
+        return changes
     }
 
     private fun openAppIntent(recording: Recording?): PendingIntent {
@@ -642,29 +706,34 @@ class TranscribeService : Service() {
     }
 
     /** A call's summary is ready: its first sentence, and how many reminders it brought. */
-    private fun notifyDone(recording: Recording) {
+    private fun notifyDone(recording: Recording, changes: List<Change> = emptyList()) {
         val summary = Store.load(this, recording)?.summary ?: return  // not summarized (yet): nothing to tell
         val settings = Settings.load(this)
         val person = settings.personFor(recording.contact ?: recording.title)
         val owner = MyVoice.load(this).name
-        val newTasks = Chats.load(this, person)?.tasks
-            ?.count { !it.done && !it.event && it.source == Chats.callSource(recording) && Reminders.isMine(it, owner) } ?: 0
-        notifySummary("סיכום שיחה · " + Dates.bidi(person), summary.text, newTasks, openAppIntent(recording), recording.id.toInt() + 1000)
+        val mine = Chats.load(this, person)?.tasks
+            ?.filter { !it.done && it.source == Chats.callSource(recording) && Reminders.isMine(it, owner) }.orEmpty()
+        val changed = changedLines(changes)
+        if (Profiles.load(this, person).show == ContactProfile.Show.MINE && mine.isEmpty() && changed.isEmpty()) return
+        val newTasks = mine.count { !it.event }
+        notifySummary("סיכום שיחה · " + Dates.bidi(person), summary.text, newTasks, openAppIntent(recording), recording.id.toInt() + 1000, changed)
     }
 
     /** Not for a summary that says nothing ("אין"), unless it brought reminders: then those. */
-    private fun notifySummary(title: String, summary: String, newTasks: Int, open: PendingIntent, id: Int) {
+    /** `extra`: lines after it (what was cancelled or moved). */
+    private fun notifySummary(title: String, summary: String, newTasks: Int, open: PendingIntent, id: Int, extra: List<String> = emptyList()) {
         if (!Settings.load(this).notifySummaries) return
         val nothing = Summaries.saysNothing(summary)
-        if (nothing && newTasks == 0) return
+        if (nothing && newTasks == 0 && extra.isEmpty()) return
         val tasks = if (newTasks == 0) null else Dates.plural(newTasks, "תזכורת חדשה", "2 תזכורות חדשות", "{n} תזכורות חדשות")
-        val first = if (nothing) tasks!! else Summaries.firstSentence(summary)
+        val lines = listOfNotNull(if (nothing) null else Summaries.firstSentence(summary), tasks) + extra
+        val first = lines.first()
         val n = Notification.Builder(this, CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(getColor(R.color.launcher_bg))
             .setContentTitle(title)
             .setContentText(first)
-            .setStyle(Notification.BigTextStyle().bigText(listOfNotNull(first, tasks.takeUnless { nothing }).joinToString("\n")))
+            .setStyle(Notification.BigTextStyle().bigText(lines.joinToString("\n")))
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()

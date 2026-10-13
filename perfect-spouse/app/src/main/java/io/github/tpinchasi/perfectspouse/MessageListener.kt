@@ -67,6 +67,7 @@ class MessageListener : NotificationListenerService() {
         super.onListenerConnected()
         connected = this
         readShowing()
+        runCatching { People.pruneHistory(this) }
         WhatsAppLink.start(this)
     }
 

@@ -11,18 +11,27 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -32,11 +41,15 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -45,6 +58,9 @@ import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.People
 import io.github.tpinchasi.perfectspouse.Profiles
 import io.github.tpinchasi.perfectspouse.Settings
+import io.github.tpinchasi.perfectspouse.WhatsAppLink
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Chosen relationship → what goes into the person's "who are they" (ContactProfile.about). */
 val RELATIONSHIPS = listOf(
@@ -120,8 +136,9 @@ fun RelationshipSheet(name: String, onDone: () -> Unit) {
 }
 
 /**
- * "להוסיף": from the contacts, a WhatsApp group (from its notifications —
- * the app can't list WhatsApp's chats), or someone called lately.
+ * "להוסיף": from the contacts, a WhatsApp group (from its notifications),
+ * or someone called lately. With WhatsApp read directly, also anyone (and
+ * any group) of WhatsApp's (WhatsAppContactsSheet).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -131,6 +148,17 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (name: String, person: Boolea
     val picker = rememberContactPicker { name, phone ->
         follow(context, name, phone)
         onAdded(name, true)
+    }
+    val whatsApp = remember { WhatsAppLink.active(context) }
+    var fromWhatsApp by remember { mutableStateOf(false) }
+    if (fromWhatsApp) {
+        WhatsAppContactsSheet(onDismiss = { fromWhatsApp = false }) { c ->
+            // By the name on the phone, and the number: calls and SMS are theirs too.
+            follow(context, c.name, c.phone?.let { "+$it" })
+            if (c.group) Chats.saw(context, c.name, group = true)
+            onAdded(c.name, true)
+        }
+        return
     }
     val groups by loaded(Unit, emptyList<String>()) {
         Chats.seen(context).filter { Chats.isGroup(context, it) && settings.contactFor(it) == null }
@@ -149,6 +177,13 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (name: String, person: Boolea
                 headlineContent = { Text("מאנשי הקשר") },
                 leadingContent = { Icon(Icons.Default.Contacts, null) },
                 modifier = Modifier.clickableRow { picker() },
+                colors = SHEET_ROW,
+            )
+            if (whatsApp) ListItem(
+                headlineContent = { Text("מוואטסאפ") },
+                supportingContent = { Text("אנשי קשר וקבוצות") },
+                leadingContent = { Icon(Icons.Default.Forum, null) },
+                modifier = Modifier.clickableRow { fromWhatsApp = true },
                 colors = SHEET_ROW,
             )
             if (callers.isNotEmpty() || recentChats.isNotEmpty()) {
@@ -199,7 +234,8 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (name: String, person: Boolea
                 )
             }
             Text(
-                "קבוצה מופיעה כאן אחרי שמגיעה ממנה הודעה. מקבוצה מושתקת בוואטסאפ לא מגיעות התראות, אז אין לנו מה לשמור.",
+                if (whatsApp) "כל הקבוצות נמצאות ב״מוואטסאפ״ למעלה."
+                else "קבוצה מופיעה כאן אחרי שמגיעה ממנה הודעה. מקבוצה מושתקת בוואטסאפ לא מגיעות התראות, אז אין לנו מה לשמור.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
             )
@@ -232,6 +268,66 @@ fun AddPersonFlow(added: String? = null, onClose: () -> Unit) {
     }
     catchUp?.let { name -> CatchUpSheet(name) { catchUp = null; onClose() } }
 }
+
+/** "מוואטסאפ": the linked WhatsApp's people and groups, the most recently
+ *  active first, without those followed already; searched by name or number. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WhatsAppContactsSheet(onDismiss: () -> Unit, onPicked: (WhatsAppLink.Contact) -> Unit) {
+    val context = LocalContext.current
+    val settings = remember { Settings.load(context) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val contacts by produceState<List<WhatsAppLink.Contact>?>(null) {
+        value = withContext(Dispatchers.IO) { WhatsAppLink.contacts(context) }
+            .filter { WhatsAppLink.followed(settings, it.name, it.phone) == null }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(bottom = 16.dp)) {
+            Text("מוואטסאפ", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            OutlinedTextField(
+                query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 24.dp), singleLine = true,
+                label = { Text("שם או מספר") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+            )
+            val list = contacts
+            if (list == null) {
+                Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("טוענים את אנשי הקשר מוואטסאפ…", style = MaterialTheme.typography.bodyMedium)
+                }
+                return@Column
+            }
+            val q = query.trim()
+            // Numbers are international ("972501234567"): "050-123" is "50123" in them.
+            val digits = q.filter { it.isDigit() }.trimStart('0')
+            val shown = list.filter { c ->
+                q.isEmpty() || c.name.contains(q, ignoreCase = true) || (digits.length >= 3 && c.phone?.contains(digits) == true)
+            }
+            if (shown.isEmpty()) {
+                Text(
+                    if (list.isEmpty()) "לא הצלחנו לטעון את אנשי הקשר מוואטסאפ. כדאי לבדוק שיש אינטרנט." else "לא נמצא",
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp),
+                )
+            }
+            LazyColumn(Modifier.heightIn(max = 520.dp)) {
+                items(shown.take(MAX_SHOWN), key = { it.chat }) { c ->
+                    ListItem(
+                        headlineContent = { Text(c.name) },
+                        supportingContent = {
+                            Text(if (c.group) "קבוצה" else c.phone?.let { Dates.bidi(WhatsAppLink.display(it)) }.orEmpty())
+                        },
+                        leadingContent = { Avatar(c.name, 36, group = c.group) },
+                        modifier = Modifier.clickableRow { onPicked(c) },
+                        colors = SHEET_ROW,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Rows shown at once in WhatsAppContactsSheet (the rest by searching). */
+private const val MAX_SHOWN = 300
 
 @Composable
 private fun SubHeader(text: String) {

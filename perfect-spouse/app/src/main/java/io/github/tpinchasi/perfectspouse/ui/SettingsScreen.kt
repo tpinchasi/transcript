@@ -198,6 +198,12 @@ fun SettingsScreen() {
 
             SectionTitle("פרטיות")
             Text(PRIVACY, style = MaterialTheme.typography.bodyMedium)
+            Text("שבוע אחורה", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+            Text(
+                "ההודעות, הסיכומים והתמלולים של כל אדם נשמרים שבוע ונמחקים. תזכורות פתוחות, אירועים ופרטים ששווה לזכור " +
+                    "נשארים עד שמוחקים אותם.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
             Text("הודעות מאנשים שלא הוספת", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
             Text(
                 "לא נשמרות — רק השם, כדי להציע להוסיף. כשמוסיפים מישהו ובוחרים להביא מה שכבר היה, " +

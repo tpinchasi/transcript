@@ -92,10 +92,18 @@ class WhatsAppLinkTest {
     }
 
     @Test
-    fun video() {
-        val m = WhatsAppLink.toMessages(msg("kind" to "video", "text" to "הצגת סוף שנה"), "דנה", false).single()
-        assertEquals("🎥 סרטון: הצגת סוף שנה", m.text)
-        assertNull(m.media)
+    fun shortVideoToWatch() {
+        val m = WhatsAppLink.toMessages(msg("kind" to "video", "text" to "הצגת סוף שנה", "seconds" to 8, "media" to "v"), "דנה", false).single()
+        assertEquals("🎥 סרטון (0:08): הצגת סוף שנה", m.text)
+        assertEquals(MediaNote("video", "הצגת סוף שנה", source = "whatsapp:v"), m.media)
+    }
+
+    @Test
+    fun longVideoIsntWatched() {
+        val m = WhatsAppLink.toMessages(msg("kind" to "video", "seconds" to 45, "media" to "v"), "דנה", false).single()
+        assertEquals(Chats.VIDEO_TOO_LONG, m.media!!.error)
+        // Nothing to fetch: it isn't waited for, nor downloaded.
+        assertFalse(Chats.waitingForVoice(Chat("דנה", messages = listOf(m.copy(time = System.currentTimeMillis()))), 0))
     }
 
     @Test

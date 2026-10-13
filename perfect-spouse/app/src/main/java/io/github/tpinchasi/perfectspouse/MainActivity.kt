@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
             Thread {
                 if (!Settings.load(app).onboarded) return@Thread
                 runCatching { People.dropKeptMessages(app) }
+                runCatching { People.pruneHistory(app) }
                 WhatsAppLink.start(app)
                 if (Models.started(app)) Models.ensureDownloads(app)
                 runCatching { NewRecordingJob.enqueuePending(app) }

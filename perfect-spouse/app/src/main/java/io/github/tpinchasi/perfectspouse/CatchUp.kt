@@ -58,7 +58,7 @@ object CatchUp {
             val service = chat?.service == true || Chats.smsSeen(context).any { it.first == name && it.second }
             val calls = if (group || service) emptyList() else recordings.filter { r ->
                 r.contact?.let(settings::contactFor) == name && millis(r) >= since &&
-                    !Store.has(context, r) && Store.loadError(context, r) == null
+                    !Store.has(context, r) && !Store.forgotten(context, r) && Store.loadError(context, r) == null
             }
             val numbers = listOfNotNull(settings.phones[name])
             val findSms = !group && SmsInbox.canFind(name, numbers, service)
@@ -82,6 +82,18 @@ object CatchUp {
             }
         }
         Jobs.changes.value++
+    }
+
+    /** "לסכם מחדש": `name`'s messages from `since` summarized again — asked
+     *  of WhatsApp again first, when it's read directly (a video saved before
+     *  videos were watched comes back with what it takes to fetch it).
+     *  Returns whether WhatsApp was asked. */
+    fun redo(context: Context, name: String, since: Long): Boolean {
+        if (WhatsAppLink.canFetch(context, name) && WhatsAppLink.fetchHistory(context, name, since, redo = true)) return true
+        Chats.redo(context, name, since, System.currentTimeMillis(), null)
+        summarize(context, name, since)
+        Jobs.changes.value++
+        return false
     }
 
     /** Summarizes `name`'s messages from `since` that no summary covers:

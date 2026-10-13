@@ -155,6 +155,14 @@ Settings is the gear icon in the top bar.
 open. "להוסיף" adds someone from the contacts, from recent calls, or a
 WhatsApp group. "אולי גם…" suggests people called often this week.
 
+With WhatsApp read directly, "להוסיף" also has **מוואטסאפ**:
+- what it lists: the contacts saved on the phone that have WhatsApp, and
+  all its groups, even muted ones, which notifications never show
+  (`wa.Contacts`, `WhatsAppContactsSheet`);
+- order: the most recently active first, searchable by name or number;
+- a person is added by their name on the phone and their number, so their
+  calls and SMS are theirs too.
+
 A **person's page** shows:
 - their open reminders, with others' tasks folded away
 - upcoming events
@@ -165,6 +173,32 @@ A **person's page** shows:
   - who they are
   - what matters in these conversations
   - what to remind you of
+
+  It also has **מה להראות לך** (`ContactProfile.show`):
+  - **הכול:** every summary in "מה חדש" and as a notification. This is
+    the default.
+  - **רק מה שנוגע אליי:** a summary shows and notifies only when it brought
+    you a reminder or an event (`People.news`). "על מה להזכיר לך" decides
+    what counts. Meant for busy groups, like a class's parents' group.
+  - **רק סיכומים:** no reminders from them.
+
+  Their page has the past week's summaries whatever is chosen (below).
+
+**A week back.** A person's page keeps a week (`People.pruneHistory`, every
+6 hours, `Chats.pruned`):
+- **Deleted:** messages (with their voice messages', pictures' and videos'
+  files), summaries, call transcripts, and reminders done, from more than a
+  week ago.
+- **Kept until you delete them:** open reminders, events and "כדאי לזכור"
+  details.
+- **Waiting for their summary:** messages not summarized yet stay up to
+  another week, so bringing in a month still works. Its reminders and
+  details stay, its messages and summaries go once summarized. A message a
+  reminder came from may then be gone.
+- **Calls:** a forgotten call keeps a mark (`Store.forget`). Its recording
+  is still in the Phone app, so without the mark it would be taken for a
+  call not transcribed yet, and transcribed or offered again.
+- **Before:** the history was never deleted; nothing pruned it.
 
 **Call page.** The summary comes first, then the call's reminders, events
 and details. The whole call (player and transcript) is folded below. Tapping
@@ -404,7 +438,7 @@ Not yet tried:
 
 **Not done yet:** applying edits and deletions.
 
-## Pictures and invitations
+## Pictures, videos and invitations
 
 Pictures and PDFs (an invitation, a schedule) are read by Gemma's vision
 part, and their text goes into the summary like a message (`ImageReader`).
@@ -417,6 +451,24 @@ of media markers in text (0)…"). The fields are now set by name. Pictures
 and documents that failed are read again, once, on the first start of this
 version, and the summaries they were in are written again
 (`Chats.retryUnreadable`).
+
+**Short videos** (up to 10 seconds, `Chats.MAX_VIDEO_SECONDS`) from the
+people followed are watched too:
+- what's said in them is transcribed by the same Hebrew Whisper model as
+  voice messages;
+- their middle frame is read like a picture: its text, or what it shows;
+- both go into the summary as one line ("[סרטון] נשמע בו: … רואים בו: …"),
+  and the messages page shows the frame with both;
+- read directly, they're fetched from WhatsApp; from notifications, they're
+  matched to the files WhatsApp saves, by time, as pictures are;
+- longer ones are marked "not watched" and aren't fetched or copied.
+
+On an S25 Ultra, one should take about 1.5 minutes in the background:
+- ~10–15 s to listen (Whisper always works on 30 s);
+- ~60–70 s to read the frame (the invitation took 50 s to encode and 11 s
+  to decode).
+
+Videos in a chat export are still text only.
 
 **Invitations.** The prompt now says how to handle an invitation:
 - the event, with whose it is and where;
@@ -444,6 +496,39 @@ invitation (`ChatsTest.writeInvitationPrompt`, `INVITE_PROMPT_OUT`):
 
 E4B doesn't follow the allergies rule. Such a reminder can be removed by
 hand.
+
+## Cancellations and changes
+
+When a chat is summarized, its open reminders and events are listed in the
+input, numbered ("1. יום הולדת לאליזה ושי | 2026-10-16 17:00",
+`Chats.openItems`). The model is asked which of them the messages cancel or
+move, in a section of its own: "- בוטל: 2", "- זז: 1 | 2026-10-18 17:00"
+(`Chats.parseChanges`). The app then applies it (`Chats.applyChanges`):
+- **Moved:** the item gets its new time, and its alarm is set again.
+- **Cancelled:** the item is marked done and cancelled, and its alarm goes. It
+  stays struck through in the done list, tagged "לא מתקיים". "מתקיים בכל
+  זאת" brings it back.
+- **The summary's notification** says what changed: "לא מתקיים: …", "זז: … ·
+  יום ראשון 18.10".
+
+There are three guards:
+- a cancellation is applied only if the messages say one ("בוטל", "ביטול",
+  "לא מתקיים", "cancel");
+- a move needs a new time, different from the old one;
+- a number that isn't on the list is ignored.
+
+The model also lists a changed item again as new, so the summary's new items
+drop anything matching what it changed (`Chats.withoutChanged`). A service's
+SMS that cancels or moves an appointment is read even without a date
+(`Sms.worthReading`). Calls work the same way: their summary gets the
+person's list, and a cancellation counts only if the call's words say one.
+
+**Tried** with llama.cpp and the same Gemma file, 3 runs each:
+- a class group's birthday moved to 18/10: "זז: 1 | 2026-10-18 17:00" every
+  time;
+- a clinic's SMS cancelling an appointment: "בוטל: 1" every time. In 2 of the
+  runs the appointment was also listed as a new event at its old time, which
+  is why new items that match a change are dropped.
 
 ## Personal details ("כדאי לזכור")
 

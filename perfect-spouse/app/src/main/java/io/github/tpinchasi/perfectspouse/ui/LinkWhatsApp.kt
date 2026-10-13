@@ -236,13 +236,14 @@ private const val DIRECT = "מחברים את וואטסאפ כמו ״וואטס
 @Composable
 fun WhatsAppModeOptions(direct: Boolean, onChoose: (Boolean) -> Unit) {
     Column(Modifier.selectableGroup()) {
-        ModeOption(!direct, "מההתראות", NOTIFICATIONS) { onChoose(false) }
-        ModeOption(direct, "ישירות מוואטסאפ", DIRECT) { onChoose(true) }
+        ChoiceRow(!direct, "מההתראות", NOTIFICATIONS) { onChoose(false) }
+        ChoiceRow(direct, "ישירות מוואטסאפ", DIRECT) { onChoose(true) }
     }
 }
 
+/** One of a few choices: a radio button, a title, and what it means. */
 @Composable
-private fun ModeOption(selected: Boolean, title: String, body: String, onClick: () -> Unit) {
+fun ChoiceRow(selected: Boolean, title: String, body: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().selectable(selected, onClick = onClick, role = Role.RadioButton).padding(vertical = 8.dp),
         verticalAlignment = Alignment.Top,
