@@ -33,6 +33,14 @@ class MessageListener : NotificationListenerService() {
         /** A service's SMS stands alone: summarized a minute after it came
          *  (more may follow, as in "your appointment… / to confirm, reply 1"). */
         private const val SERVICE_QUIET_MS = 60_000L
+
+        @Volatile private var connected: MessageListener? = null
+
+        /** Someone was just added: read the messages already showing again,
+         *  so theirs are saved now rather than from the next one on. */
+        fun rescan() {
+            connected?.let { l -> l.handler.post { l.readShowing() } }
+        }
         /** Wait for WhatsApp to download a voice message (and for more to
          *  come) before transcribing. */
         private const val VOICE_DELAY_MS = 60_000L
@@ -49,10 +57,24 @@ class MessageListener : NotificationListenerService() {
             .onFailure { Log.w(TAG, "can't start transcribing voice messages", it) }
     }
 
+    /** Connected (first time, after an update or a restart): the messages
+     *  already showing may have come while it wasn't — read them too. Those
+     *  saved before are skipped (Chats.add). */
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        connected = this
+        readShowing()
+    }
+
+    private fun readShowing() {
+        runCatching { activeNotifications }.getOrNull()?.forEach(::onNotificationPosted)
+    }
+
     /** Notification access was turned off (or Android stopped the listener):
      *  messages from the people followed aren't saved any more. */
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        if (connected === this) connected = null
         if (Settings.load(this).anyAuto && !Health.ok(this, Health.Item.WHATSAPP)) {
             Health.notifyProblem(this, Health.Item.WHATSAPP, "ההודעות מוואטסאפ ומ-SMS לא מגיעות", "לגעת כדי לתקן — לוקח חצי דקה")
         }
@@ -103,12 +125,22 @@ class MessageListener : NotificationListenerService() {
         val lastSender = (bundles?.lastOrNull() as? Bundle)?.let { person(it, "sender_person") }
         val settings = Settings.load(this)
         val person = settings.contactFor(title)
+        val service = Sms.isService(title, lastSender?.uri, known = lastSender != null)
+        // The sender's name is kept (not what it said), to offer it in "להוסיף".
+        if (person == null) Chats.smsSaw(this, title, service)
+        // How the messaging app described the sender (no numbers, no text):
+        // to see why one was taken for a contact or a service.
+        Log.i(TAG, "SMS sender: person=${lastSender != null} link=${lastSender?.uri?.substringBefore(':') ?: "none"} service=$service")
         // What was decided, never what the message says.
         val added = when {
-            person != null -> Chats.add(this, person, false, messages)
-            !settings.smsReminders || title in settings.ignoredSenders ||
-                !Sms.isService(title, lastSender?.uri, known = lastSender != null) -> {
-                Log.i(TAG, "SMS from a person not followed (or SMS reminders off): not read")
+            // Followed: everything; a followed service stays a service.
+            person != null -> Chats.add(this, person, false, messages, service = service)
+            !service -> {
+                Log.i(TAG, "SMS from a contact not followed: not read")
+                return
+            }
+            !settings.smsReminders || title in settings.ignoredSenders -> {
+                Log.i(TAG, "SMS from $title: SMS reminders off for it")
                 return
             }
             else -> messages.filter { it.sender != null && Sms.worthReading(it.text) }
@@ -121,7 +153,7 @@ class MessageListener : NotificationListenerService() {
         if (added.isEmpty()) return
         Jobs.changes.value++
         val name = person ?: title
-        Chats.load(this, name)?.let { ChatSummaryJob.messagesArrived(this, it, if (person == null) SERVICE_QUIET_MS else ChatSummaryJob.QUIET_MS) }
+        Chats.load(this, name)?.let { ChatSummaryJob.messagesArrived(this, it, if (service) SERVICE_QUIET_MS else ChatSummaryJob.QUIET_MS) }
     }
 
     private fun handle(sbn: StatusBarNotification) {

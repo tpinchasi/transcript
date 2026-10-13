@@ -413,6 +413,23 @@ object Chats {
         if (group) groups(context).edit().putBoolean(name, true).apply()
     }
 
+    /** Who sent an SMS lately, not followed (names only, newest first):
+     *  offered in "להוסיף", as WhatsApp chats are. A positive time: it looked
+     *  like a service; negative: like a contact (Sms.isService). */
+    fun smsSeen(context: Context): List<Pair<String, Boolean>> =
+        smsPrefs(context).all.entries.sortedByDescending { kotlin.math.abs(it.value as? Long ?: 0) }
+            .map { it.key to ((it.value as? Long ?: 0) > 0) }
+
+    fun smsSaw(context: Context, name: String, service: Boolean) {
+        val p = smsPrefs(context)
+        val now = System.currentTimeMillis()
+        val e = p.edit().putLong(name, if (service) now else -now)
+        smsSeen(context).drop(MAX_SEEN).forEach { e.remove(it.first) }
+        e.apply()
+    }
+
+    private fun smsPrefs(context: Context) = context.getSharedPreferences("sms_seen", Context.MODE_PRIVATE)
+
     /** Whether `name` is a WhatsApp group (from its notifications). */
     fun isGroup(context: Context, name: String): Boolean =
         groups(context).getBoolean(name, false) || load(context, name)?.group == true

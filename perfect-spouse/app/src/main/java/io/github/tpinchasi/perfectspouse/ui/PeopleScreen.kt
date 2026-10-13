@@ -61,10 +61,11 @@ fun PeopleScreen(padding: PaddingValues) {
         }
         // Followed, by when something last happened (a call counts too); the
         // ones no longer followed; services that sent appointments by SMS.
+        val services = People.services(context).map { it.name }.toSet()
         Triple(
-            s.autoContacts.keys.map(::row).sortedByDescending { it.last },
+            s.autoContacts.keys.filter { it !in services }.map(::row).sortedByDescending { it.last },
             People.unfollowed(context, s).map(::row),
-            People.services(context).map { row(it.name) }.sortedByDescending { it.last },
+            services.map(::row).sortedByDescending { it.last },
         )
     }
     var showUnfollowed by remember { mutableStateOf(false) }
@@ -87,13 +88,18 @@ fun PeopleScreen(padding: PaddingValues) {
                 }
                 if (showUnfollowed) items(rows.second, key = { "u:" + it.name }) { p -> PersonListRow(p) { nav.person(p.name) } }
             }
-            if (rows.third.isNotEmpty()) {
-                item { SectionTitle("שירותים", Modifier.padding(horizontal = 16.dp)) }
-                item {
-                    Box(Modifier.padding(horizontal = 16.dp)) { SmallNote("קופת חולים, בנק, עירייה: תורים ומועדים מהודעות ה-SMS שלהם.") }
+            item { SectionTitle("שירותים", Modifier.padding(horizontal = 16.dp)) }
+            item {
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    SmallNote(
+                        if (rows.third.isNotEmpty()) "קופת חולים, בנק, עירייה: תורים ומועדים מהודעות ה-SMS שלהם."
+                        else if (!remember(refresh) { Settings.load(context).smsReminders }) "תזכורות מהודעות SMS כבויות (בהגדרות)."
+                        else "כשתגיע הודעת SMS עם תור, בדיקה או תשלום (מקופת החולים, מהבנק, מהעירייה), היא תופיע כאן ותהפוך לתזכורת. " +
+                            "שולח SMS שאינו איש קשר אפשר גם להוסיף מ״להוסיף״ — ואז נשמרות כל ההודעות שלו.",
+                    )
                 }
-                items(rows.third, key = { "svc:" + it.name }) { p -> PersonListRow(p) { nav.person(p.name) } }
             }
+            items(rows.third, key = { "svc:" + it.name }) { p -> PersonListRow(p) { nav.person(p.name) } }
             if (suggestions.isNotEmpty()) {
                 item { SectionTitle("אולי גם…", Modifier.padding(horizontal = 16.dp)) }
                 items(suggestions, key = { "s:" + it.first }) { (name, n) ->
@@ -120,9 +126,9 @@ fun PeopleScreen(padding: PaddingValues) {
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )
     }
-    if (adding) AddPersonSheet(onDismiss = { adding = false }) { name ->
+    if (adding) AddPersonSheet(onDismiss = { adding = false }) { name, isPerson ->
         adding = false
-        askRelationship = name
+        if (isPerson) askRelationship = name
         io.github.tpinchasi.perfectspouse.Jobs.changes.value++
     }
     askRelationship?.let { RelationshipSheet(it) { askRelationship = null; io.github.tpinchasi.perfectspouse.Jobs.changes.value++ } }
