@@ -25,7 +25,8 @@ import kotlin.math.abs
 data class VoiceNote(
     /** Length from the notification, if it said. */
     val seconds: Int?,
-    /** WhatsApp's file, once matched (so it isn't matched twice). */
+    /** WhatsApp's file, once matched (so it isn't matched twice); or, from
+     *  WhatsAppLink, what to fetch it with ("whatsapp:…"). */
     val source: String? = null,
     /** The copy in Chats.voiceDir. */
     val file: String? = null,
@@ -34,23 +35,28 @@ data class VoiceNote(
     val error: String? = null,
 )
 
-/** A picture or document. The notification says "📷 Photo" (with any
- *  caption) or "📄 name.pdf"; the file is the one WhatsApp saves (or one
- *  shared into the app), read by Gemma's vision part (ImageReader). */
+/** A picture, document or short video. The notification says "📷 Photo"
+ *  (with any caption), "📄 name.pdf" or "🎥 Video"; the file is the one
+ *  WhatsApp saves (or one shared into the app), read by Gemma's vision part
+ *  (ImageReader) — a video by its middle frame, and its sound transcribed. */
 data class MediaNote(
-    /** "image" or "document". */
+    /** "image", "document" or "video". */
     val kind: String,
-    /** A document's file name, or a picture's caption, from the notification. */
+    /** A document's file name, or a picture's or video's caption, from the notification. */
     val name: String? = null,
-    /** WhatsApp's file, once matched (so it isn't matched twice). */
+    /** WhatsApp's file, once matched (so it isn't matched twice); or, from
+     *  WhatsAppLink, what to fetch it with ("whatsapp:…"). */
     val source: String? = null,
     /** The copy in Chats.mediaDir. */
     val file: String? = null,
     /** What was read in it. */
     val text: String? = null,
     val error: String? = null,
+    /** What's said in a video (its sound, transcribed); "" if nothing is. */
+    val speech: String? = null,
 ) {
     val isImage: Boolean get() = kind == "image"
+    val isVideo: Boolean get() = kind == "video"
 }
 
 /** A message as its notification showed it. `sender` null: the phone's
@@ -67,6 +73,9 @@ data class ChatMessage(
     /** Brought in from before (the phone's SMS, a WhatsApp export: CatchUp),
      *  with the user's own messages, not from a notification. */
     val history: Boolean = false,
+    /** From WhatsApp as a linked device (WhatsAppLink), not a notification:
+     *  every message is there, the user's own too. */
+    val linked: Boolean = false,
 )
 
 /** A reminder from a summary of the messages between `from` and `to`
@@ -86,6 +95,8 @@ data class ChatTask(
     val at: Long? = null,
     /** `at` has a time of day. */
     val timed: Boolean = false,
+    /** Cancelled by later messages or a call (Chats.parseChanges): done, shown "לא מתקיים". */
+    val cancelled: Boolean = false,
 ) {
     val event: Boolean get() = at != null
 }
@@ -98,6 +109,10 @@ data class PersonNote(val text: String, val time: Long, val source: String = "",
 /** A reminder (or an event, from the summary's "אירועים"/"Events") as the
  *  model wrote it; `timed`: `due` has a time of day, not just a date. */
 data class ParsedTask(val who: String, val what: String, val due: Long? = null, val timed: Boolean = false, val event: Boolean = false)
+
+/** A reminder or event already saved that new messages cancel, or move to
+ *  `at` (Chats.parseChanges). */
+data class Change(val task: ChatTask, val cancelled: Boolean, val at: Long? = null, val timed: Boolean = false)
 
 data class ChatSummary(
     val text: String,
@@ -147,6 +162,7 @@ data class Chat(
                     put("text", m.text)
                     if (m.sms) put("sms", true)
                     if (m.history) put("history", true)
+                    if (m.linked) put("linked", true)
                     m.voice?.let { v ->
                         put("voice", JSONObject().apply {
                             put("seconds", v.seconds ?: JSONObject.NULL)
@@ -164,6 +180,7 @@ data class Chat(
                             put("file", d.file ?: JSONObject.NULL)
                             put("text", d.text ?: JSONObject.NULL)
                             put("error", d.error ?: JSONObject.NULL)
+                            d.speech?.let { put("speech", it) }
                         })
                     }
                 })
@@ -196,6 +213,7 @@ data class Chat(
                     put("source", t.source)
                     put("at", t.at ?: JSONObject.NULL)
                     put("timed", t.timed)
+                    if (t.cancelled) put("cancelled", true)
                 })
             }
         })
@@ -228,10 +246,11 @@ data class Chat(
                             )
                         },
                         m.optJSONObject("media")?.let { d ->
-                            MediaNote(d.getString("kind"), d.str("name"), d.str("source"), d.str("file"), d.str("text"), d.str("error"))
+                            MediaNote(d.getString("kind"), d.str("name"), d.str("source"), d.str("file"), d.str("text"), d.str("error"), d.optString("speech", null))
                         },
                         m.optBoolean("sms"),
                         m.optBoolean("history"),
+                        m.optBoolean("linked"),
                     )
                 },
                 // One "summary" in chats saved before there were several.
@@ -244,6 +263,7 @@ data class Chat(
                         )
                     }
                 },
+                // "אין" saved as a reminder or a detail before Chats.isNothing caught every form of it.
                 tasks = List(tasks.length()) { i ->
                     val t = tasks.getJSONObject(i)
                     ChatTask(
@@ -253,12 +273,13 @@ data class Chat(
                         t.optString("source"),
                         if (t.isNull("at")) null else t.optLong("at"),
                         t.optBoolean("timed"),
+                        t.optBoolean("cancelled"),
                     )
-                },
+                }.filterNot { Chats.isNothing(it.what) },
                 notes = List(notes.length()) { i ->
                     val n = notes.getJSONObject(i)
                     PersonNote(n.getString("text"), n.getLong("time"), n.optString("source"), n.optLong("id"))
-                },
+                }.filterNot { Chats.isNothing(it.text) },
             )
         }
     }
@@ -303,6 +324,9 @@ object Chats {
     private val DOCUMENT_TEXT = Regex("""^[$MARKS]*📄\uFE0F?(.*)$""", RegexOption.DOT_MATCHES_ALL)
     private val PAGES = Regex("""\s*[(•·]\s*\d+\s*(?:pages?|עמודים|עמוד)\s*\)?\s*$""", RegexOption.IGNORE_CASE)
     private val PHOTO_WORDS = setOf("photo", "תמונה", "image", "picture")
+    /** "🎥 Video", "🎥 <caption>". */
+    private val VIDEO_TEXT = Regex("""^[$MARKS]*🎥\uFE0F?(.*)$""", RegexOption.DOT_MATCHES_ALL)
+    private val VIDEO_WORDS = setOf("video", "סרטון", "וידאו", "סרטון וידאו")
 
     /** "🎤 Voice message (0:12)" / "🎤 הודעה קולית (0:12)". */
     private val VOICE_TEXT = Regex("""^[\s\u200E\u200F\u202A-\u202E\u2066-\u2069]*🎤""")
@@ -353,6 +377,107 @@ object Chats {
             m.media?.file?.let { File(mediaDir(context), it).delete() }
         }
         file(context, name).delete()
+    }
+
+    /**
+     * `chat` with its messages from `from` to `to` to be summarized again
+     * ("לסכם מחדש"): the summaries of that time go (written again after), with
+     * their open reminders and events and their details ("לזכור"), and with
+     * `fresh` (asked of WhatsApp again) those messages are replaced, keeping
+     * what was already heard or read in each one still there — all of them,
+     * or, not `whole` (WhatsApp stopped answering), those from the oldest that
+     * came on. From notifications, a message with nothing noted gets its
+     * voice message, picture or video noted from its text, as this version
+     * reads them.
+     */
+    fun redone(chat: Chat, from: Long, to: Long, fresh: List<ChatMessage>?, whole: Boolean = true): Chat {
+        fun key(m: ChatMessage) = Triple(m.time, m.sender, m.text)
+        val old = chat.messages.filter { it.time in from..to }
+        val now = if (fresh.isNullOrEmpty()) {
+            old.map { m ->
+                if (m.linked || m.voice != null || m.media != null) m
+                else message(m.time, m.sender, m.text).let { p -> m.copy(voice = p.voice, media = p.media) }
+            }
+        } else {
+            val incoming = fresh.distinctBy(::key)
+            // The same message as saved (from a notification, maybe): what was
+            // heard or read in it stays; an empty note gets WhatsApp's file.
+            val again = incoming.map { m ->
+                old.firstOrNull { same(it, m) }?.let { o ->
+                    m.copy(
+                        voice = o.voice?.takeIf { it.file != null || it.transcript != null } ?: m.voice,
+                        media = o.media?.takeIf { it.file != null || it.text != null || it.speech != null } ?: m.media,
+                    )
+                } ?: m
+            }
+            // Only the newest part came (it's asked for newest first): the
+            // older messages aren't lost.
+            if (whole) again else again + old.filter { it.time < incoming.minOf { m -> m.time } - SAME_MESSAGE_MS }
+        }
+        val stale = chat.summaries.filter { it.to >= from && it.from <= to }
+        fun within(a: Long, b: Long) = (a >= from && b <= to) || stale.any { a >= it.from && b <= it.to }
+        return chat.copy(
+            messages = (chat.messages.filter { it.time !in from..to } + now).sortedBy { it.time },
+            summaries = chat.summaries - stale.toSet(),
+            // Written again from the messages: left, the summary copied them as
+            // they were (in English, from before the summaries were all Hebrew).
+            tasks = chat.tasks.filterNot { !it.done && it.source.isEmpty() && within(it.from, it.to) },
+            notes = chat.notes.filterNot { it.source.isEmpty() && within(it.time, it.time) },
+        )
+    }
+
+    /** The same message: the same text, from the same side, within [SAME_MESSAGE_MS] (fresh). */
+    private fun same(a: ChatMessage, b: ChatMessage): Boolean {
+        fun norm(s: String) = s.filter { it.isLetterOrDigit() }
+        return norm(a.text) == norm(b.text) && (a.sender == null) == (b.sender == null) && abs(a.time - b.time) <= SAME_MESSAGE_MS
+    }
+
+    /** `name`'s messages from `from` to `to` to be summarized again (redone),
+     *  with the files of those replaced. */
+    @Synchronized
+    fun redo(context: Context, name: String, from: Long, to: Long, fresh: List<ChatMessage>?, whole: Boolean = true) {
+        val chat = load(context, name) ?: return
+        val again = redone(chat, from, to, fresh, whole)
+        val kept = again.messages.mapNotNull { it.voice?.file ?: it.media?.file }.toSet()
+        chat.messages.forEach { m ->
+            m.voice?.file?.takeIf { it !in kept }?.let { File(voiceDir(context), it).delete() }
+            m.media?.file?.takeIf { it !in kept }?.let { File(mediaDir(context), it).delete() }
+        }
+        write(context, again)
+        Reminders.sync(context, name, chat.tasks, again.tasks)
+    }
+
+    /** Messages not summarized yet are kept this much longer than a week,
+     *  waiting for their summary; then they go too. */
+    private const val UNSUMMARIZED_GRACE_MS = 7 * 24 * 3600_000L
+
+    /**
+     * `chat` kept from `cutoff` (epoch ms) on (People.pruneHistory): older
+     * messages that a summary covers (or long left without one), older
+     * summaries, and reminders done that were said before it, go. Open
+     * reminders, events and details stay. Null if nothing goes.
+     */
+    fun pruned(chat: Chat, cutoff: Long): Chat? {
+        fun covered(m: ChatMessage) = chat.summaries.any { m.time in it.from..it.to }
+        val gone = chat.messages.filter { it.time < cutoff && (covered(it) || it.time < cutoff - UNSUMMARIZED_GRACE_MS) }.toSet()
+        val summaries = chat.summaries.filter { it.to >= cutoff }
+        val tasks = chat.tasks.filter { !it.done || it.to >= cutoff }
+        if (gone.isEmpty() && summaries.size == chat.summaries.size && tasks.size == chat.tasks.size) return null
+        return chat.copy(messages = chat.messages.filter { it !in gone }, summaries = summaries, tasks = tasks)
+    }
+
+    /** Keeps `name`'s chat from `cutoff` on (pruned), with the voice
+     *  messages', pictures' and videos' files of what goes. */
+    @Synchronized
+    fun pruneBefore(context: Context, name: String, cutoff: Long) {
+        val chat = load(context, name) ?: return
+        val kept = pruned(chat, cutoff) ?: return
+        val keptTimes = kept.messages.map { Triple(it.time, it.sender, it.text) }.toHashSet()
+        chat.messages.filter { Triple(it.time, it.sender, it.text) !in keptTimes }.forEach { m ->
+            m.voice?.file?.let { File(voiceDir(context), it).delete() }
+            m.media?.file?.let { File(mediaDir(context), it).delete() }
+        }
+        write(context, kept)
     }
 
     /** Adds the messages not saved yet (a notification repeats the earlier
@@ -422,6 +547,8 @@ object Chats {
             MediaNote("image", m.groupValues[1].trim().takeUnless { it.isEmpty() || it.lowercase() in PHOTO_WORDS })
         } ?: DOCUMENT_TEXT.find(text)?.let { m ->
             MediaNote("document", m.groupValues[1].replace(PAGES, "").trim().takeIf { it.isNotEmpty() })
+        } ?: VIDEO_TEXT.find(text)?.let { m ->
+            MediaNote("video", m.groupValues[1].replace(DURATION, "").trim().takeUnless { it.isEmpty() || it.lowercase() in VIDEO_WORDS })
         }
         return ChatMessage(time, sender, text, voice, media)
     }
@@ -439,12 +566,14 @@ object Chats {
     fun seen(context: Context): List<String> =
         prefs(context).all.entries.sortedByDescending { it.value as? Long ?: 0 }.map { it.key }
 
-    fun saw(context: Context, name: String, group: Boolean = false) {
+    /** `time`: when its last message was (WhatsApp's history comes all at once). */
+    fun saw(context: Context, name: String, group: Boolean = false, time: Long = System.currentTimeMillis()) {
+        if (group) groups(context).edit().putBoolean(name, true).apply()
         val p = prefs(context)
-        val e = p.edit().putLong(name, System.currentTimeMillis())
+        if (p.getLong(name, 0) >= time) return
+        val e = p.edit().putLong(name, time)
         seen(context).drop(MAX_SEEN).forEach { e.remove(it) }
         e.apply()
-        if (group) groups(context).edit().putBoolean(name, true).apply()
     }
 
     /** Who sent an SMS lately, not followed (names only, newest first):
@@ -526,10 +655,11 @@ object Chats {
     }
 
     /** Whether a voice message, picture or document from `since` on may
-     *  still get its file (WhatsApp is usually quick; this waits a little). */
+     *  still get its file (WhatsApp is usually quick; this waits a little):
+     *  WhatsApp's, or fetched by WhatsAppLink. */
     fun waitingForVoice(chat: Chat, since: Long): Boolean = chat.messages.any { m ->
         m.time >= since && System.currentTimeMillis() - m.time < VOICE_GRACE_MS &&
-            ((m.voice != null && m.voice.source == null && m.voice.error == null) ||
+            ((m.voice != null && m.voice.file == null && m.voice.error == null) ||
                 (m.media != null && m.media.file == null && m.media.error == null))
     }
 
@@ -551,9 +681,48 @@ object Chats {
         "Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Documents/Private",
         "WhatsApp/Media/WhatsApp Documents",
     )
+    private val VIDEO_DIRS = listOf(
+        "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Video",
+        "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Video/Private",
+        "Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Video",
+        "Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Video/Private",
+        "WhatsApp/Media/WhatsApp Video",
+    )
+    private val VIDEO_EXTENSIONS = setOf("mp4", "3gp", "mov", "mkv", "webm")
     private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
     /** Documents the app can read: PDFs (page by page) and pictures. */
     private val READABLE_DOCUMENTS = IMAGE_EXTENSIONS + "pdf"
+
+    fun canRead(fileName: String): Boolean = fileName.substringAfterLast('.', "").lowercase() in READABLE_DOCUMENTS
+
+    /** A picture or document the vision part couldn't read. */
+    const val UNREADABLE = "לא הצלחנו לקרוא את הקובץ הזה"
+
+    /**
+     * Pictures and documents that couldn't be read, still on the phone, to be
+     * read again: their error goes, and so do the summaries they're in, which
+     * are returned (chat, from, to) to be written again with what's in them.
+     * Every one failed before the engine passed the prompt whole (llama_jni,
+     * 13.10.2026), so an invitation's date never became an event.
+     */
+    @Synchronized
+    fun retryUnreadable(context: Context): List<Triple<String, Long, Long>> {
+        fun failed(m: ChatMessage) = m.media?.error == UNREADABLE && m.media.file != null
+        val redo = mutableListOf<Triple<String, Long, Long>>()
+        for (c in all(context)) {
+            val times = c.messages.filter(::failed).map { it.time }
+            if (times.isEmpty()) continue
+            val stale = c.summaries.filter { s -> times.any { it in s.from..s.to } }.toSet()
+            update(context, c.name) { chat ->
+                chat.copy(
+                    messages = chat.messages.map { m -> if (failed(m)) m.copy(media = m.media!!.copy(error = null)) else m },
+                    summaries = chat.summaries - stale,
+                )
+            }
+            stale.forEach { redo += Triple(c.name, it.from, it.to) }
+        }
+        return redo
+    }
 
     /**
      * Like [matchVoiceFiles], for pictures and documents: a document by its
@@ -562,38 +731,45 @@ object Chats {
      * message's. Pictures from chats that aren't followed land in the same
      * folder, so two arriving together could be swapped; the chat page shows
      * each picture, to see. Documents the app can't read (not a PDF or a
-     * picture) are skipped. Returns how many were matched.
+     * picture) are skipped. Ones from WhatsAppLink (a source already) are
+     * fetched instead. Returns how many were matched.
      */
     @Synchronized
     fun matchMediaFiles(context: Context): Int {
         if (!canReadVoiceFiles()) return 0
         val chats = all(context)
         val pending = chats.flatMap { c ->
-            c.messages.filter { it.media != null && it.media.file == null && it.media.error == null }.map { c.name to it }
+            c.messages.filter { it.media != null && it.media.source == null && it.media.file == null && it.media.error == null }.map { c.name to it }
         }.sortedBy { it.second.time }
         if (pending.isEmpty()) return 0
         val used = chats.flatMap { c -> c.messages.mapNotNull { it.media?.source } }.toHashSet()
         val root = Environment.getExternalStorageDirectory()
         fun list(dirs: List<String>) = dirs.flatMap { d -> File(root, d).listFiles { f -> f.isFile }?.toList().orEmpty() }
         val images = list(IMAGE_DIRS).filter { it.extension.lowercase() in IMAGE_EXTENSIONS }
+        val videos = list(VIDEO_DIRS).filter { it.extension.lowercase() in VIDEO_EXTENSIONS }
         val documents = list(DOCUMENT_DIRS)
         val now = System.currentTimeMillis()
         var matched = 0
         for ((name, m) in pending) {
             val media = m.media!!
-            if (!media.isImage && media.name != null && media.name.substringAfterLast('.', "").lowercase() !in READABLE_DOCUMENTS) {
+            if (media.kind == "document" && media.name != null && !canRead(media.name)) {
                 updateMessage(context, name, m) { it.copy(media = media.copy(error = "אפשר לקרוא רק תמונות וקובצי PDF")) }
                 continue
             }
             val window = (m.time - VOICE_EARLY_MS)..(m.time + VOICE_WAIT_MS)
-            val f = (if (media.isImage) images else documents)
+            val f = (if (media.isImage) images else if (media.isVideo) videos else documents)
                 .filter { it.path !in used && it.lastModified() in window }
                 .filter { f ->
-                    media.isImage || media.name == null ||
+                    media.kind != "document" || media.name == null ||
                         f.name == media.name || (f.nameWithoutExtension.startsWith(media.name.substringBeforeLast('.')) && f.extension == media.name.substringAfterLast('.'))
                 }
                 .minByOrNull { abs(it.lastModified() - m.time) }
             val note = when {
+                // Only short videos are watched: a longer one isn't copied.
+                f != null && media.isVideo && (durationSeconds(f) ?: 0) > MAX_VIDEO_SECONDS -> {
+                    used += f.path
+                    media.copy(source = f.path, error = VIDEO_TOO_LONG)
+                }
                 f != null -> try {
                     val copy = "${m.time}-${f.name}"
                     f.copyTo(File(mediaDir(context), copy), overwrite = true)
@@ -605,7 +781,11 @@ object Chats {
                     continue
                 }
                 now - m.time > VOICE_WAIT_MS -> media.copy(
-                    error = if (media.isImage) "התמונה לא נמצאה בטלפון" else "הקובץ לא נמצא בטלפון (אפשר להוריד אותו בוואטסאפ)",
+                    error = when {
+                        media.isImage -> "התמונה לא נמצאה בטלפון"
+                        media.isVideo -> "הסרטון לא נמצא בטלפון"
+                        else -> "הקובץ לא נמצא בטלפון (אפשר להוריד אותו בוואטסאפ)"
+                    },
                 )
                 else -> continue
             }
@@ -614,7 +794,25 @@ object Chats {
         return matched
     }
 
-    private fun durationSeconds(f: File): Int? = try {
+    /** Videos the app watches: up to this long (its sound transcribed, its
+     *  middle frame read — about a minute and a half on an S25). */
+    const val MAX_VIDEO_SECONDS = 10
+    const val VIDEO_TOO_LONG = "סרטון ארוך מ-10 שניות — לא נצפה"
+
+    /** A video's middle frame, as a picture to read (ImageReader), in the cache; null if there's none. */
+    fun videoFrame(context: Context, video: File): File? = runCatching {
+        MediaMetadataRetriever().use { r ->
+            r.setDataSource(video.path)
+            val middleUs = (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0) * 500
+            val frame = r.getFrameAtTime(middleUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return@use null
+            File(context.cacheDir, "frame-${video.nameWithoutExtension}.jpg").also { out ->
+                out.outputStream().use { frame.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
+                frame.recycle()
+            }
+        }
+    }.getOrNull()
+
+    fun durationSeconds(f: File): Int? = try {
         MediaMetadataRetriever().use { r ->
             r.setDataSource(f.path)
             r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { ((it + 500) / 1000).toInt() }
@@ -640,7 +838,9 @@ object Chats {
     /** The summary's header (what these messages are) and one line per
      *  message, with a line for each new day. */
     /** `about`: who the contact is, in the user's words (ContactProfile). */
-    fun summaryInput(chat: Chat, messages: List<ChatMessage>, hebrew: Boolean, about: String = ""): Pair<String, List<String>> {
+    /** `open`: the reminders and events already saved (openItems), numbered,
+     *  so the summary can say which the messages cancel or move. */
+    fun summaryInput(chat: Chat, messages: List<ChatMessage>, hebrew: Boolean, about: String = "", open: List<ChatTask> = emptyList()): Pair<String, List<String>> {
         val zone = ZoneId.systemDefault()
         fun day(t: Long) = Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
         val locale = if (hebrew) Locale.forLanguageTag("he") else Locale.ENGLISH
@@ -655,8 +855,9 @@ object Chats {
         // What they are: WhatsApp, SMS, or both; from a service (a clinic, a
         // bank) rather than a person.
         val sms = messages.all { it.sms }
-        // Brought in with both sides (the phone's SMS, a WhatsApp export).
-        val whole = messages.all { it.history }
+        // Both sides: brought in (the phone's SMS, a WhatsApp export), or from
+        // WhatsApp as a linked device.
+        val whole = messages.all { it.history || it.linked }
         val kind = when {
             hebrew && sms -> "הודעות SMS"
             hebrew && messages.any { it.sms } -> "הודעות WhatsApp ו-SMS"
@@ -674,7 +875,7 @@ object Chats {
             else -> "Message details: $kind ${if (chat.group) "in the group" else "with"} ${chat.name}, from $from to $to. Today is $today. " +
                 (if (whole) "" else "Only messages that arrived as notifications were saved, so most of my replies are missing.") +
                 (if (who.isEmpty()) "" else "\nWho ${chat.name} is: $who")
-        }
+        } + saved(open, hebrew)
         val me = if (hebrew) "אני" else "Me"
         val lines = mutableListOf<String>()
         var lastDay: java.time.LocalDate? = null
@@ -699,6 +900,30 @@ object Chats {
         return header to lines
     }
 
+    /** At most this many saved reminders and events are listed (soonest first). */
+    private const val MAX_OPEN = 15
+
+    /** `chat`'s open reminders and events, not long past: what new messages
+     *  may cancel or move. Not the ones the summary of `source` (from `from`
+     *  to `to`) replaces (merge): summarized again, they're written anew —
+     *  listed, the model copied them word for word, English ones too. */
+    fun openItems(chat: Chat, now: Long = System.currentTimeMillis(), source: String? = null, from: Long = 0, to: Long = 0): List<ChatTask> =
+        chat.tasks.filter { t -> !t.done && (t.at ?: t.due)?.let { it >= now - 24 * 3600_000L } != false }
+            .filterNot { t -> source != null && t.source == source && (source.isNotEmpty() || (t.from >= from && t.to <= to)) }
+            .sortedBy { it.at ?: it.due ?: Long.MAX_VALUE }
+            .take(MAX_OPEN)
+
+    private fun saved(open: List<ChatTask>, hebrew: Boolean): String {
+        if (open.isEmpty()) return ""
+        val zone = ZoneId.systemDefault()
+        fun time(t: ChatTask): String = (t.at ?: t.due)?.let {
+            val withTime = if (t.at != null) t.timed else true
+            Instant.ofEpochMilli(it).atZone(zone).format(DateTimeFormatter.ofPattern(if (withTime) "yyyy-MM-dd HH:mm" else "yyyy-MM-dd"))
+        }?.let { " | $it" }.orEmpty()
+        return "\n" + (if (hebrew) "אירועים ותזכורות שכבר נשמרו:" else "Events and reminders already saved:") + "\n" +
+            open.mapIndexed { i, t -> "${i + 1}. ${t.what}${time(t)}" }.joinToString("\n")
+    }
+
     // Words like "tomorrow" or "יום שלישי" get their date after them, worked
     // out from the message's day: the model copies dates well but can't
     // count days (asked to, it put "by Tuesday", said on a Thursday, on
@@ -707,13 +932,27 @@ object Chats {
      *  already says which: leave it be. */
     private const val NO_DATE_AFTER = "(?!\\s*,?\\s*(?:ה-?|ב-?|the\\s+)?\\d)"
     private val HE_WEEKDAYS = listOf("ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי")  // Sunday…Friday
-    private val DATE_WORDS: List<Pair<Regex, (LocalDate, MatchResult) -> LocalDate?>> = listOf(
+    /** Dates written out: in numbers, or with the month's name. */
+    private val EXPLICIT_DATES: List<Pair<Regex, (LocalDate, MatchResult) -> LocalDate?>> = listOf(
         // Dates in numbers, day first (Israel): "20/10", "20/10/2026", "20.10.26",
         // "20.10" — not "1.5" (more likely an amount), nor times ("10:30").
         Regex("""(?<![\d/.:,])(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?(?![\d/])""") to { d, m -> numericDate(d, m) },
         Regex("""(?<![\d/.:,])(?<!שעה\s{0,2})(\d{1,2})\.(\d{1,2})(?:\.(\d{4}|\d{2}))?(?![\d.]*\d)""") to { d, m ->
             numericDate(d, m)?.takeIf { m.groupValues[3].isNotEmpty() || m.groupValues[1].length == 2 || m.groupValues[2].length == 2 }
         },
+        // Dates with the month's name: "24 באוקטובר", "ה-24 לאוקטובר 2026",
+        // "24 October", "October 24th, 2026".
+        Regex("""(?<![\d/.:])(\d{1,2})\s+[בל]?($HE_MONTHS)(?:\s+(\d{4}))?(?!\p{L})""") to { d, m ->
+            date(d, m.groupValues[1].toInt(), heMonth(m.groupValues[2]), m.groupValues[3])
+        },
+        Regex("""(?i)\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?($EN_MONTHS)\b(?:,?\s+(\d{4}))?""") to { d, m ->
+            date(d, m.groupValues[1].toInt(), enMonth(m.groupValues[2]), m.groupValues[3])
+        },
+        Regex("""(?i)\b($EN_MONTHS)\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?""") to { d, m ->
+            date(d, m.groupValues[2].toInt(), enMonth(m.groupValues[1]), m.groupValues[3])
+        },
+    )
+    private val DATE_WORDS: List<Pair<Regex, (LocalDate, MatchResult) -> LocalDate?>> = EXPLICIT_DATES + listOf(
         Regex("""(?<!\p{L})[ובל]?מחרתיים(?!\p{L})""") to { d, _ -> d.plusDays(2) },
         Regex("""(?<!\p{L})[ובל]?מחר(?!\p{L})""") to { d, _ -> d.plusDays(1) },
         Regex("""(?<!\p{L})ו?היום(?!\p{L})""") to { d, _ -> d },
@@ -756,16 +995,28 @@ object Chats {
 
     /** Day/month(/year) as a date: without a year, the next one from `d` (a
      *  date a couple of months back is next year's). */
-    private fun numericDate(d: LocalDate, m: MatchResult): LocalDate? = runCatching {
-        val day = m.groupValues[1].toInt()
-        val month = m.groupValues[2].toInt()
-        val y = m.groupValues[3]
+    private fun numericDate(d: LocalDate, m: MatchResult): LocalDate? =
+        date(d, m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3])
+
+    private fun date(d: LocalDate, day: Int, month: Int, y: String): LocalDate? = runCatching {
         when {
             y.length == 4 -> LocalDate.of(y.toInt(), month, day)
             y.length == 2 -> LocalDate.of(2000 + y.toInt(), month, day)
             else -> LocalDate.of(d.year, month, day).let { if (it.isBefore(d.minusMonths(2))) it.plusYears(1) else it }
         }
     }.getOrNull()
+
+    private const val HE_MONTHS = "ינואר|פברואר|מרץ|מרס|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר"
+    private const val EN_MONTHS = "january|february|march|april|may|june|july|august|september|october|november|december|" +
+        "jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec"
+
+    private fun heMonth(name: String): Int = when (name) {
+        "מרס" -> 3
+        else -> HE_MONTHS.split('|').filter { it != "מרס" }.indexOf(name) + 1
+    }
+
+    private fun enMonth(name: String): Int =
+        listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec").indexOf(name.lowercase().take(3)) + 1
 
     private fun sunday(d: LocalDate) = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
     private fun monday(d: LocalDate) = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -774,8 +1025,10 @@ object Chats {
     private fun next(from: LocalDate, day: DayOfWeek): LocalDate = from.with(TemporalAdjusters.next(day))
 
     /** `text` (written on `day`) with " [YYYY-MM-DD]" after each date word. */
-    fun annotateDates(text: String, day: LocalDate): String {
-        val found = DATE_WORDS.flatMap { (re, date) -> re.findAll(text).mapNotNull { m -> date(day, m)?.let { m.range to it } } }
+    fun annotateDates(text: String, day: LocalDate): String = annotate(text, day, DATE_WORDS)
+
+    private fun annotate(text: String, day: LocalDate, words: List<Pair<Regex, (LocalDate, MatchResult) -> LocalDate?>>): String {
+        val found = words.flatMap { (re, date) -> re.findAll(text).mapNotNull { m -> date(day, m)?.let { m.range to it } } }
             .sortedWith(compareBy({ it.first.first }, { -it.first.last }))
         var end = -1
         val kept = found.filter { (r, _) -> (r.first > end).also { if (it) end = r.last } }
@@ -784,8 +1037,16 @@ object Chats {
         return out.toString()
     }
 
-    /** A picture or document as the model sees it: marked, with its text. */
+    /** A picture, document or video as the model sees it: marked, with its text. */
     private fun mediaLine(d: MediaNote, hebrew: Boolean): String {
+        if (d.isVideo) {
+            val what = (if (hebrew) "סרטון" else "video") + (d.name?.let { ": $it" } ?: "")
+            val parts = listOfNotNull(
+                d.speech?.takeIf { it.isNotBlank() }?.let { (if (hebrew) "נשמע בו: " else "said in it: ") + it },
+                d.text?.let { (if (hebrew) "רואים בו: " else "seen in it: ") + it },
+            )
+            return if (parts.isEmpty()) "[$what, " + (if (hebrew) "לא נצפה" else "not watched") + "]" else "[$what] " + parts.joinToString(" ")
+        }
         val what = when {
             d.isImage -> (if (hebrew) "תמונה" else "picture") + (d.name?.let { ": $it" } ?: "")
             else -> (if (hebrew) "מסמך" else "document") + (d.name?.let { " $it" } ?: "")
@@ -810,7 +1071,82 @@ object Chats {
     private val HEADINGS = listOf("תזכורות", "משימות", "Reminders", "Tasks")
     private val EVENT_HEADINGS = listOf("אירועים", "Events")
     private val NOTE_HEADINGS = listOf("לזכור", "To remember")
-    private val NONE = setOf("אין", "none", "אין.", "none.")
+    private val CHANGE_HEADINGS = listOf("ביטולים ושינויים", "Changes")
+    private val CANCELLED = Regex("""(?i)^(?:בוטלה?|מבוטלת?|cancel+ed)\s*:?\s*(\d+)""")
+    private val MOVED = Regex("""(?i)^(?:זזה?|הוזזה?|נדחתה?|שונתה?|moved|rescheduled)\s*:?\s*(\d+)""")
+    /** Messages that say something is off: only then is a cancellation the summary lists applied. */
+    private val CANCEL_WORDS = Regex("""(?i)בוטל|מבוטל|ביטול|לבטל|מבטל|לא\s+(?:מתקיי|יתקיי|תתקיי)|cancel|called\s+off""")
+
+    /**
+     * The saved reminders and events (`open`, as numbered in the summary's
+     * input) that the reply's "ביטולים ושינויים" says were cancelled or moved:
+     * "- בוטל: 2", "- זז: 1 | 2026-10-18 17:00". A number not on the list, or a
+     * move to the same time or to none, isn't a change.
+     */
+    fun parseChanges(reply: String, open: List<ChatTask>, zone: ZoneId = ZoneId.systemDefault()): List<Change> {
+        val lines = reply.lines()
+        val start = lines.indexOfFirst { heading(it, CHANGE_HEADINGS) }
+        if (start < 0) return emptyList()
+        return section(lines, start).mapNotNull { l ->
+            CANCELLED.find(l)?.let { m -> open.getOrNull(m.groupValues[1].toInt() - 1)?.let { Change(it, cancelled = true) } }
+                ?: MOVED.find(l)?.let { m ->
+                    val t = open.getOrNull(m.groupValues[1].toInt() - 1) ?: return@let null
+                    val d = DUE.findAll(l.substringAfter("|", l.substring(m.range.last + 1))).lastOrNull() ?: return@let null
+                    val at = due(d.groupValues[1], d.groupValues[2], zone) ?: return@let null
+                    Change(t, cancelled = false, at = at, timed = d.groupValues[2].isNotEmpty()).takeIf { at != (t.at ?: t.due) }
+                }
+        }.distinctBy { it.task.id }
+    }
+
+    /** The summary's new reminders and events without the ones it cancelled or
+     *  moved: the model lists them again too (a cancelled appointment, at its
+     *  old time, would come back); a moved one has its new time already. */
+    fun withoutChanged(tasks: List<ParsedTask>, changes: List<Change>): List<ParsedTask> {
+        fun key(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+        val changed = changes.map { key(it.task.what) }.toSet()
+        return tasks.filter { key(it.what) !in changed }
+    }
+
+    /** Whether `messages` (or a call's words) say something is cancelled (the guard on the summary's cancellations). */
+    fun saysCancelled(messages: List<ChatMessage>): Boolean =
+        messages.any { m -> listOfNotNull(m.text, m.voice?.transcript, m.media?.text, m.media?.speech).any(::saysCancelled) }
+
+    fun saysCancelled(text: String): Boolean = CANCEL_WORDS.containsMatchIn(text)
+
+    /** The saved reminders and events, numbered, for a summary's input (calls: Summarizer). */
+    fun savedList(open: List<ChatTask>, hebrew: Boolean): String = saved(open, hebrew)
+
+    /** `tasks` with `changes` made: the cancelled done and marked so (struck
+     *  through in the done list, "לא מתקיים"), the moved at their new time. */
+    fun changed(tasks: List<ChatTask>, changes: List<Change>): List<ChatTask> = tasks.map { t ->
+        val c = changes.firstOrNull { it.task.id == t.id } ?: return@map t
+        when {
+            c.cancelled -> t.copy(done = true, cancelled = true)
+            t.event -> t.copy(at = c.at, timed = c.timed, due = eventReminder(c.at!!, c.timed))
+            else -> t.copy(due = c.at)
+        }
+    }
+
+    /** Cancels and moves what `changes` say, with their alarms. */
+    fun applyChanges(context: Context, name: String, changes: List<Change>) {
+        if (changes.isEmpty()) return
+        var before = emptyList<ChatTask>()
+        val after = update(context, name) { chat -> before = chat.tasks; chat.copy(tasks = changed(chat.tasks, changes)) }.tasks
+        Reminders.sync(context, name, before, after)
+    }
+    /** The model saying there's nothing — as asked, "אין", but also quoted
+     *  ("\"אין\""), with a word ("אין תזכורות."), or for someone ("אני: אין"). */
+    private val NOTHING = Regex(
+        """(?:אין|ללא|none|nothing|n/?a)(?:\s+(?:תזכורות|משימות|אירועים|פרטים|בקשות|כאלה|כאלו|מיוחד\S*|חדש\S*|נוספ\S*|reminders?|tasks?|events?|details?|new|more))*""" +
+            """|no\s+(?:new\s+)?(?:reminders?|tasks?|events?|details?)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Whether a line the model wrote says there's nothing (or is only punctuation). */
+    fun isNothing(line: String): Boolean {
+        val t = line.filter { it.isLetterOrDigit() || it.isWhitespace() || it == '/' }.trim().replace(Regex("""\s+"""), " ")
+        return t.isEmpty() || NOTHING.matches(t)
+    }
 
     private fun heading(l: String, names: List<String>) = l.trimStart('*', ' ', '#').let { t -> names.any { t.startsWith(it, ignoreCase = true) } }
 
@@ -820,7 +1156,7 @@ object Chats {
         val first = lines[start].substringAfter(":", "").trim().trim('*').trim()
         val body = listOf(first) + lines.drop(start + 1).takeWhile { !it.trimStart().startsWith("**") }
         return body.map { it.trim().trimStart('-', '*', '•', ' ').replace(Regex("""^\d+[.)]\s*"""), "").replace("**", "").trim() }
-            .filter { it.isNotEmpty() && it.lowercase() !in NONE }
+            .filter { it.isNotEmpty() && !isNothing(it) }
     }
 
     /** The personal details in the model's reply ("- detail" lines under
@@ -831,9 +1167,11 @@ object Chats {
         if (start < 0) return emptyList()
         return section(lines, start).map { it.replace(Regex(""" ?[\[(]\d{4}-\d{2}-\d{2}[\])]"""), "").trim() }.filter { it.isNotEmpty() }
     }
-    /** A date (and time) in a reminder line, with what led up to it: "| 2026-10-16 10:00",
+    /** A date (and time) in a reminder line, with what led up to it: "| 2026-10-16 10:00" (or "2026-10-16, 10:00"),
      *  "עד 2026-10-16", "[2026-10-16]", "by 2026-10-16". The last one is when it's due. */
-    private val DUE = Regex("""\s*(?:\||(?<!\p{L})(?:עד|ב-?|ביום|by|on|before))?\s*[\[(]?(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}))?[\])]?""")
+    private val DUE = Regex("""\s*(?:\||(?<!\p{L})(?:עד|ב-?|ביום|by|on|before))?\s*[\[(]?(\d{4}-\d{2}-\d{2})(?:,?[ T](\d{1,2}:\d{2}))?[\])]?""")
+    /** A time of day on a reminder's line: "17:00", "10:00-12:30" (its start). */
+    private val TIME = Regex("""(?<![\d:])([01]?\d|2[0-3]):[0-5]\d(?![\d:])""")
     /** An empty "| when": "| אין", "| None", "| -". */
     private val NO_DUE = Regex("""\s*\|\s*(?:אין|none|n/a|-|—)?\s*$""", RegexOption.IGNORE_CASE)
     /** A day without a time: remind at this hour. */
@@ -843,20 +1181,26 @@ object Chats {
      *  what | when" lines under **תזכורות:** / **Reminders:**). */
     fun parseTasks(reply: String, zone: ZoneId = ZoneId.systemDefault()): Pair<String, List<ParsedTask>> {
         val lines = reply.lines()
-        val starts = lines.indices.filter { heading(lines[it], HEADINGS) || heading(lines[it], EVENT_HEADINGS) || heading(lines[it], NOTE_HEADINGS) }
+        val starts = lines.indices.filter {
+            heading(lines[it], HEADINGS) || heading(lines[it], EVENT_HEADINGS) || heading(lines[it], NOTE_HEADINGS) || heading(lines[it], CHANGE_HEADINGS)
+        }
         // The dates annotateDates added are for the model, not the reader.
         val annotation = Regex(""" ?[\[(]\d{4}-\d{2}-\d{2}[\])]""")
         if (starts.isEmpty()) return reply.replace(annotation, "").trim() to emptyList()
         val summary = lines.take(starts.first()).joinToString("\n").replace(annotation, "").trim()
-        val tasks = starts.filter { !heading(lines[it], NOTE_HEADINGS) }.flatMap { start ->
+        val tasks = starts.filter { !heading(lines[it], NOTE_HEADINGS) && !heading(lines[it], CHANGE_HEADINGS) }.flatMap { start ->
             val event = heading(lines[start], EVENT_HEADINGS)
             section(lines, start)
                 .map { raw ->
-                    // "what | when (any note)": the date from "when", else from "what".
+                    // "what | when (any note)": the date from "when", else from "what"; else
+                    // a date written as in the messages ("16/10", "20 בנובמבר") rather than
+                    // as asked, worked out the same way, with a time on the line if any.
                     val what = raw.substringBefore("|")
-                    val m = DUE.findAll(raw.substringAfter("|", "")).lastOrNull() ?: DUE.findAll(what).lastOrNull()
-                    val due = m?.let { due(it.groupValues[1], it.groupValues[2], zone) }
-                    val timed = m != null && m.groupValues[2].isNotEmpty()
+                    val asked = DUE.findAll(raw.substringAfter("|", "")).lastOrNull() ?: DUE.findAll(what).lastOrNull()
+                    val m = asked ?: DUE.findAll(annotate(raw, LocalDate.now(zone), EXPLICIT_DATES)).lastOrNull()
+                    val time = m?.groupValues?.get(2)?.ifEmpty { if (asked == null) TIME.find(raw)?.value.orEmpty() else "" }.orEmpty()
+                    val due = m?.let { due(it.groupValues[1], time, zone) }
+                    val timed = m != null && time.isNotEmpty()
                     val line = what.replace(DUE, "").replace(NO_DUE, "").trim().trimEnd('|', ' ', ',', '.')
                     val who = line.substringBefore(":", "").trim()
                     when {
@@ -865,7 +1209,7 @@ object Chats {
                         else -> ParsedTask("", line, due, timed)
                     }
                 }
-                .filter { it.what.isNotEmpty() }
+                .filter { it.what.isNotEmpty() && !isNothing(it.what) }
         }
         return summary to tasks
     }
@@ -900,7 +1244,7 @@ object Chats {
             chat.copy(
                 // By time: one of earlier messages (CatchUp) may come after later ones.
                 summaries = (chat.summaries + summary).sortedBy { it.to }.takeLast(MAX_SUMMARIES),
-                tasks = merge(chat.tasks, if (chat.service) forService(tasks) else tasks, "", summary.from, summary.to),
+                tasks = merge(chat.tasks, if (chat.service) forService(tasks) else forEvents(tasks), "", summary.from, summary.to),
                 // A group's details have no one subject, a service's aren't personal: not kept.
                 notes = if (chat.group || chat.service) chat.notes else mergeNotes(chat.notes, notes, "", summary.to),
             )
@@ -916,7 +1260,7 @@ object Chats {
         val after = update(context, name) { chat ->
             before = chat.tasks
             chat.copy(
-                tasks = merge(chat.tasks, tasks, callSource(recording), from, from + recording.durationMs),
+                tasks = merge(chat.tasks, forEvents(tasks), callSource(recording), from, from + recording.durationMs),
                 notes = mergeNotes(chat.notes, notes, callSource(recording), from),
             )
         }.tasks
@@ -928,16 +1272,23 @@ object Chats {
     /** `tasks` (from `source`, covering `from`…`to`) added to `old`: open
      *  reminders the new ones replace go; ticked-off ones, and ones from
      *  elsewhere, stay. */
-    private fun merge(old: List<ChatTask>, tasks: List<ParsedTask>, source: String, from: Long, to: Long): List<ChatTask> {
+    internal fun merge(old: List<ChatTask>, tasks: List<ParsedTask>, source: String, from: Long, to: Long): List<ChatTask> {
         fun key(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+        fun day(ms: Long?) = ms?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() }
+        // The same one: the same words; an event, also on the same day (two
+        // "יום הולדת" on different days are two).
+        fun same(a: ChatTask, t: ParsedTask) = key(a.what) == key(t.what) && (!t.event || a.at == null || day(a.at) == day(t.due))
         val kept = old.filter { it.done || it.source != source || (source.isEmpty() && (it.from < from || it.to > to)) }
+            // Open and without a date, and here again with one (summarized
+            // again, its date now read): the new one replaces it.
+            .filterNot { k -> !k.done && k.at == null && k.due == null && tasks.any { t -> t.due != null && key(t.what) == key(k.what) } }
         val ids = System.currentTimeMillis() * 100
         // To be done by a day already gone (said in messages or a call from
         // before, brought in by CatchUp): past, not a reminder.
         val today = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val new = tasks.filter { t -> kept.none { key(it.what) == key(t.what) } }
+        val new = tasks.filter { t -> kept.none { same(it, t) } }
             .filter { t -> t.event || t.due == null || t.due >= today }
-            .distinctBy { key(it.what) }
+            .distinctBy { key(it.what) + if (it.event) "@" + day(it.due) else "" }
             .mapIndexed { i, t ->
                 if (t.event && t.due != null) {
                     ChatTask("", t.what, from, to, due = eventReminder(t.due, t.timed), id = ids + i, source = source, at = t.due, timed = t.timed)
@@ -1003,6 +1354,15 @@ object Chats {
             .map { if (!it.event && it.due in times) it.copy(due = null, timed = false) else it }
     }
 
+    /** Something to do for an event, at the event's time ("להביא בגדי ים ליום
+     *  ההולדת" | the party's 10:00, as the prompt asks): reminded with the
+     *  event — that morning, or the evening before an early one — not once
+     *  it has started. */
+    fun forEvents(tasks: List<ParsedTask>): List<ParsedTask> {
+        val events = tasks.filter { it.event && it.due != null && it.timed }.mapNotNull { it.due }.toSet()
+        return tasks.map { t -> if (!t.event && t.due != null && t.timed && t.due in events) t.copy(due = eventReminder(t.due, true)) else t }
+    }
+
     private val GO = Regex("""(?i)^\s*(?:ל?הגיע|ללכת|להיות\s+ב|attend|go\s+to|be\s+at)""")
     private val EARLY = Regex("""(?i)לפני|מוקדם|להביא|before|early|bring""")
 
@@ -1050,7 +1410,7 @@ object Chats {
         var before = emptyList<ChatTask>()
         val after = update(context, name) { chat ->
             before = chat.tasks
-            chat.copy(tasks = chat.tasks.mapNotNull { if (it.id == task.id) done?.let { d -> it.copy(done = d) } else it })
+            chat.copy(tasks = chat.tasks.mapNotNull { if (it.id == task.id) done?.let { d -> it.copy(done = d, cancelled = it.cancelled && d) } else it })
         }.tasks
         Reminders.sync(context, name, before, after)
     }

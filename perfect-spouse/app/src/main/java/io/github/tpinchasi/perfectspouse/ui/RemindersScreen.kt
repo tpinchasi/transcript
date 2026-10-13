@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.AlertDialog
@@ -226,11 +227,17 @@ fun ReminderSheet(item: People.Item, onDismiss: () -> Unit) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(taskText(t, MyVoice.load(context).name), style = MaterialTheme.typography.titleLarge)
+                if (t.cancelled) Text("לא מתקיים", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
                 Text(Reminders.origin(item.person, t, item.via), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 (t.at ?: t.due)?.let { Text(if (t.at != null && !t.timed) Dates.day(it) else Dates.dayAndTime(it), style = MaterialTheme.typography.bodyMedium) }
             }
             if (!snoozing) {
-                if (!t.event) Action(Icons.Default.Check, if (t.done) "לסמן כלא בוצע" else "לסמן כבוצע") {
+                // Taken for cancelled by mistake: back.
+                if (t.cancelled) Action(Icons.Default.Restore, "מתקיים בכל זאת") {
+                    Chats.setTask(context, item.person, t, false)
+                    changed()
+                }
+                if (!t.event && !t.cancelled) Action(Icons.Default.Check, if (t.done) "לסמן כלא בוצע" else "לסמן כבוצע") {
                     Chats.setTask(context, item.person, t, !t.done)
                     if (!t.done) nav.tell("התזכורת סומנה כבוצעה") { Chats.setTask(context, item.person, t, false); Jobs.changes.value++ }
                     changed()

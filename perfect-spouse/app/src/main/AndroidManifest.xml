@@ -21,8 +21,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- Only to download the models on first start; nothing of the user's
-         ever leaves the phone. -->
+    <!-- To download the models on first start, and, if the user links
+         WhatsApp (WhatsAppLink), to receive its messages as a linked device
+         does, from WhatsApp itself. Nothing of the user's goes anywhere else. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- To tell Wi-Fi from mobile data before the 6GB download. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -79,6 +80,12 @@
 
         <service
             android:name=".NewRecordingJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Keeps WhatsApp's link connected, if the user linked it (WhatsAppLink). -->
+        <service
+            android:name=".WhatsAppJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 

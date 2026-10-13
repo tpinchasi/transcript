@@ -217,6 +217,29 @@ class ChatsTest {
         java.io.File(out).writeText(org.json.JSONObject().put("system", system).put("user", user).toString())
     }
 
+    /** With INVITE_PROMPT_OUT set, writes the prompt for a birthday invitation
+     *  sent as a picture in a parents' group: the party is an event; what
+     *  guests are asked to do is mine, what the hosts will do is theirs. */
+    @Test
+    fun writeInvitationPrompt() {
+        val out = System.getenv("INVITE_PROMPT_OUT") ?: return
+        val at = { hm: String -> java.time.LocalDateTime.parse("2026-10-12T$hm").atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }
+        val invitation = "נועה חוגגת 6!\nמוזמנים למסיבת בריכה\nיום שישי, 24 באוקטובר\n10:00-12:30\nבריכת קיבוץ גבעת ברנר\n" +
+            "להביא: בגדי ים, מגבת וכובע\nנא לאשר הגעה עד יום רביעי 22.10\n" +
+            "מי שיש לו אלרגיות למזון - לעדכן אותנו, ואנחנו נדאג לכיבוד מתאים\nמחכים לכם! אורית ואבי"
+        val chat = Chat(
+            "הורי כיתה א'", group = true,
+            messages = listOf(
+                ChatMessage(at("19:02"), "אורית", "📷 תמונה", media = MediaNote("image", text = invitation)),
+                ChatMessage(at("19:03"), "אורית", "מקווים לראות את כולם 🥳"),
+                ChatMessage(at("19:10"), "שירן", "תודה! נגיע"),
+            ),
+        )
+        val (header, lines) = Chats.summaryInput(chat, chat.messages, hebrew = true)
+        val (system, user) = Summarizer.chatPrompt(header, lines, true, "", "")
+        java.io.File(out).writeText(org.json.JSONObject().put("system", system).put("user", user).toString())
+    }
+
     /** With SMS_PROMPT_OUT set, writes the prompt for a service's SMS (a
      *  clinic's appointment), to try it with llama.cpp. SMS_TEXT replaces the message. */
     @Test
@@ -277,8 +300,8 @@ class ChatsTest {
     @Test
     fun weekdayWithItsDateIsLeftAlone() {
         val monday = java.time.LocalDate.parse("2026-10-12")
-        assertEquals("שתתקיים ביום שני, 26 באוקטובר", Chats.annotateDates("שתתקיים ביום שני, 26 באוקטובר", monday))
-        // The weekday gets no date of its own; the number gets its year.
+        // The weekday gets no date of its own; the date gets its year.
+        assertEquals("שתתקיים ביום שני, 26 באוקטובר [2026-10-26]", Chats.annotateDates("שתתקיים ביום שני, 26 באוקטובר", monday))
         assertEquals("on Monday 26.10 [2026-10-26]", Chats.annotateDates("on Monday 26.10", monday))
         assertEquals("ביום שני [2026-10-19] בערב", Chats.annotateDates("ביום שני בערב", monday))
     }
@@ -289,5 +312,28 @@ class ChatsTest {
         assertEquals(MediaNote("image", "ההזמנה של נועה"), Chats.message(0, "אמא", "\u200E📷 ההזמנה של נועה").media)
         assertEquals(MediaNote("document", "invite.pdf"), Chats.message(0, "אמא", "📄 invite.pdf (2 pages)").media)
         assertNull(Chats.message(0, "אמא", "שלום").media)
+    }
+}
+
+class NothingTest {
+    @Test
+    fun theModelSayingThereIsNothingIsNoReminder() {
+        val reply = """
+            **בקצרה:** דיברנו על השבוע.
+            **אירועים:** "אין"
+            **תזכורות:**
+            - אני: אין
+            - "אין"
+            - אין תזכורות.
+            - —
+            - אני: אין לשכוח להביא חלב
+            **לזכור:** אין פרטים חדשים
+        """.trimIndent()
+        val tasks = Chats.parseTasks(reply).second
+        assertEquals(listOf("אין לשכוח להביא חלב"), tasks.map { it.what })
+        assertEquals(emptyList<String>(), Chats.parseNotes(reply))
+        assert(!Chats.isNothing("אין חלב בבית"))
+        assert(Chats.isNothing("None."))
+        assert(Chats.isNothing("No new reminders"))
     }
 }

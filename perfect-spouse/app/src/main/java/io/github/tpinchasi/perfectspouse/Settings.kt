@@ -34,6 +34,9 @@ data class Settings(
     val smsReminders: Boolean = true,
     /** Services whose SMS the user doesn't want read. */
     val ignoredSenders: Set<String> = emptySet(),
+    /** WhatsApp's messages are read directly, with WhatsApp linked
+     *  (WhatsAppLink), rather than from its notifications (MessageListener). */
+    val whatsAppDirect: Boolean = false,
 ) {
     // Fixed, not settings.
     /** Transcription language: Hebrew (the built-in model is ivrit.ai's). */
@@ -102,6 +105,7 @@ data class Settings(
                 backfillAsked = p.getBoolean("backfillAsked", false),
                 smsReminders = p.getBoolean("smsReminders", true),
                 ignoredSenders = p.getStringSet("ignoredSenders", emptySet())!!.toSet(),
+                whatsAppDirect = p.getBoolean("whatsAppDirect", false),
             )
         }
 
@@ -116,6 +120,7 @@ data class Settings(
                 .putBoolean("backfillAsked", s.backfillAsked)
                 .putBoolean("smsReminders", s.smsReminders)
                 .putStringSet("ignoredSenders", s.ignoredSenders)
+                .putBoolean("whatsAppDirect", s.whatsAppDirect)
                 .apply()
         }
 

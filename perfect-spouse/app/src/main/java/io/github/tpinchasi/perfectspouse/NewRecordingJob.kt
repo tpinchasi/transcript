@@ -45,7 +45,7 @@ class NewRecordingJob : JobService() {
             if (all.any { it.addedSec * 1000 > System.currentTimeMillis() - 3600_000 }) Health.callRecorded(context)
             if (!s.anyAuto) return 0
             val pending = all.filter {
-                s.autoFor(it) && !Store.has(context, it) && Store.loadError(context, it) == null &&
+                s.autoFor(it) && !Store.has(context, it) && !Store.forgotten(context, it) && Store.loadError(context, it) == null &&
                     it.id !in Jobs.queue.value && it.id != Jobs.running.value?.recordingId
             }
             if (pending.isEmpty()) return 0
@@ -107,5 +107,6 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         NewRecordingJob.schedule(context)
         Reminders.rescheduleAll(context)
+        WhatsAppLink.start(context)
     }
 }

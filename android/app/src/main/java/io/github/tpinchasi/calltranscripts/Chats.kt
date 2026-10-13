@@ -217,6 +217,7 @@ data class Chat(
                         )
                     }
                 },
+                // Without "nothing" reminders saved before Chats.isNone caught them all.
                 tasks = List(tasks.length()) { i ->
                     val t = tasks.getJSONObject(i)
                     ChatTask(
@@ -227,7 +228,7 @@ data class Chat(
                         if (t.isNull("at")) null else t.optLong("at"),
                         t.optBoolean("timed"),
                     )
-                },
+                }.filterNot { Chats.isNone(it.what) },
             )
         }
     }
@@ -700,13 +701,12 @@ object Chats {
         val annotation = Regex(""" ?[\[(]\d{4}-\d{2}-\d{2}[\])]""")
         if (starts.isEmpty()) return reply.replace(annotation, "").trim() to emptyList()
         val summary = lines.take(starts.first()).joinToString("\n").replace(annotation, "").trim()
-        val none = setOf("אין", "none", "אין.", "none.")
         val tasks = starts.flatMap { start ->
             val event = heading(lines[start], EVENT_HEADINGS)
             val first = lines[start].substringAfter(":", "").trim().trim('*').trim()
             val body = listOf(first) + lines.drop(start + 1).takeWhile { !it.trimStart().startsWith("**") }
             body.map { it.trim().trimStart('-', '*', '•', ' ').replace(Regex("""^\d+[.)]\s*"""), "").replace("**", "").trim() }
-                .filter { it.isNotEmpty() && it.lowercase() !in none }
+                .filter { it.isNotEmpty() && !isNone(it) }
                 .map { raw ->
                     // "what | when (any note)": the date from "when", else from "what".
                     val what = raw.substringBefore("|")
@@ -721,10 +721,16 @@ object Chats {
                         else -> ParsedTask("", line, due, timed)
                     }
                 }
-                .filter { it.what.isNotEmpty() }
+                .filter { it.what.isNotEmpty() && !isNone(it.what) }
         }
         return summary to tasks
     }
+
+    /** "Nothing", however the model wrote it: the prompt says `אם אין — "אין"`,
+     *  and it was copied with the quotes; also "אין תזכורות", "None.", "(אין)". */
+    private val NONE = Regex("""^(?:אין|לא|none|no|n/?a)(?:\s+(?:תזכורות|משימות|אירועים|reminders|tasks|events))?$""", RegexOption.IGNORE_CASE)
+
+    fun isNone(text: String): Boolean = text.isBlank() || NONE.matches(text.replace(Regex("""[^\p{L}\s/]"""), "").trim())
 
     /** When to be reminded of an event at `at`: that morning, or the evening
      *  before if it starts early. */

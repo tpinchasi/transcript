@@ -71,7 +71,22 @@ val prepareBundledModel by tasks.registering(Sync::class) {
     into(bundledModelDir.map { it.dir("models") })
 }
 
-tasks.named("preBuild") { dependsOn(fetchNativeDeps, prepareBundledModel) }
+// WhatsApp as a linked device (WhatsAppLink.kt): whatsmeow, in Go
+// (../whatsapp), bound for Android with gomobile by its build.sh. Needs Go
+// (brew install go); gomobile's version is pinned in its go.mod.
+val whatsappDir = rootProject.projectDir.resolve("whatsapp")
+val whatsappAar = layout.buildDirectory.file("whatsapp/whatsapp.aar")
+val buildWhatsApp by tasks.registering(Exec::class) {
+    inputs.files(fileTree(whatsappDir) { include("*.go", "go.mod", "go.sum", "build.sh") })
+    outputs.file(whatsappAar)
+    executable = whatsappDir.resolve("build.sh").path
+    args(whatsappAar.get().asFile.path)
+    environment("ANDROID_HOME", android.sdkDirectory.path)
+    environment("ANDROID_NDK_HOME", android.ndkDirectory.path)
+    environment("JAVA_HOME", System.getProperty("java.home"))
+}
+
+tasks.named("preBuild") { dependsOn(fetchNativeDeps, prepareBundledModel, buildWhatsApp) }
 
 android {
     namespace = "io.github.tpinchasi.perfectspouse"
@@ -130,6 +145,7 @@ android {
 dependencies {
     implementation(project(":llama"))
     implementation(files(sherpaAar))
+    implementation(files(whatsappAar).builtBy(buildWhatsApp))
 
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")

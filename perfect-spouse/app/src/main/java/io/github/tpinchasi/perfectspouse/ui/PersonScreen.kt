@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -89,7 +90,7 @@ fun PersonScreen(name: String) {
     val refresh = rememberRefresh()
     val d by loaded(refresh to name, PersonData()) {
         PersonData(
-            Chats.load(context, name), Profiles.load(context, name), People.feed(context, name), MyVoice.load(context).name,
+            Chats.load(context, name), Profiles.load(context, name), People.feed(context, name, since = People.historyFrom()), MyVoice.load(context).name,
             Chats.isGroup(context, name), name in Settings.load(context).autoContacts,
         )
     }
@@ -100,6 +101,7 @@ fun PersonScreen(name: String) {
     var addReminder by remember { mutableStateOf(false) }
     var addNote by remember { mutableStateOf(false) }
     var catchUp by remember { mutableStateOf(false) }
+    var redo by remember { mutableStateOf(false) }
     val preparing = remember(refresh) { Models.summaryModelFile(context) == null }
     val tasks = d.chat?.tasks.orEmpty()
     val mine = tasks.filter { !it.done && !it.event && Reminders.isMine(it, d.owner) }.sortedBy { it.due ?: Long.MAX_VALUE }
@@ -124,6 +126,10 @@ fun PersonScreen(name: String) {
                         DropdownMenuItem(
                             text = { Text(if (service || d.group) "להביא הודעות קודמות" else "להביא שיחות והודעות קודמות") },
                             onClick = { menu = false; catchUp = true },
+                        )
+                        if (d.chat?.summaries?.isNotEmpty() == true && !preparing) DropdownMenuItem(
+                            text = { Text("לסכם מחדש") },
+                            onClick = { menu = false; redo = true },
                         )
                         if (unsummarized.isNotEmpty() && !preparing) DropdownMenuItem(
                             text = { Text("לסכם עכשיו את ההודעות החדשות") },
@@ -248,6 +254,47 @@ fun PersonScreen(name: String) {
     if (addReminder) AddReminderDialog(name) { addReminder = false }
     if (addNote) AddNoteDialog(name) { addNote = false }
     if (catchUp) CatchUpSheet(name) { catchUp = false }
+    if (redo) {
+        // Read again (from WhatsApp itself when it's read directly: a video
+        // saved before videos were watched comes back too), then summarized.
+        fun start(period: io.github.tpinchasi.perfectspouse.CatchUp.Period) {
+            redo = false
+            val app = context.applicationContext
+            val direct = io.github.tpinchasi.perfectspouse.WhatsAppLink.active(context)
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            Thread {
+                val asked = runCatching { io.github.tpinchasi.perfectspouse.CatchUp.redo(app, name, period.since()) }.getOrDefault(false)
+                main.post {
+                    nav.tell(
+                        when {
+                            asked -> "מבקשים את ההודעות מוואטסאפ ומסכמים מחדש — נודיע כשהסיכום מוכן."
+                            // Read directly, but this chat had no message since linking to ask from.
+                            direct -> "מוואטסאפ אפשר לבקש רק מצ׳אט שהגיעה ממנו הודעה מאז החיבור. מסכמים מחדש את מה שנשמר."
+                            else -> "מסכמים מחדש — נודיע כשהסיכום מוכן."
+                        },
+                    )
+                }
+            }.start()
+        }
+        AlertDialog(
+            onDismissRequest = { redo = false },
+            title = { Text("לסכם מחדש") },
+            text = {
+                Text(
+                    "נקרא שוב את ההודעות" +
+                        (if (io.github.tpinchasi.perfectspouse.WhatsAppLink.active(context)) ", ישירות מוואטסאפ," else "") +
+                        " עם התמונות, הסרטונים וההודעות הקוליות, ונכתוב את הסיכום מחדש. מאיזה זמן?",
+                )
+            },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = { start(io.github.tpinchasi.perfectspouse.CatchUp.Period.TODAY) }) { Text("היום") }
+                    TextButton(onClick = { start(io.github.tpinchasi.perfectspouse.CatchUp.Period.WEEK) }) { Text("השבוע") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { redo = false }) { Text("ביטול") } },
+        )
+    }
     when (confirm) {
         "unfollow" -> ConfirmDialog(
             "להפסיק לעקוב אחרי ${Dates.bidi(name)}?", "לא נסכם יותר שיחות והודעות חדשות. מה שכבר נשמר יישאר.", "להפסיק",
@@ -410,9 +457,10 @@ fun AboutScreen(name: String) {
     var about by rememberSaveable { mutableStateOf(p.about) }
     var focus by rememberSaveable { mutableStateOf(p.focus) }
     var remind by rememberSaveable { mutableStateOf(p.remind) }
+    var show by rememberSaveable { mutableStateOf(p.show) }
     // Leaving the screen keeps what was written (back or "לשמור").
     fun saveAndBack() {
-        Profiles.save(context, name, p.copy(about = about, focus = focus, remind = remind))
+        Profiles.save(context, name, p.copy(about = about, focus = focus, remind = remind, show = show))
         Jobs.changes.value++
         nav.back()
     }
@@ -446,6 +494,21 @@ fun AboutScreen(name: String) {
                 placeholder = { Text("דברים לקנות, איסופים מהגן, תורים, ימי הולדת ואירועים") },
             )
             SmallNote("משפיע על הסיכומים הבאים. אפשר להשאיר ריק — ואז נזכיר כל דבר שביקשו ממך.")
+            // Busy groups: their every summary is noise.
+            Text("מה להראות לך", style = MaterialTheme.typography.titleSmall)
+            Column(Modifier.selectableGroup()) {
+                ChoiceRow(show == ContactProfile.Show.ALL, "הכול", "כל סיכום מופיע ב״מה חדש״ ומגיע בהתראה, עם התזכורות.") {
+                    show = ContactProfile.Show.ALL
+                }
+                ChoiceRow(
+                    show == ContactProfile.Show.MINE, "רק מה שנוגע אליי",
+                    "סיכום יופיע ויגיע בהתראה רק כשיש בו תזכורת או אירוע בשבילך — למשל בקבוצה עמוסה כמו קבוצת ההורים בכיתה. " +
+                        "״על מה להזכיר לך״ קובע מה נחשב. הסיכומים מהשבוע האחרון נמצאים כאן, בדף של ${Dates.bidi(name)}.",
+                ) { show = ContactProfile.Show.MINE }
+                ChoiceRow(show == ContactProfile.Show.SUMMARIES, "רק סיכומים", "בלי תזכורות מההודעות והשיחות איתם.") {
+                    show = ContactProfile.Show.SUMMARIES
+                }
+            }
             if (Models.summaryModelFile(context) == null) SmallNote("הסיכומים יתחילו כשההכנה תסתיים.")
         }
     }

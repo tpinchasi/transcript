@@ -96,9 +96,35 @@ object Reminders {
 
     const val MANUAL = "manual"
 
+    private val HE_MONTHS = listOf("ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר")
+
+    /**
+     * What the summary it came from says about it, beyond its own words: the
+     * summary's sentence that names the same day ("…לאיילת ב-20/11, בפארק"),
+     * which often has what the reminder's line left out (the place). Null if
+     * none does, or it came from a call (its summary isn't the chat's).
+     */
+    fun details(chat: Chat?, task: ChatTask): String? {
+        val time = task.at ?: task.due ?: return null
+        if (task.source.startsWith("call:")) return null
+        val summary = chat?.summaries?.lastOrNull { task.from >= it.from && task.to <= it.to } ?: return null
+        val d = Dates.zoned(time).toLocalDate()
+        val day = d.dayOfMonth
+        val month = d.monthValue
+        val forms = listOf(
+            "$day/$month", "%02d/%02d".format(day, month), "$day.$month", "%02d.%02d".format(day, month),
+            "$day ב${HE_MONTHS[month - 1]}", "$day ל${HE_MONTHS[month - 1]}", "$day ${HE_MONTHS[month - 1]}", d.toString(),
+        ).map { Regex("""(?<![\d/.])""" + Regex.escape(it) + """(?![\d.]*\d)""") }
+        val parsed = Summaries.parse(summary.text)
+        val sentences = (parsed.short.split(Regex("""(?<=[.!?])\s+""")) + parsed.points).map { it.trim() }.filter { it.isNotEmpty() }
+        return sentences.firstOrNull { s -> forms.any { it.containsMatchIn(s) } && !Chats.sameNote(s, task.what) }
+    }
+
     fun notify(context: Context, chat: String, task: ChatTask) {
         createChannel(context)
-        val via = Chats.via(Chats.load(context, chat), task)
+        val c = Chats.load(context, chat)
+        val via = Chats.via(c, task)
+        val more = details(c, task)
         val open = PendingIntent.getActivity(
             context, task.id.toInt(),
             Intent(context, MainActivity::class.java)
@@ -125,11 +151,11 @@ object Reminders {
             } + task.what
             b.setContentTitle(title)
                 .setContentText((if (task.timed) Dates.time(task.at) + " · " else "") + Dates.bidi(chat))
-                .setStyle(Notification.BigTextStyle().bigText(task.what))
+                .setStyle(Notification.BigTextStyle().bigText(listOfNotNull(task.what, more).joinToString("\n")))
         } else {
             b.setContentTitle(task.what)
                 .setContentText(origin(chat, task, via))
-                .setStyle(Notification.BigTextStyle().bigText(task.what + "\n" + origin(chat, task, via)))
+                .setStyle(Notification.BigTextStyle().bigText(listOfNotNull(task.what, more, origin(chat, task, via)).joinToString("\n")))
                 .addAction(Notification.Action.Builder(null, "בוצע", action(ACTION_DONE)).build())
                 .addAction(Notification.Action.Builder(null, "בעוד שעה", action(ACTION_SNOOZE)).build())
         }

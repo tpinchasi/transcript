@@ -27,6 +27,16 @@ object People {
             is Messages -> "w$person\u0001${summary.from}\u0001${summary.to}"
         }
 
+        /** Reminders and events of the user's it brought (still open). */
+        abstract val forMe: Int
+
+        /** Its summary says nothing ("אין") and brought the user no reminder:
+         *  not notified (TranscribeService.notifySummary), nor in "מה חדש". */
+        val saysNothing: Boolean get() = when (this) {
+            is Call -> newTasks == 0 && transcript?.summary?.let { Summaries.saysNothing(it.text) } == true
+            is Messages -> newTasks == 0 && Summaries.saysNothing(summary.text)
+        }
+
         /**
          * A call: transcribed (`transcript`), or not yet (`error` if that
          * failed). `recording.id` < 0: the recording itself is gone.
@@ -38,12 +48,19 @@ object People {
             val error: String?,
             val summaryFailed: Boolean,
             val newTasks: Int,
+            override val forMe: Int = newTasks,
         ) : Entry() {
             override val time: Long get() = recording.time.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         }
 
         /** A summary of messages: WhatsApp, or (`sms`) SMS only. */
-        data class Messages(override val person: String, val summary: ChatSummary, val newTasks: Int, val sms: Boolean = false) : Entry() {
+        data class Messages(
+            override val person: String,
+            val summary: ChatSummary,
+            val newTasks: Int,
+            val sms: Boolean = false,
+            override val forMe: Int = newTasks,
+        ) : Entry() {
             override val time: Long get() = summary.to
         }
     }
@@ -79,8 +96,8 @@ object People {
             // Calls from before they were followed, never transcribed: not theirs to show.
             if (t == null && error == null && r.addedSec < (settings.autoContacts[who] ?: 0)) return@mapNotNull null
             val list = tasks.getOrPut(who) { Chats.load(context, who)?.tasks.orEmpty() }
-            val newTasks = list.count { !it.done && !it.event && it.source == Chats.callSource(r) && Reminders.isMine(it, owner) }
-            Entry.Call(who, r, t, error, t != null && t.summary == null && Store.summaryFailed(context, r.fileName), newTasks)
+            val mine = list.filter { !it.done && it.source == Chats.callSource(r) && Reminders.isMine(it, owner) }
+            Entry.Call(who, r, t, error, t != null && t.summary == null && Store.summaryFailed(context, r.fileName), mine.count { !it.event }, mine.size)
         }.sortedByDescending { it.time }
     }
 
@@ -90,13 +107,29 @@ object People {
         val chats = if (person != null) listOfNotNull(Chats.load(context, person)) else Chats.all(context)
         return chats.flatMap { c ->
             c.summaries.filter { it.to >= since }.map { s ->
-                val newTasks = c.tasks.count {
-                    !it.done && !it.event && it.source.isEmpty() && it.from >= s.from && it.to <= s.to && Reminders.isMine(it, owner)
+                val mine = c.tasks.filter {
+                    !it.done && it.source.isEmpty() && it.from >= s.from && it.to <= s.to && Reminders.isMine(it, owner)
                 }
-                Entry.Messages(c.name, s, newTasks, sms = c.service || c.messages.filter { it.time in s.from..s.to }.let { m -> m.isNotEmpty() && m.all { it.sms } })
+                Entry.Messages(
+                    c.name, s, mine.count { !it.event },
+                    sms = c.service || c.messages.filter { it.time in s.from..s.to }.let { m -> m.isNotEmpty() && m.all { it.sms } },
+                    forMe = mine.size,
+                )
             }
         }
     }
+
+    /** "מה חדש": the summaries worth showing — not ones that say nothing, nor,
+     *  from people shown "רק מה שנוגע אליי", ones that brought the user nothing. */
+    fun news(context: Context, since: Long): List<Entry> {
+        val shows = HashMap<String, ContactProfile.Show>()
+        return feed(context, null, since).filter { e ->
+            !e.saysNothing && shown(e, shows.getOrPut(e.person) { Profiles.load(context, e.person).show })
+        }
+    }
+
+    /** Whether a summary is shown in "מה חדש" (and notified), for someone shown `show`. */
+    fun shown(e: Entry, show: ContactProfile.Show): Boolean = show != ContactProfile.Show.MINE || e.forMe > 0
 
     /** Calls and WhatsApp summaries together, newest first. */
     fun feed(context: Context, person: String?, since: Long = 0): List<Entry> {
@@ -140,6 +173,35 @@ object People {
         ChatSummaryJob.cancel(context, person)
     }
 
+    /** A person's page keeps this much: their messages, summaries and call
+     *  transcripts go after it; open reminders, events and details stay. */
+    const val HISTORY_DAYS = 7L
+    private const val HISTORY_MS = HISTORY_DAYS * 24 * 3600_000L
+    private const val PRUNE_EVERY_MS = 6 * 3600_000L
+
+    /** Since when a person's page shows what happened (a week back). */
+    fun historyFrom(): Long = System.currentTimeMillis() - HISTORY_MS
+
+    /** Keeps a week of each person's history (Chats.pruned, and calls'
+     *  transcripts once summarized); at most every 6 hours, and not for a chat
+     *  being summarized right now. */
+    fun pruneHistory(context: Context, force: Boolean = false) {
+        val p = context.getSharedPreferences("history", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (!force && now - p.getLong("pruned", 0) < PRUNE_EVERY_MS) return
+        p.edit().putLong("pruned", now).apply()
+        val cutoff = now - HISTORY_MS
+        val busy = Jobs.chats.value.mapNotNull { it.chat }.toSet() + listOfNotNull(Jobs.running.value?.chat)
+        Chats.all(context).filter { it.name !in busy }.forEach { Chats.pruneBefore(context, it.name, cutoff) }
+        for (name in Store.names(context)) {
+            // Its time from its file name, or (a name that doesn't say) when it was saved.
+            val r = recordingFromName(name, 0, Store.savedAt(context, name))
+            val at = r.time.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val done = Store.load(context, name)?.summary != null || Store.summaryFailed(context, name)
+            if (at < cutoff && done) Store.forget(context, name)
+        }
+    }
+
     /** Everything the app holds about `person`: messages, summaries,
      *  reminders, call transcripts, and what the user wrote about them. The
      *  recordings themselves are the Phone app's and stay. */
@@ -149,27 +211,36 @@ object People {
             .filter { name -> recordingFromName(name, 0, 0).contact?.let { s.contactFor(it) ?: it } == person }
             .forEach { Store.delete(context, it) }
         Chats.delete(context, person)
-        Recent.names(context).filter { (s.contactFor(it) ?: it) == person }.forEach { Recent.delete(context, it) }
         Profiles.delete(context, person)
         unfollow(context, person)
     }
 
     /** Everything, for everyone ("למחוק את כל המידע"); the models stay. */
     fun deleteAll(context: Context) {
+        WhatsAppLink.forget(context)
         Chats.all(context).forEach { Chats.delete(context, it.name); ChatSummaryJob.cancel(context, it.name) }
         File(context.filesDir, "transcripts").deleteRecursively()
         File(context.filesDir, "voice.json").delete()
-        Recent.deleteAll(context)
-        listOf("settings", "profiles", "whatsapp_seen", "whatsapp_groups", "sms_seen", "recent", "health", "backlog", "onboarding").forEach {
+        dropKeptMessages(context)
+        listOf("settings", "profiles", "whatsapp_seen", "whatsapp_groups", "sms_seen", "health", "backlog", "onboarding").forEach {
             context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply()
         }
+    }
+
+    /** Messages of chats not followed used to be kept a month, to bring in
+     *  when the chat was added: no more (WhatsApp's past is asked of WhatsApp,
+     *  SMS of the phone's SMS: CatchUp). What earlier versions kept goes. */
+    fun dropKeptMessages(context: Context) {
+        val dir = File(context.filesDir, "recent")
+        if (dir.exists()) dir.deleteRecursively()
+        context.getSharedPreferences("recent", Context.MODE_PRIVATE).edit().clear().apply()
     }
 
     /** What the app takes on the phone: (everything, the user's own data), in bytes. */
     fun storage(context: Context): Pair<Long, Long> {
         fun size(f: File): Long = if (f.isDirectory) f.listFiles()?.sumOf(::size) ?: 0 else f.length()
         val all = size(context.filesDir) + size(Models.dir(context)) + File(context.applicationInfo.sourceDir).length() + size(context.cacheDir)
-        val data = size(File(context.filesDir, "transcripts")) + size(File(context.filesDir, "chats")) + size(File(context.filesDir, "recent")) +
+        val data = size(File(context.filesDir, "transcripts")) + size(File(context.filesDir, "chats")) +
             File(context.filesDir, "voice.json").length()
         return all to data
     }

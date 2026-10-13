@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -154,6 +155,8 @@ fun MessagesScreen(name: String, to: Long) {
                         when {
                             c.service && name !in Settings.load(context).autoContacts -> "נשמרות רק הודעות עם תור, מועד או תשלום — לא קודי אימות ולא פרסומות."
                             c.service -> "נשמרות כל הודעות ה-SMS שלהם."
+                            io.github.tpinchasi.perfectspouse.WhatsAppLink.active(context) && !c.service ->
+                                "וואטסאפ מחובר: נשמרות כל ההודעות, גם מה שענית."
                             c.messages.any { it.history } -> "כולל הודעות שהובאו מלפני כן, מה-SMS בטלפון או מייצוא של וואטסאפ. " +
                                 "מעבר להן נשמרות רק הודעות שמופיעה עליהן התראה."
                             else -> "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ."
@@ -226,7 +229,8 @@ private fun MessageView(m: ChatMessage, refresh: Int, playing: Boolean, onPlay: 
     }
 }
 
-/** A picture (small) or a document, and what was read in it. */
+/** A picture (small), a short video (its middle frame) or a document, and
+ *  what was read in it (and heard, in a video). */
 @Composable
 private fun MediaView(d: MediaNote) {
     val context = LocalContext.current
@@ -244,6 +248,19 @@ private fun MediaView(d: MediaNote) {
             Text("תמונה", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         d.name?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }  // the caption
+    } else if (d.isVideo) {
+        val frame = remember(file) { file?.let(::videoPreviewOf) }
+        frame?.let {
+            Image(
+                it.asImageBitmap(), "סרטון",
+                Modifier.padding(vertical = 4.dp).size(width = 200.dp, height = 200.dp * it.height / it.width.coerceAtLeast(1)).clip(RoundedCornerShape(8.dp)),
+            )
+        } ?: Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Videocam, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("סרטון", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        d.name?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }  // the caption
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Description, null, Modifier.size(18.dp))
@@ -251,11 +268,31 @@ private fun MediaView(d: MediaNote) {
             Text("מסמך: " + (d.name ?: ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+    d.speech?.takeIf { it.isNotBlank() }?.let {
+        Text("מה נשמע בו:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+        Text(it, style = MaterialTheme.typography.bodyMedium)
+    }
     d.text?.let {
-        Text(if (d.isImage) "מה כתוב בה:" else "מה כתוב בו:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+        Text(
+            when {
+                d.isImage -> "מה כתוב בה:"
+                d.isVideo -> "מה רואים בו:"
+                else -> "מה כתוב בו:"
+            },
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp),
+        )
         Text(it, style = MaterialTheme.typography.bodyMedium)
     }
 }
+
+/** A video's middle frame, scaled down to about 400px, for the preview. */
+private fun videoPreviewOf(f: File): Bitmap? = runCatching {
+    android.media.MediaMetadataRetriever().use { r ->
+        r.setDataSource(f.path)
+        val middleUs = (r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0) * 500
+        r.getScaledFrameAtTime(middleUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 400, 400)
+    }
+}.getOrNull()
 
 /** A picture scaled down to about 400px, for the preview. */
 private fun previewOf(f: File): Bitmap? = runCatching {

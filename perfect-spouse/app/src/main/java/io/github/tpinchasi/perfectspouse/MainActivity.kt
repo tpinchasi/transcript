@@ -80,11 +80,23 @@ class MainActivity : ComponentActivity() {
             val app = context.applicationContext
             Thread {
                 if (!Settings.load(app).onboarded) return@Thread
-                runCatching { Recent.prune(app) }
+                runCatching { People.dropKeptMessages(app) }
+                runCatching { People.pruneHistory(app) }
+                WhatsAppLink.start(app)
                 if (Models.started(app)) Models.ensureDownloads(app)
                 runCatching { NewRecordingJob.enqueuePending(app) }
                 val waiting = Backlog.summarizeWaiting(app)
                 if (Models.summaryModelFile(app) != null && Models.visionModelFile(app) != null && waiting > 0) Backlog.announceReady(app, waiting)
+                // Pictures and documents couldn't be read before this version:
+                // once, read them and write their summaries again (after the
+                // backlog, so it doesn't take their messages for new ones).
+                val once = app.getSharedPreferences("backlog", android.content.Context.MODE_PRIVATE)
+                if (Models.visionModelFile(app) != null && !once.getBoolean("unreadableRetried", false)) {
+                    once.edit().putBoolean("unreadableRetried", true).apply()
+                    Chats.retryUnreadable(app).forEach { (name, from, to) ->
+                        runCatching { TranscribeService.chat(app, name, from, until = to) }
+                    }
+                }
             }.start()
         }
     }
@@ -105,6 +117,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         TranscribeService.createChannels(this)
         NewRecordingJob.schedule(this)
+        if (WhatsAppLink.active(this)) WhatsAppJob.schedule(this)
         handle(intent)
         startBackgroundWork(this)
         setContent { AppTheme { App(pending) } }

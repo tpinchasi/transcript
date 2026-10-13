@@ -50,9 +50,9 @@ import androidx.compose.ui.unit.dp
 import io.github.tpinchasi.perfectspouse.CatchUp
 import io.github.tpinchasi.perfectspouse.ChatImport
 import io.github.tpinchasi.perfectspouse.Dates
-import io.github.tpinchasi.perfectspouse.Recent
 import io.github.tpinchasi.perfectspouse.Settings
 import io.github.tpinchasi.perfectspouse.SmsInbox
+import io.github.tpinchasi.perfectspouse.WhatsAppLink
 import io.github.tpinchasi.perfectspouse.WhatsAppExport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -72,9 +72,9 @@ fun CatchUpSheet(name: String, onDone: () -> Unit) {
 
 /**
  * How far back to go (chips), what there is from then — recorded calls,
- * WhatsApp messages kept from before (Recent), SMS — and a button that
- * brings it in to be transcribed and summarized (CatchUp). Asks for what's
- * missing on the way: reading SMS, a number to find them by.
+ * SMS, and whether WhatsApp's can be asked for (read directly) — and a button
+ * that brings it in to be transcribed and summarized (CatchUp). Asks for
+ * what's missing on the way: reading SMS, a number to find them by.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -135,14 +135,22 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
                 )
             }
             if (people.any { !it.service }) {
-                val keptFrom = keptFrom(context)
+                // Read directly: asked of WhatsApp. From notifications: an export.
+                val direct = WhatsAppLink.active(context)
                 FoundRow(
                     Icons.Default.Forum,
-                    if (f.whatsApp == 0) "אין הודעות וואטסאפ שמורות מהתקופה הזו"
-                    else Dates.plural(f.whatsApp, "הודעת וואטסאפ אחת", "2 הודעות וואטסאפ", "{n} הודעות וואטסאפ"),
-                    note = if (f.since < keptFrom) "מוואטסאפ נשמרות אצלנו הודעות רק ${fromDay(keptFrom)}. ישנות יותר אפשר להביא בייצוא של הצ׳אט." else null,
+                    when {
+                        f.whatsApp > 0 -> "הודעות וואטסאפ מהתקופה הזו — נבקש אותן מוואטסאפ"
+                        direct -> "לא מצאנו את הצ׳אט בוואטסאפ"
+                        else -> "הודעות וואטסאפ קודמות אפשר להביא בייצוא של הצ׳אט"
+                    },
+                    note = when {
+                        f.whatsApp > 0 -> null
+                        direct -> "אפשר להביא אותן בייצוא של הצ׳אט."
+                        else -> "או לקרוא את וואטסאפ ישירות (בהגדרות), ואז נבקש אותן מוואטסאפ."
+                    },
                 ) {
-                    if (f.since < keptFrom) TextButton(onClick = { exportHelp = !exportHelp }) { Text(if (exportHelp) "להסתיר" else "איך מייצאים?") }
+                    if (f.whatsApp == 0) TextButton(onClick = { exportHelp = !exportHelp }) { Text(if (exportHelp) "להסתיר" else "איך מייצאים?") }
                 }
                 if (exportHelp) ExportHelp(one)
             }
@@ -151,13 +159,12 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
                 when {
                     !SmsInbox.canRead(context) -> FoundRow(
                         Icons.Default.Sms,
-                        if (f.sms == 0) "כדי להביא הודעות SMS צריך אישור לקרוא אותן"
-                        else Dates.plural(f.sms, "הודעת SMS אחת", "2 הודעות SMS", "{n} הודעות SMS") + " מהחודש האחרון",
-                        note = "עם אישור נביא גם הודעות ישנות יותר, וגם את מה שענית.",
+                        "כדי להביא הודעות SMS צריך אישור לקרוא אותן",
+                        note = "נקרא אותן רק כשמבקשים להביא, וגם את מה שענית.",
                     ) { TextButton(onClick = { smsPermission.launch(Manifest.permission.READ_SMS) }) { Text("לאפשר") } }
                     noNumber != null -> FoundRow(
                         Icons.Default.Sms,
-                        if (f.sms == 0) "אין הודעות SMS שמורות" else Dates.plural(f.sms, "הודעת SMS אחת", "2 הודעות SMS", "{n} הודעות SMS"),
+                        if (f.sms == 0) "לא מצאנו הודעות SMS" else Dates.plural(f.sms, "הודעת SMS אחת", "2 הודעות SMS", "{n} הודעות SMS"),
                         note = "כדי למצוא את כל ה-SMS של ${Dates.bidi(noNumber.name)} צריך לבחור אותו מאנשי הקשר.",
                     ) { TextButton(onClick = { numberFor = noNumber.name; picker() }) { Text("לבחור") } }
                     else -> FoundRow(
@@ -178,16 +185,6 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
         ) { Text("להביא ולסכם") }
         TextButton(onClick = onSkip, Modifier.align(Alignment.CenterHorizontally)) { Text(skipLabel) }
     }
-}
-
-/** "מהיום", "מאתמול", "מיום שלישי", "מ-15.10". */
-private fun fromDay(ms: Long): String = Dates.dayTitle(ms).let { if (it.first().isDigit()) "מ-$it" else "מ$it" }
-
-/** Since when WhatsApp messages are kept (Recent): this version's install, at most a month back. */
-private fun keptFrom(context: Context): Long {
-    val now = System.currentTimeMillis()
-    val since = Recent.keptSince(context).takeIf { it > 0 } ?: now
-    return maxOf(since, now - Recent.DAYS * 24 * 3600_000L)
 }
 
 @Composable

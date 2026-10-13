@@ -74,6 +74,16 @@ object Store {
 
     fun endAttempt(context: Context, r: Recording) = attempts(context, r).delete()
 
+    /** A call kept a week (People.pruneHistory): its transcript goes, and a
+     *  mark stays, so its recording (still in the Phone app) isn't taken for
+     *  one not transcribed yet, and transcribed again. */
+    fun forget(context: Context, name: String) {
+        delete(context, name)
+        File(dir(context), "$name.forgotten").createNewFile()
+    }
+
+    fun forgotten(context: Context, r: Recording): Boolean = File(dir(context), r.fileName + ".forgotten").exists()
+
     fun delete(context: Context, name: String) {
         listOf(".json", ".error", ".attempts", ".summary-error").forEach { File(dir(context), name + it).delete() }
     }

@@ -13,7 +13,9 @@ the same requirements:
 - Speaker labels use sherpa-onnx.
 - Summaries, reminders and reading pictures use Gemma 4 E4B through llama.cpp.
 - Calls come from Samsung's call recorder.
-- WhatsApp messages come from WhatsApp's notifications.
+- WhatsApp messages come from WhatsApp's notifications, or, if the user
+  links it, from WhatsApp itself as a linked device
+  ([whatsmeow](https://github.com/tulir/whatsmeow), see below).
 
 Nothing is uploaded anywhere. What's different is that this app is for
 everyone, not for its developer:
@@ -39,8 +41,8 @@ a call, a WhatsApp summary and Settings with data loaded).
 ## Install
 
 Set up the Mac the way Call Transcripts needs it (see
-[../android/README.md](../android/README.md#install)). Connect the phone by
-USB, then:
+[../android/README.md](../android/README.md#install)), plus Go for the
+WhatsApp link (`brew install go`). Connect the phone by USB, then:
 
 ```bash
 ./deploy.sh
@@ -48,7 +50,8 @@ USB, then:
 
 This does four things:
 1. Makes the Hebrew speech model once, if Call Transcripts hasn't already.
-2. Builds the app with that model inside (about 850MB).
+2. Builds the app with that model inside (about 850MB). The build also
+   compiles the WhatsApp link (`whatsapp/`, Go) with gomobile.
 3. Installs the app.
 4. Copies Gemma over USB if it's on the Mac (`~/.cache/slm-models/`). This
    is much faster than downloading it on the phone.
@@ -100,8 +103,9 @@ on the Today screen and in Settings → "הכול עובד?" (`Health.kt`).
      which is granted at install.
    - **Calls:** call recordings and phone state, then a guide to turning on
      Samsung's auto-record.
-   - **WhatsApp and SMS:** notification access, reading SMS (only to bring in
-     earlier ones, see below), then All files access.
+   - **WhatsApp and SMS:** notification access, where to read WhatsApp from
+     (its notifications, or directly with WhatsApp linked: see below),
+     reading SMS (only to bring in earlier ones), then All files access.
      - If notification access comes back still off, the app explains Android
        13's "restricted setting" block for apps installed from a file, and how
        to lift it.
@@ -127,7 +131,8 @@ Settings is the gear icon in the top bar.
 - "חדש": new reminders of yours with no date, from the last two days ("לקנות
   חלב בדרך" usually comes without one)
 - events in the next week
-- "מה חדש": the past week's call and WhatsApp summaries
+- "מה חדש": the past week's call and WhatsApp summaries, without ones that
+  say nothing and brought no reminder (they stay on the person's page)
 
 **תזכורות (Reminders)** lists everyone's reminders, grouped as באיחור · היום ·
 מחר · השבוע · בהמשך · בלי תאריך, with completed ones at the bottom.
@@ -150,6 +155,14 @@ Settings is the gear icon in the top bar.
 open. "להוסיף" adds someone from the contacts, from recent calls, or a
 WhatsApp group. "אולי גם…" suggests people called often this week.
 
+With WhatsApp read directly, "להוסיף" also has **מוואטסאפ**:
+- what it lists: the contacts saved on the phone that have WhatsApp, and
+  all its groups, even muted ones, which notifications never show
+  (`wa.Contacts`, `WhatsAppContactsSheet`);
+- order: the most recently active first, searchable by name or number;
+- a person is added by their name on the phone and their number, so their
+  calls and SMS are theirs too.
+
 A **person's page** shows:
 - their open reminders, with others' tasks folded away
 - upcoming events
@@ -160,6 +173,32 @@ A **person's page** shows:
   - who they are
   - what matters in these conversations
   - what to remind you of
+
+  It also has **מה להראות לך** (`ContactProfile.show`):
+  - **הכול:** every summary in "מה חדש" and as a notification. This is
+    the default.
+  - **רק מה שנוגע אליי:** a summary shows and notifies only when it brought
+    you a reminder or an event (`People.news`). "על מה להזכיר לך" decides
+    what counts. Meant for busy groups, like a class's parents' group.
+  - **רק סיכומים:** no reminders from them.
+
+  Their page has the past week's summaries whatever is chosen (below).
+
+**A week back.** A person's page keeps a week (`People.pruneHistory`, every
+6 hours, `Chats.pruned`):
+- **Deleted:** messages (with their voice messages', pictures' and videos'
+  files), summaries, call transcripts, and reminders done, from more than a
+  week ago.
+- **Kept until you delete them:** open reminders, events and "כדאי לזכור"
+  details.
+- **Waiting for their summary:** messages not summarized yet stay up to
+  another week, so bringing in a month still works. Its reminders and
+  details stay, its messages and summaries go once summarized. A message a
+  reminder came from may then be gone.
+- **Calls:** a forgotten call keeps a mark (`Store.forget`). Its recording
+  is still in the Phone app, so without the mark it would be taken for a
+  call not transcribed yet, and transcribed or offered again.
+- **Before:** the history was never deleted; nothing pruned it.
 
 **Call page.** The summary comes first, then the call's reminders, events
 and details. The whole call (player and transcript) is folded below. Tapping
@@ -178,7 +217,10 @@ pictures and documents show what was read in them.
 **Settings** has:
 - "הכול עובד?": every permission and setting the app needs, with "לתקן"
 - your name and voice
-- whether to notify on new summaries
+- where to read WhatsApp from: its notifications, or directly (below)
+- whether to notify on new summaries. A summary that says nothing ("אין",
+  "לא התקבלו הודעות משמעותיות…") gets no notification, unless it brought a
+  reminder (`Summaries.saysNothing`).
 - privacy, with "delete all the data"
 - storage
 - help
@@ -266,13 +308,15 @@ first start for the people chosen there.
   person's SMS are found by the number picked from the contacts (the app
   doesn't read the contacts), so the sheet offers to pick them if it isn't
   known. A service's are found by its sender name.
-- **WhatsApp:** WhatsApp has no way to read old messages. So the app now
-  keeps the messages of chats you don't follow for 30 days, on the phone
-  only, and deletes them after that (`Recent.kt`). They're never summarized
-  unless that chat is added and brought in. Settings → פרטיות says so, and
-  can delete them. SMS from senders you don't follow are kept the same way,
-  for when reading SMS isn't allowed.
-- **Older WhatsApp, or from before the app:** export the chat from WhatsApp
+- **WhatsApp, read directly:** asked of WhatsApp when you bring them in,
+  for the period chosen (`WhatsAppLink.fetchHistory`, below). The sheet
+  doesn't count them beforehand.
+- **Nothing is kept for this.** Messages of chats you don't follow aren't
+  kept at all, only their names, to offer in "להוסיף". (An earlier version
+  kept them 30 days; what it kept is deleted on the first start of this
+  one, `People.dropKeptMessages`.) So from notifications, WhatsApp's past
+  comes only from an export, and SMS only from the phone's SMS.
+- **WhatsApp from notifications, or from before linking:** export the chat from WhatsApp
   (⋮ → More → Export chat, with media to include voice messages) and share
   it to "שמתי לב" (`ChatImport.kt`, `WhatsAppExport.kt`). The app reads the
   text file, a .zip, or the files shared together, in the date formats
@@ -288,13 +332,203 @@ for a day already gone isn't added (`Chats.merge`).
 **Tested** on an Android 15 emulator, without Gemma, so summaries waited:
 - A sender's SMS found in the phone's SMS once its notification was gone,
   and brought in.
-- With reading SMS turned off, a sender's SMS kept from its notification,
-  brought in after adding it.
 - A WhatsApp export shared into the app: 6 messages, "אני" for the user's
   own.
 
 Summaries of brought-in messages use the same summarizer as new ones; they
 weren't run here.
+
+## WhatsApp as a linked device
+
+WhatsApp's notifications miss a lot: the user's own replies, messages that
+came while the chat was open, and muted chats. They also don't carry voice
+messages or pictures, which are then looked for among WhatsApp's files.
+So the app can also be linked to WhatsApp the way WhatsApp Web is
+(`WhatsAppLink.kt`). It uses [whatsmeow](https://github.com/tulir/whatsmeow),
+a Go library for WhatsApp's linked-device protocol. It's in `whatsapp/`,
+bound for Android with gomobile (`whatsapp/build.sh`, run by Gradle).
+
+**Notifications or directly: the user chooses.** First-run setup asks,
+after notification access, and Settings → וואטסאפ can switch at any time
+(`Settings.whatsAppDirect`, `WhatsAppLink.setDirect`). Notifications are the
+default, and work as before. Choosing "ישירות מוואטסאפ" the first time links
+WhatsApp. Switching back to notifications keeps the link, disconnected, so
+switching to direct again needs no new code. Then what came in between
+arrives from WhatsApp. Messages already saved from their notifications
+aren't saved twice (`Chats.fresh`), while the user's own replies, which
+notifications never showed, are added. "לנתק את וואטסאפ" removes the link
+altogether.
+
+**Linking.** The user types their number. The app gets
+a pairing code from WhatsApp (`Wa.pairCode`), and WhatsApp shows a
+notification that opens where the code goes. QR codes don't work here: the
+app runs on the same phone as WhatsApp. The code is good for about two
+minutes, and "קוד חדש" gets another. The app then appears in WhatsApp's
+"Linked devices".
+
+**Once linked:**
+- Every message of the people followed is saved, both sides, with the
+  sender's name as saved on the phone. The summary is told it has the
+  whole conversation (`ChatMessage.linked`), not only what came as
+  notifications.
+- Voice messages, pictures and PDFs are fetched from WhatsApp
+  (`downloadPending`). They no longer need All files access or matching to
+  WhatsApp's files. A document the app can't read is marked so. A
+  document's caption becomes a message of its own, since the summary reads a
+  document by its text.
+- Replies carry what they answer ("כן [בתגובה ל: …]"). Polls, WhatsApp
+  events, locations and contact cards become a line of text. Reactions,
+  stickers, edits and deletions are skipped, so an edited message keeps its
+  first wording.
+- WhatsApp's notifications are no longer read for messages. They only wake
+  the link, and still hide the notifications of chats followed "quietly". SMS
+  are read from notifications as before.
+- Chats are matched to the people followed by name, or by the number
+  picked from the contacts. Chats seen this way, but not followed, are
+  offered in "להוסיף" as before.
+
+**History, on request.** Nothing of the past is kept. When you add someone
+and choose how far back to bring in, the app asks the phone for their
+messages then (`whatsapp/history.go`, `FetchHistory`). It asks first for
+the chat's newest message, then for 50 at a time before it, until the
+period is covered. WhatsApp gives history only from a message it knows, so
+for each chat the app keeps its newest message's key: an id and a time,
+with no content (`anchors.json`). It also keeps the chat's id, name and
+number, to find a person's chat. The history WhatsApp sends when the app
+is linked is downloaded only to learn these. Its messages aren't kept.
+The phone has to be online. A chat with no message since linking, and none
+in what WhatsApp sent then, can't be asked for: the sheet says so and
+offers an export.
+
+**The connection.** It runs in the app's process, which notification access
+keeps alive. The app doesn't send messages or read receipts, and doesn't
+appear online. Appearing online would stop the phone's notifications, and
+the app uses those to wake the link. A WhatsApp notification connects it if
+the phone dropped the connection, and keeps the phone awake for a minute
+while what came arrives. `WhatsAppJob` checks the link every 15 minutes
+when there's a network. What came while it was disconnected arrives on
+reconnecting, because WhatsApp keeps it for linked devices.
+
+**When it stops.** The link can stop if WhatsApp unlinks the app (from the
+phone, or after a long time offline), refuses the connection for a while,
+or the bundled whatsmeow gets too old. In each case the app goes back to
+reading notifications. It tells the user once a day, and shows "וואטסאפ
+מקושר" under "לתקן" (`Health.Item.WHATSAPP_LINK`). After a temporary ban,
+it unlinks itself. Settings → וואטסאפ → "לנתק" unlinks, and "delete all the
+data" unlinks too.
+
+**Risks, told to the user before linking.** This isn't an official
+WhatsApp API. WhatsApp can drop the link, and it has temporarily banned
+accounts that use unofficial clients. The setup screen says so in a
+sentence, and linking is optional.
+
+**Tested:**
+- In Go: message conversion, against whatsmeow's own types
+  (`whatsapp/events_test.go`).
+- In Kotlin: the app's side (`WhatsAppLinkTest`).
+- The AAR builds and the app compiles with it.
+
+Linking a real account works, on the S25 (Android 16). A first attempt
+failed: a number written as "+972 0…" kept its 0, so the code was for
+another number. That's fixed, and the code screen now shows the number.
+
+Not yet tried:
+- asking a real phone for history;
+- how long the connection lasts in the background.
+
+**Not done yet:** applying edits and deletions.
+
+## Pictures, videos and invitations
+
+Pictures and PDFs (an invitation, a schedule) are read by Gemma's vision
+part, and their text goes into the summary like a message (`ImageReader`).
+
+**Fixed: no picture had been read.** llama.cpp b11429 added `text_len` to
+`mtmd_input_text`. The engine (`../android/llama/src/main/cpp/llama_jni.cpp`,
+shared with Call Transcripts) still set the struct's fields by position, so
+the prompt went in 1 character long and no picture marker was found ("number
+of media markers in text (0)…"). The fields are now set by name. Pictures
+and documents that failed are read again, once, on the first start of this
+version, and the summaries they were in are written again
+(`Chats.retryUnreadable`).
+
+**Short videos** (up to 10 seconds, `Chats.MAX_VIDEO_SECONDS`) from the
+people followed are watched too:
+- what's said in them is transcribed by the same Hebrew Whisper model as
+  voice messages;
+- their middle frame is read like a picture: its text, or what it shows;
+- both go into the summary as one line ("[סרטון] נשמע בו: … רואים בו: …"),
+  and the messages page shows the frame with both;
+- read directly, they're fetched from WhatsApp; from notifications, they're
+  matched to the files WhatsApp saves, by time, as pictures are;
+- longer ones are marked "not watched" and aren't fetched or copied.
+
+On an S25 Ultra, one should take about 1.5 minutes in the background:
+- ~10–15 s to listen (Whisper always works on 30 s);
+- ~60–70 s to read the frame (the invitation took 50 s to encode and 11 s
+  to decode).
+
+Videos in a chat export are still text only.
+
+**Invitations.** The prompt now says how to handle an invitation:
+- the event, with whose it is and where;
+- what guests are asked to do or bring is mine, each on its own line;
+- what the hosts will do is theirs;
+- a request for only some guests ("anyone with allergies…") isn't a reminder;
+- each reminder says what it's for.
+
+A reminder for something to do for the event, set at the event's time, now
+comes with the event's own reminder: that morning, or the evening before an
+early one (`Chats.forEvents`). Dates written with a month's name ("24
+באוקטובר", "October 24") get their date written next to them, as numeric
+ones do. A time written after a comma ("2026-10-24, 10:00") is no longer
+lost.
+
+**Tried** with llama.cpp on the Mac, same Gemma file, on a sample pool-party
+invitation (`ChatsTest.writeInvitationPrompt`, `INVITE_PROMPT_OUT`):
+
+| | Old prompt | New prompt |
+|---|---|---|
+| RSVP made mine | every run | every run |
+| Each reminder says what it's for | no | yes |
+| "Bring swimsuits" made a reminder | 0 of 5 runs | 2 of 8 runs |
+| Allergies request left out | 0 runs | 0 runs |
+
+E4B doesn't follow the allergies rule. Such a reminder can be removed by
+hand.
+
+## Cancellations and changes
+
+When a chat is summarized, its open reminders and events are listed in the
+input, numbered ("1. יום הולדת לאליזה ושי | 2026-10-16 17:00",
+`Chats.openItems`). The model is asked which of them the messages cancel or
+move, in a section of its own: "- בוטל: 2", "- זז: 1 | 2026-10-18 17:00"
+(`Chats.parseChanges`). The app then applies it (`Chats.applyChanges`):
+- **Moved:** the item gets its new time, and its alarm is set again.
+- **Cancelled:** the item is marked done and cancelled, and its alarm goes. It
+  stays struck through in the done list, tagged "לא מתקיים". "מתקיים בכל
+  זאת" brings it back.
+- **The summary's notification** says what changed: "לא מתקיים: …", "זז: … ·
+  יום ראשון 18.10".
+
+There are three guards:
+- a cancellation is applied only if the messages say one ("בוטל", "ביטול",
+  "לא מתקיים", "cancel");
+- a move needs a new time, different from the old one;
+- a number that isn't on the list is ignored.
+
+The model also lists a changed item again as new, so the summary's new items
+drop anything matching what it changed (`Chats.withoutChanged`). A service's
+SMS that cancels or moves an appointment is read even without a date
+(`Sms.worthReading`). Calls work the same way: their summary gets the
+person's list, and a cancellation counts only if the call's words say one.
+
+**Tried** with llama.cpp and the same Gemma file, 3 runs each:
+- a class group's birthday moved to 18/10: "זז: 1 | 2026-10-18 17:00" every
+  time;
+- a clinic's SMS cancelling an appointment: "בוטל: 1" every time. In 2 of the
+  runs the appointment was also listed as a new event at its old time, which
+  is why new items that match a change are dropped.
 
 ## Personal details ("כדאי לזכור")
 
@@ -359,6 +593,7 @@ the flag clears when a recording turns up or the user taps "הפעלתי".
 Two problems are told by notification even with the app closed, at most once
 a day:
 - WhatsApp notification access was turned off (`MessageListener.onListenerDisconnected`).
+- WhatsApp unlinked the app, if it was linked (`WhatsAppLink`).
 - A voice message or picture came in without All files access.
 
 The app is in Hebrew even on a phone set to another language. Its locale is
@@ -381,8 +616,10 @@ The UX review suggested these follow-ups:
 - `Models.kt`: the downloads.
 - `Health.kt`: the checks.
 - `Backlog.kt`: work that waited for the models.
-- `CatchUp.kt`, `Recent.kt`, `SmsInbox.kt`, `ChatImport.kt`,
+- `CatchUp.kt`, `SmsInbox.kt`, `ChatImport.kt`,
   `WhatsAppExport.kt`: bringing in what was said before (above).
+- `WhatsAppLink.kt`, `ui/LinkWhatsApp.kt`, and `whatsapp/` (Go): WhatsApp as
+  a linked device (above).
 - `People.kt`: the people-centered views over the stores.
 - `Reminders.kt`: alarms and notifications.
 - `Dates.kt`: Hebrew dates.

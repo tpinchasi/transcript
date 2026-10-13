@@ -141,7 +141,13 @@ static jbyteArray chat(JNIEnv *env, Model *m, jbyteArray system, jbyteArray user
         env->GetByteArrayRegion(rgb, 0, static_cast<jsize>(pixels.size()), reinterpret_cast<jbyte *>(pixels.data()));
         mtmd_bitmap *bitmap = mtmd_bitmap_init(nx, ny, pixels.data());
         chunks = mtmd_input_chunks_init();
-        mtmd_input_text text{chat.prompt.c_str(), true, true};
+        // By name: llama.cpp added text_len to this struct, and positional
+        // values then shifted into it unnoticed (only "<" was read: no marker).
+        mtmd_input_text text{};
+        text.text = chat.prompt.c_str();
+        text.text_len = chat.prompt.size();
+        text.add_special = true;
+        text.parse_special = true;
         const mtmd_bitmap *bitmaps[] = {bitmap};
         int32_t r = mtmd_tokenize(m->vision, chunks, &text, bitmaps, 1);
         mtmd_bitmap_free(bitmap);
