@@ -26,9 +26,9 @@ object Jobs {
 
     /** WhatsApp work: transcribe new voice messages (in all followed chats if
      *  `chat` is null), then — for one chat — summarize its messages from
-     *  `since` (epoch ms) on; `auto` (ChatSummaryJob): the ones after its
-     *  last summary. */
-    data class ChatJob(val chat: String?, val since: Long = 0, val auto: Boolean = false)
+     *  `since` (epoch ms) on, up to `until`; `auto` (ChatSummaryJob): the
+     *  ones after its last summary. */
+    data class ChatJob(val chat: String?, val since: Long = 0, val auto: Boolean = false, val until: Long = Long.MAX_VALUE)
 
     val queue = MutableStateFlow<List<Long>>(emptyList())
     /** Queue entry for "transcribe the call that's going on now" (LiveSession). */

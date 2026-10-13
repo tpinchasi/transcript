@@ -172,6 +172,15 @@ fun SettingsScreen() {
 
             SectionTitle("פרטיות")
             Text(PRIVACY, style = MaterialTheme.typography.bodyMedium)
+            Text("הודעות מאנשים שלא הוספת", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+            Text(
+                "נשמרות חודש ונמחקות, ולא מסוכמות. כך, כשמוסיפים מישהו, אפשר להביא גם את מה שכבר כתב.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            TextButton(onClick = {
+                scope.launch { withContext(Dispatchers.IO) { io.github.tpinchasi.perfectspouse.Recent.deleteAll(context) } }
+                nav.tell("נמחקו")
+            }) { Text("למחוק אותן עכשיו") }
             TextButton(onClick = { confirmDelete = true }) { Text("למחוק את כל המידע", color = MaterialTheme.colorScheme.error) }
 
             SectionTitle("אחסון")
@@ -190,7 +199,8 @@ fun SettingsScreen() {
             )
             Text("למה חלק מההודעות בוואטסאפ חסרות?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
             Text(
-                "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ.",
+                "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ. " +
+                    "את כל הצ׳אט אפשר להביא בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← ״שמתי לב״.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             SmallNote("גרסה ${BuildConfig.VERSION_NAME}")

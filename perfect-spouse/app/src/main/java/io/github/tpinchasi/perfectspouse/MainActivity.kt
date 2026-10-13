@@ -43,6 +43,7 @@ import io.github.tpinchasi.perfectspouse.ui.AboutScreen
 import io.github.tpinchasi.perfectspouse.ui.AppTheme
 import io.github.tpinchasi.perfectspouse.ui.CallScreen
 import io.github.tpinchasi.perfectspouse.ui.FixScreen
+import io.github.tpinchasi.perfectspouse.ui.ImportSheet
 import io.github.tpinchasi.perfectspouse.ui.LocalNav
 import io.github.tpinchasi.perfectspouse.ui.MessagesScreen
 import io.github.tpinchasi.perfectspouse.ui.Nav
@@ -79,6 +80,7 @@ class MainActivity : ComponentActivity() {
             val app = context.applicationContext
             Thread {
                 if (!Settings.load(app).onboarded) return@Thread
+                runCatching { Recent.prune(app) }
                 if (Models.started(app)) Models.ensureDownloads(app)
                 runCatching { NewRecordingJob.enqueuePending(app) }
                 val waiting = Backlog.summarizeWaiting(app)
@@ -141,10 +143,13 @@ private fun App(pending: MutableState<Intent?>) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val nav = remember { Nav(stack, tab, highlight, snackbar, scope) }
+    /** A chat exported from WhatsApp, shared into the app (ChatImport). */
+    var shared by remember { mutableStateOf<Intent?>(null) }
 
-    // A notification was tapped.
+    // A notification was tapped, or something was shared.
     pending.value?.let { intent ->
         pending.value = null
+        if (ChatImport.isShare(intent)) shared = intent
         val chat = intent.getStringExtra(MainActivity.EXTRA_CHAT)
         val recording = intent.getLongExtra(MainActivity.EXTRA_RECORDING_ID, -1).takeIf { it >= 0 }?.let { Recordings.get(context, it) }
         val reminder = intent.getLongExtra(MainActivity.EXTRA_REMINDER, -1)
@@ -174,6 +179,7 @@ private fun App(pending: MutableState<Intent?>) {
     }
 
     CompositionLocalProvider(LocalNav provides nav) {
+        shared?.let { ImportSheet(it) { shared = null } }
         val top = stack.lastOrNull()?.split(Nav.SEP)
         if (top != null) {
             Box(Modifier.fillMaxSize()) {

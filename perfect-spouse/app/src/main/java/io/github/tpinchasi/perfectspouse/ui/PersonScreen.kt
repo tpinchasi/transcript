@@ -99,6 +99,7 @@ fun PersonScreen(name: String) {
     var sheet by remember { mutableStateOf<People.Item?>(null) }
     var addReminder by remember { mutableStateOf(false) }
     var addNote by remember { mutableStateOf(false) }
+    var catchUp by remember { mutableStateOf(false) }
     val preparing = remember(refresh) { Models.summaryModelFile(context) == null }
     val tasks = d.chat?.tasks.orEmpty()
     val mine = tasks.filter { !it.done && !it.event && Reminders.isMine(it, d.owner) }.sortedBy { it.due ?: Long.MAX_VALUE }
@@ -120,6 +121,10 @@ fun PersonScreen(name: String) {
                     DropdownMenu(menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("להוסיף תזכורת") }, onClick = { menu = false; addReminder = true })
                         if (!d.group && !service) DropdownMenuItem(text = { Text("להוסיף פרט ששווה לזכור") }, onClick = { menu = false; addNote = true })
+                        DropdownMenuItem(
+                            text = { Text(if (service || d.group) "להביא הודעות קודמות" else "להביא שיחות והודעות קודמות") },
+                            onClick = { menu = false; catchUp = true },
+                        )
                         if (unsummarized.isNotEmpty() && !preparing) DropdownMenuItem(
                             text = { Text("לסכם עכשיו את ההודעות החדשות") },
                             onClick = {
@@ -242,6 +247,7 @@ fun PersonScreen(name: String) {
     sheet?.let { ReminderSheet(it) { sheet = null } }
     if (addReminder) AddReminderDialog(name) { addReminder = false }
     if (addNote) AddNoteDialog(name) { addNote = false }
+    if (catchUp) CatchUpSheet(name) { catchUp = false }
     when (confirm) {
         "unfollow" -> ConfirmDialog(
             "להפסיק לעקוב אחרי ${Dates.bidi(name)}?", "לא נסכם יותר שיחות והודעות חדשות. מה שכבר נשמר יישאר.", "להפסיק",

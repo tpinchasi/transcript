@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -58,6 +59,7 @@ enum class SetupStep(val items: List<Health.Item>) {
     CALLS(listOf(Health.Item.RECORDINGS, Health.Item.CALL_START)),
     AUTO_RECORD(listOf(Health.Item.AUTO_RECORD)),
     WHATSAPP(listOf(Health.Item.WHATSAPP)),
+    SMS(listOf(Health.Item.SMS)),
     FILES(listOf(Health.Item.FILES)),
     BATTERY(listOf(Health.Item.BATTERY));
 
@@ -70,7 +72,7 @@ enum class SetupStep(val items: List<Health.Item>) {
 val SETUP_GROUPS = listOf(
     "תזכורות" to listOf(SetupStep.NOTIFICATIONS, SetupStep.ALARMS),
     "שיחות" to listOf(SetupStep.CALLS, SetupStep.AUTO_RECORD),
-    "וואטסאפ ו-SMS" to listOf(SetupStep.WHATSAPP, SetupStep.FILES),
+    "וואטסאפ ו-SMS" to listOf(SetupStep.WHATSAPP, SetupStep.SMS, SetupStep.FILES),
     "עבודה ברקע" to listOf(SetupStep.BATTERY),
 )
 
@@ -164,6 +166,9 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
                 if (Build.VERSION.SDK_INT >= 33 && !denied) permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
                 else open(Health.settingsIntent(context, Health.Item.NOTIFICATIONS))
             }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לאפשר התראות") }
+            step == SetupStep.SMS -> Button(onClick = {
+                permissions.launch(arrayOf(Manifest.permission.READ_SMS))
+            }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לאפשר") }
             step == SetupStep.CALLS -> Button(onClick = {
                 permissions.launch(arrayOf(Health.AUDIO_PERMISSION, Manifest.permission.READ_PHONE_STATE))
             }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לאפשר") }
@@ -248,9 +253,16 @@ private fun copyFor(step: SetupStep, names: String): StepCopy = when (step) {
         Icons.Default.Forum, "סיכומי וואטסאפ ו-SMS",
         "וואטסאפ לא מאפשר לאפליקציות לקרוא צ׳אטים, אז אנחנו שומרים הודעות מההתראות: מהאנשים שבחרת, " +
             "ותורים ומועדים מהודעות SMS של קופת החולים, הבנק או העירייה.",
-        note = "אנדרואיד יזהיר שהאפליקציה תוכל לקרוא את כל ההתראות. בפועל נשמרות רק הודעות מהאנשים שבחרת, ושום דבר לא יוצא מהטלפון. " +
+        note = "אנדרואיד יזהיר שהאפליקציה תוכל לקרוא את כל ההתראות. מסוכמות רק הודעות מהאנשים שבחרת. הודעות מאחרים נשמרות חודש " +
+            "ונמחקות — כדי שאם תוסיפו מישהו, נוכל להביא גם את מה שכבר כתב. שום דבר לא יוצא מהטלפון. " +
             "במסך שייפתח: לבחור ב״שמתי לב״ ולהפעיל.",
         denied = "בלי זה לא נוכל לסכם הודעות מוואטסאפ ומ-SMS.",
+    )
+    SetupStep.SMS -> StepCopy(
+        Icons.Default.Sms, "הודעות SMS קודמות",
+        "כשמוסיפים מישהו, אפשר להביא גם את מה שכבר שלח ב-SMS — למשל תור שנקבע לפני שבוע. בשביל זה צריך אישור לקרוא הודעות SMS.",
+        note = "אנדרואיד ישאל על ״שליחה וצפייה בהודעות SMS״. אנחנו רק קוראים, לא שולחים — ורק כשמבקשים להביא הודעות של מישהו.",
+        denied = "בלי זה נביא רק הודעות SMS מהחודש האחרון שהגיעו כהתראה.",
     )
     SetupStep.FILES -> StepCopy(
         Icons.Default.Folder, "הודעות קוליות ותמונות",

@@ -47,7 +47,8 @@ fun PeopleScreen(padding: PaddingValues) {
     val nav = LocalNav.current
     val refresh = rememberRefresh()
     var adding by remember { mutableStateOf(false) }
-    var askRelationship by remember { mutableStateOf<String?>(null) }
+    /** Just added from the suggestions: on to who they are, and what was said before. */
+    var added by remember { mutableStateOf<String?>(null) }
     val rows by loaded(refresh, Triple(emptyList<PersonRow>(), emptyList<PersonRow>(), emptyList<PersonRow>())) {
         val s = Settings.load(context)
         val owner = MyVoice.load(context).name
@@ -110,7 +111,7 @@ fun PeopleScreen(padding: PaddingValues) {
                         trailingContent = {
                             TextButton(onClick = {
                                 follow(context, name)
-                                askRelationship = name
+                                added = name
                                 io.github.tpinchasi.perfectspouse.Jobs.changes.value++
                             }) { Text("להוסיף") }
                         },
@@ -126,12 +127,11 @@ fun PeopleScreen(padding: PaddingValues) {
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )
     }
-    if (adding) AddPersonSheet(onDismiss = { adding = false }) { name, isPerson ->
+    if (adding || added != null) AddPersonFlow(added) {
         adding = false
-        if (isPerson) askRelationship = name
+        added = null
         io.github.tpinchasi.perfectspouse.Jobs.changes.value++
     }
-    askRelationship?.let { RelationshipSheet(it) { askRelationship = null; io.github.tpinchasi.perfectspouse.Jobs.changes.value++ } }
 }
 
 /** A person in the list: who they are to the user, when something last

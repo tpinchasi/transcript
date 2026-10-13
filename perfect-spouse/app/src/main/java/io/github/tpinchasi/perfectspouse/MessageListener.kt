@@ -15,7 +15,8 @@ import android.util.Log
  * Saves messages from notifications: WhatsApp's, and the SMS app's (Sms.kt).
  *
  * WhatsApp: the messages of followed chats (Settings.autoContacts) — WhatsApp
- * has no other way in. Its
+ * has no other way in. Other chats' are kept for a month (Recent), so they
+ * can be brought in when the chat is added (CatchUp). Its
  * notifications are MessagingStyle: each lists the chat's unread messages
  * with sender and time, so a message is seen even if one notification is
  * missed (Chats.add skips repeats).
@@ -64,6 +65,7 @@ class MessageListener : NotificationListenerService() {
         super.onListenerConnected()
         connected = this
         readShowing()
+        runCatching { Recent.prune(this) }
     }
 
     private fun readShowing() {
@@ -126,8 +128,12 @@ class MessageListener : NotificationListenerService() {
         val settings = Settings.load(this)
         val person = settings.contactFor(title)
         val service = Sms.isService(title, lastSender?.uri, known = lastSender != null)
-        // The sender's name is kept (not what it said), to offer it in "להוסיף".
-        if (person == null) Chats.smsSaw(this, title, service)
+        // Not followed: the sender's name, to offer it in "להוסיף", and what it
+        // said, kept a month in case it's added (Recent).
+        if (person == null) {
+            Chats.smsSaw(this, title, service)
+            Recent.add(this, title, messages)
+        }
         // How the messaging app described the sender (no numbers, no text):
         // to see why one was taken for a contact or a service.
         Log.i(TAG, "SMS sender: person=${lastSender != null} link=${lastSender?.uri?.substringBefore(':') ?: "none"} service=$service")
@@ -167,11 +173,6 @@ class MessageListener : NotificationListenerService() {
         val group = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION) ||
             listOfNotNull(sbn.tag, n.shortcutId).any { it.endsWith("@g.us") }
         val title = chatName(extras, group) ?: return
-        val settings = Settings.load(this)
-        val name = settings.contactFor(title) ?: run {
-            Chats.saw(this, title, group)
-            return
-        }
         val me = person(extras, Notification.EXTRA_MESSAGING_PERSON)?.name?.toString()
         val pictures = HashMap<Triple<Long, String?, String>, Uri>()
         val messages = bundles.mapNotNull { b ->
@@ -186,6 +187,13 @@ class MessageListener : NotificationListenerService() {
                     uri(b)?.let { pictures[Triple(m.time, m.sender, m.text)] = it }
                 }
             }
+        }
+        val settings = Settings.load(this)
+        val name = settings.contactFor(title) ?: run {
+            // Not followed: kept a month, in case they're added (Recent).
+            Chats.saw(this, title, group)
+            Recent.add(this, title, messages)
+            return
         }
         val added = Chats.add(this, name, group, messages)
         // Chats followed "quietly" (Settings.quietChats): saved, then the

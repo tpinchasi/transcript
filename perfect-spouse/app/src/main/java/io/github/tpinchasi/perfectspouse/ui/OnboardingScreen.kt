@@ -56,7 +56,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import io.github.tpinchasi.perfectspouse.Backlog
 import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.Models
 import io.github.tpinchasi.perfectspouse.MyVoice
@@ -361,8 +360,12 @@ private fun DonePage(onFinish: () -> Unit) {
         SETUP_GROUPS.flatMap { it.second }.filter { !stepOk(context, it) }
     }
     val people = remember { Settings.load(context).autoContacts.keys.toList() }
-    val pastWeek by loaded(refresh, 0) { if (Settings.load(context).backfillAsked) 0 else Backlog.pastWeek(context).size }
-    var asked by remember { mutableStateOf(false) }
+    var asked by remember { mutableStateOf(Settings.load(context).backfillAsked) }
+    var started by remember { mutableStateOf<String?>(null) }
+    fun answered() {
+        Settings.update(context) { it.copy(backfillAsked = true) }
+        asked = true
+    }
     Page {
         BigIcon(if (missing.isEmpty()) Icons.Default.CheckCircle else Icons.Default.Favorite, tint = MaterialTheme.colorScheme.primary)
         if (missing.isEmpty()) {
@@ -381,28 +384,15 @@ private fun DonePage(onFinish: () -> Unit) {
             )
             missing.flatMap { it.items }.forEach { Text("• " + it.title, style = MaterialTheme.typography.bodyMedium) }
         }
-        if (pastWeek > 0 && !asked) {
+        // What was said with them before: calls, SMS (CatchUp).
+        if (people.isNotEmpty() && !asked) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("לסכם גם שיחות מהשבוע האחרון?", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "מצאנו " + Dates.plural(pastWeek, "שיחה אחת", "2 שיחות", "{n} שיחות") + " עם האנשים שבחרת. נסכם אותן ברקע.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            runCatching { Backlog.summarizePastWeek(context) }
-                            Settings.update(context) { it.copy(backfillAsked = true) }
-                            asked = true
-                        }) { Text("כן, לסכם") }
-                        TextButton(onClick = {
-                            Settings.update(context) { it.copy(backfillAsked = true) }
-                            asked = true
-                        }) { Text("לא תודה") }
-                    }
+                Column(Modifier.padding(16.dp)) {
+                    CatchUpContent(people, onStarted = { started = it; answered() }, onSkip = ::answered, skipLabel = "לא תודה")
                 }
             }
         }
+        started?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         Button(onClick = onFinish, Modifier.fillMaxWidth()) { Text(if (missing.isEmpty()) "לסיים" else "להמשיך בינתיים") }
     }
 }

@@ -104,7 +104,6 @@ fun TodayScreen(padding: PaddingValues) {
     fun done(item: People.Item, on: Boolean) = markDone(context, nav, item.person, item.task, on)
     var sheet by remember { mutableStateOf<People.Item?>(null) }
     var adding by remember { mutableStateOf(false) }
-    var askRelationship by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
@@ -191,11 +190,7 @@ fun TodayScreen(padding: PaddingValues) {
     }
     sheet?.let { ReminderSheet(it, onDismiss = { sheet = null }) }
     if (recordVoice) VoiceRecordDialog { recordVoice = false }
-    if (adding) AddPersonSheet(onDismiss = { adding = false }) { name, isPerson ->
-        adding = false
-        if (isPerson) askRelationship = name
-    }
-    askRelationship?.let { RelationshipSheet(it) { askRelationship = null; Jobs.changes.value++ } }
+    if (adding) AddPersonFlow { adding = false; Jobs.changes.value++ }
 }
 
 fun openEntry(nav: Nav, e: People.Entry) = when (e) {

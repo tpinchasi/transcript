@@ -208,6 +208,31 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (name: String, person: Boolea
     }
 }
 
+/**
+ * Adding someone, start to end: "להוסיף" (or `added`, someone just added
+ * elsewhere), who they are to the user (people, not services), and what was
+ * already said with them, from as far back as the user chooses (CatchUp).
+ */
+@Composable
+fun AddPersonFlow(added: String? = null, onClose: () -> Unit) {
+    var picking by remember { mutableStateOf(added == null) }
+    var relationship by remember { mutableStateOf(added) }
+    var catchUp by remember { mutableStateOf<String?>(null) }
+    if (picking) AddPersonSheet(onDismiss = onClose) { name, person ->
+        picking = false
+        if (person) relationship = name else catchUp = name
+        io.github.tpinchasi.perfectspouse.Jobs.changes.value++
+    }
+    relationship?.let { name ->
+        RelationshipSheet(name) {
+            relationship = null
+            catchUp = name
+            io.github.tpinchasi.perfectspouse.Jobs.changes.value++
+        }
+    }
+    catchUp?.let { name -> CatchUpSheet(name) { catchUp = null; onClose() } }
+}
+
 @Composable
 private fun SubHeader(text: String) {
     Text(

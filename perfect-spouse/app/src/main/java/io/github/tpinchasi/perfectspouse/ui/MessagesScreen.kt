@@ -59,6 +59,7 @@ import io.github.tpinchasi.perfectspouse.Jobs
 import io.github.tpinchasi.perfectspouse.MediaNote
 import io.github.tpinchasi.perfectspouse.MyVoice
 import io.github.tpinchasi.perfectspouse.People
+import io.github.tpinchasi.perfectspouse.Settings
 import java.io.File
 
 /**
@@ -150,8 +151,13 @@ fun MessagesScreen(name: String, to: Long) {
                 item { SectionTitle("ההודעות השמורות") }
                 item {
                     SmallNote(
-                        if (c.service) "נשמרות רק הודעות עם תור, מועד או תשלום — לא קודי אימות ולא פרסומות."
-                        else "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ.",
+                        when {
+                            c.service && name !in Settings.load(context).autoContacts -> "נשמרות רק הודעות עם תור, מועד או תשלום — לא קודי אימות ולא פרסומות."
+                            c.service -> "נשמרות כל הודעות ה-SMS שלהם."
+                            c.messages.any { it.history } -> "כולל הודעות שהובאו מלפני כן, מה-SMS בטלפון או מייצוא של וואטסאפ. " +
+                                "מעבר להן נשמרות רק הודעות שמופיעה עליהן התראה."
+                            else -> "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ."
+                        },
                     )
                 }
             }
