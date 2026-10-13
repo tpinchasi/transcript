@@ -100,7 +100,8 @@ on the Today screen and in Settings → "הכול עובד?" (`Health.kt`).
      which is granted at install.
    - **Calls:** call recordings and phone state, then a guide to turning on
      Samsung's auto-record.
-   - **WhatsApp and SMS:** notification access, then All files access.
+   - **WhatsApp and SMS:** notification access, reading SMS (only to bring in
+     earlier ones, see below), then All files access.
      - If notification access comes back still off, the app explains Android
        13's "restricted setting" block for apps installed from a file, and how
        to lift it.
@@ -184,10 +185,11 @@ pictures and documents show what was read in them.
 
 ## SMS: appointments and deadlines
 
-SMS are read from the messaging app's notifications (`MessageListener`,
+New SMS are read from the messaging app's notifications (`MessageListener`,
 `Sms.kt`), with the notification access the app already has for WhatsApp.
-That works with Samsung Messages and Google Messages, and needs no SMS
-permission, which Play Protect is even stricter about.
+That works with Samsung Messages and Google Messages. Reading the phone's
+SMS (`READ_SMS`) is only for bringing in earlier ones when someone is added
+(see below).
 
 Each SMS goes one of two ways:
 
@@ -235,7 +237,8 @@ that just restate the appointment ("להגיע לתור") are dropped
 (`Chats.forService`).
 
 **Limits:**
-- Only SMS that show a notification are read; none from before the app.
+- New SMS are read only if they show a notification. Earlier ones come in
+  only when the user brings them in (below).
 - **Android 15 hides "sensitive" notifications from apps like this one, to
   protect one-time codes.** The text arrives as "Sensitive notification
   content hidden", so those are skipped. On the emulator this happened to
@@ -246,6 +249,52 @@ that just restate the appointment ("להגיע לתור") are dropped
   5GB model. The message wasn't lost: waiting messages are summarized the
   next time the app opens (`Backlog`). Phones the app is meant for have more
   memory.
+
+## Bringing in what was said before
+
+Adding someone used to start from their next message, so the message that
+made you add them was lost. Now, right after adding someone (after "מי X
+בשבילך?"), a sheet asks how far back to go: היום, שבוע, חודש, 3 חודשים, שנה
+or הכול. It shows what there is from then, and "להביא ולסכם" transcribes and
+summarizes it in the background, with reminders, like new calls and
+messages (`CatchUp.kt`, `ui/CatchUp.kt`). The same sheet is on each
+person's page (⋮ → "להביא שיחות והודעות קודמות"), and on the last page of
+first start for the people chosen there.
+
+- **Calls:** their recordings from the period that weren't transcribed.
+- **SMS:** the phone's own SMS, both ways (`SmsInbox.kt`, `READ_SMS`). A
+  person's SMS are found by the number picked from the contacts (the app
+  doesn't read the contacts), so the sheet offers to pick them if it isn't
+  known. A service's are found by its sender name.
+- **WhatsApp:** WhatsApp has no way to read old messages. So the app now
+  keeps the messages of chats you don't follow for 30 days, on the phone
+  only, and deletes them after that (`Recent.kt`). They're never summarized
+  unless that chat is added and brought in. Settings → פרטיות says so, and
+  can delete them. SMS from senders you don't follow are kept the same way,
+  for when reading SMS isn't allowed.
+- **Older WhatsApp, or from before the app:** export the chat from WhatsApp
+  (⋮ → More → Export chat, with media to include voice messages) and share
+  it to "שמתי לב" (`ChatImport.kt`, `WhatsAppExport.kt`). The app reads the
+  text file, a .zip, or the files shared together, in the date formats
+  Android and iPhone use. It asks whose chat it is and how far back, then
+  adds the messages, transcribes the voice messages, reads the pictures, and
+  summarizes.
+
+What's already saved isn't added twice. The same SMS seen in its
+notification and in the phone's SMS counts once (within 10 minutes). Earlier
+messages get their own summary, up to the first one there was. A reminder
+for a day already gone isn't added (`Chats.merge`).
+
+**Tested** on an Android 15 emulator, without Gemma, so summaries waited:
+- A sender's SMS found in the phone's SMS once its notification was gone,
+  and brought in.
+- With reading SMS turned off, a sender's SMS kept from its notification,
+  brought in after adding it.
+- A WhatsApp export shared into the app: 6 messages, "אני" for the user's
+  own.
+
+Summaries of brought-in messages use the same summarizer as new ones; they
+weren't run here.
 
 ## Personal details ("כדאי לזכור")
 
@@ -331,7 +380,9 @@ The UX review suggested these follow-ups:
   preference) and the fixed values.
 - `Models.kt`: the downloads.
 - `Health.kt`: the checks.
-- `Backlog.kt`: work that waited for the models, and the past week's calls.
+- `Backlog.kt`: work that waited for the models.
+- `CatchUp.kt`, `Recent.kt`, `SmsInbox.kt`, `ChatImport.kt`,
+  `WhatsAppExport.kt`: bringing in what was said before (above).
 - `People.kt`: the people-centered views over the stores.
 - `Reminders.kt`: alarms and notifications.
 - `Dates.kt`: Hebrew dates.

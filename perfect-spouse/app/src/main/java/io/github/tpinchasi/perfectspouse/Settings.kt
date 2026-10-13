@@ -28,7 +28,7 @@ data class Settings(
     val downloadOnMobileData: Boolean = false,
     /** Notify when a summary is ready (reminders always notify). */
     val notifySummaries: Boolean = true,
-    /** The user said whether to summarize the past week's calls (BacklogOffer). */
+    /** The user said whether to bring in what was said before setup (CatchUp, on the last setup page). */
     val backfillAsked: Boolean = false,
     /** Appointments and deadlines in services' SMS become reminders (Sms.kt). */
     val smsReminders: Boolean = true,

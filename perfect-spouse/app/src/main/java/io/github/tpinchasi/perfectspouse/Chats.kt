@@ -64,6 +64,9 @@ data class ChatMessage(
     val media: MediaNote? = null,
     /** An SMS (from the phone's messaging app), not WhatsApp (MessageListener). */
     val sms: Boolean = false,
+    /** Brought in from before (the phone's SMS, a WhatsApp export: CatchUp),
+     *  with the user's own messages, not from a notification. */
+    val history: Boolean = false,
 )
 
 /** A reminder from a summary of the messages between `from` and `to`
@@ -143,6 +146,7 @@ data class Chat(
                     put("sender", m.sender ?: JSONObject.NULL)
                     put("text", m.text)
                     if (m.sms) put("sms", true)
+                    if (m.history) put("history", true)
                     m.voice?.let { v ->
                         put("voice", JSONObject().apply {
                             put("seconds", v.seconds ?: JSONObject.NULL)
@@ -227,6 +231,7 @@ data class Chat(
                             MediaNote(d.getString("kind"), d.str("name"), d.str("source"), d.str("file"), d.str("text"), d.str("error"))
                         },
                         m.optBoolean("sms"),
+                        m.optBoolean("history"),
                     )
                 },
                 // One "summary" in chats saved before there were several.
@@ -273,6 +278,8 @@ object Chats {
     private const val MAX_SEEN = 30
     private const val MAX_SUMMARIES = 100
     private const val MAX_NOTES = 300
+    /** The same message seen twice (its notification, the phone's SMS): this close in time. */
+    private const val SAME_MESSAGE_MS = 10 * 60_000L
     /** Like Summarizer.MAX_LINE_CHARS: longer messages go on several lines. */
     private const val MAX_LINE_CHARS = 2000
     /** How long after a voice message its file may turn up (WhatsApp
@@ -359,6 +366,33 @@ object Chats {
             else chat.copy(group = group, service = service || chat.service, messages = (chat.messages + added).sortedBy { it.time })
         }
         return added
+    }
+
+    /** Messages from before (CatchUp) not saved yet. They may have been
+     *  seen differently already: an SMS from its notification has the
+     *  notification's time, a little off the SMS's own. Returns those added. */
+    fun addHistory(context: Context, name: String, group: Boolean, messages: List<ChatMessage>, service: Boolean = false): List<ChatMessage> {
+        var added = emptyList<ChatMessage>()
+        update(context, name) { chat ->
+            added = fresh(chat.messages, messages)
+            if (added.isEmpty()) chat
+            else chat.copy(group = group || chat.group, service = service || chat.service, messages = (chat.messages + added).sortedBy { it.time })
+        }
+        return added
+    }
+
+    /** Of `incoming`, the ones not in `have`: the same text, from the same
+     *  side (theirs or the user's), within [SAME_MESSAGE_MS]. */
+    fun fresh(have: List<ChatMessage>, incoming: List<ChatMessage>): List<ChatMessage> {
+        fun norm(s: String) = s.filter { it.isLetterOrDigit() }
+        val byText = have.groupBy { norm(it.text) }
+        val out = mutableListOf<ChatMessage>()
+        for (m in incoming.sortedBy { it.time }) {
+            val same = (byText[norm(m.text)].orEmpty() + out.filter { norm(it.text) == norm(m.text) })
+                .any { (it.sender == null) == (m.sender == null) && abs(it.time - m.time) <= SAME_MESSAGE_MS }
+            if (!same) out += m
+        }
+        return out
     }
 
     /** Where a reminder came from, in words: "בשיחה", "ב-SMS", "בוואטסאפ"
@@ -621,6 +655,8 @@ object Chats {
         // What they are: WhatsApp, SMS, or both; from a service (a clinic, a
         // bank) rather than a person.
         val sms = messages.all { it.sms }
+        // Brought in with both sides (the phone's SMS, a WhatsApp export).
+        val whole = messages.all { it.history }
         val kind = when {
             hebrew && sms -> "הודעות SMS"
             hebrew && messages.any { it.sms } -> "הודעות WhatsApp ו-SMS"
@@ -633,10 +669,10 @@ object Chats {
             chat.service && hebrew -> "פרטי ההודעות: $kind מ-${chat.name} (גוף או שירות, לא אדם), מ-$from עד $to. היום $today."
             chat.service -> "Message details: $kind from ${chat.name} (an organisation or a service, not a person), from $from to $to. Today is $today."
             hebrew -> "פרטי ההודעות: $kind ${if (chat.group) "בקבוצה" else "עם"} ${chat.name}, מ-$from עד $to. היום $today. " +
-                "נשמרו רק הודעות שהגיעו כהתראה, ולכן רוב התשובות שלי חסרות." +
+                (if (whole) "" else "נשמרו רק הודעות שהגיעו כהתראה, ולכן רוב התשובות שלי חסרות.") +
                 (if (who.isEmpty()) "" else "\nמי זה ${chat.name}: $who")
             else -> "Message details: $kind ${if (chat.group) "in the group" else "with"} ${chat.name}, from $from to $to. Today is $today. " +
-                "Only messages that arrived as notifications were saved, so most of my replies are missing." +
+                (if (whole) "" else "Only messages that arrived as notifications were saved, so most of my replies are missing.") +
                 (if (who.isEmpty()) "" else "\nWho ${chat.name} is: $who")
         }
         val me = if (hebrew) "אני" else "Me"
@@ -862,7 +898,8 @@ object Chats {
         val after = update(context, name) { chat ->
             before = chat.tasks
             chat.copy(
-                summaries = (chat.summaries + summary).takeLast(MAX_SUMMARIES),
+                // By time: one of earlier messages (CatchUp) may come after later ones.
+                summaries = (chat.summaries + summary).sortedBy { it.to }.takeLast(MAX_SUMMARIES),
                 tasks = merge(chat.tasks, if (chat.service) forService(tasks) else tasks, "", summary.from, summary.to),
                 // A group's details have no one subject, a service's aren't personal: not kept.
                 notes = if (chat.group || chat.service) chat.notes else mergeNotes(chat.notes, notes, "", summary.to),
@@ -895,7 +932,11 @@ object Chats {
         fun key(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
         val kept = old.filter { it.done || it.source != source || (source.isEmpty() && (it.from < from || it.to > to)) }
         val ids = System.currentTimeMillis() * 100
+        // To be done by a day already gone (said in messages or a call from
+        // before, brought in by CatchUp): past, not a reminder.
+        val today = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val new = tasks.filter { t -> kept.none { key(it.what) == key(t.what) } }
+            .filter { t -> t.event || t.due == null || t.due >= today }
             .distinctBy { key(it.what) }
             .mapIndexed { i, t ->
                 if (t.event && t.due != null) {

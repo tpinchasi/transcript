@@ -1,8 +1,9 @@
 package io.github.tpinchasi.perfectspouse
 
 /**
- * SMS, read from the phone's messaging app's notifications (MessageListener):
- * no SMS permission, the same notification access WhatsApp needs.
+ * SMS, read from the phone's messaging app's notifications (MessageListener),
+ * with the same notification access WhatsApp needs. (Earlier SMS, from before
+ * someone was added, are read from the phone's SMS: SmsInbox.)
  *
  * From the people the user follows: every message, into their timeline.
  * From services — a clinic, a bank, the city — only what's worth a reminder:

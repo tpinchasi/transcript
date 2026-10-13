@@ -32,6 +32,7 @@ class TranscribeService : Service() {
         private const val ACTION_CHAT = "chat"
         private const val EXTRA_CHAT = "chat"
         private const val EXTRA_SINCE = "since"
+        private const val EXTRA_UNTIL = "until"
         const val CHANNEL_PROGRESS = "progress"
         const val CHANNEL_DONE = "done"
         const val CHANNEL_HEALTH = "health"
@@ -83,13 +84,14 @@ class TranscribeService : Service() {
 
         /** WhatsApp: transcribe new voice messages (of all followed chats if
          *  `chat` is null), then summarize `chat`'s messages from `since` on
-         *  — or, `auto`, the ones after its last summary. */
-        fun chat(context: Context, chat: String?, since: Long = 0, auto: Boolean = false) {
+         *  up to `until` — or, `auto`, the ones after its last summary. */
+        fun chat(context: Context, chat: String?, since: Long = 0, auto: Boolean = false, until: Long = Long.MAX_VALUE) {
             context.startForegroundService(
                 Intent(context, TranscribeService::class.java)
                     .setAction(ACTION_CHAT)
                     .putExtra(EXTRA_CHAT, chat)
                     .putExtra(EXTRA_SINCE, since)
+                    .putExtra(EXTRA_UNTIL, until)
                     .putExtra(EXTRA_AUTO, auto),
             )
         }
@@ -187,8 +189,10 @@ class TranscribeService : Service() {
                 ACTION_CHAT -> {
                     val job = Jobs.ChatJob(
                         intent.getStringExtra(EXTRA_CHAT), intent.getLongExtra(EXTRA_SINCE, 0), intent.getBooleanExtra(EXTRA_AUTO, false),
+                        intent.getLongExtra(EXTRA_UNTIL, Long.MAX_VALUE),
                     )
-                    Jobs.chats.value = Jobs.chats.value.filter { it.chat != job.chat } + job
+                    // A chat's earlier messages (CatchUp) are summarized apart from its new ones.
+                    Jobs.chats.value = Jobs.chats.value.filter { it.chat != job.chat || it.auto != job.auto } + job
                 }
                 ACTION_CANCEL -> {
                     Jobs.queue.value = emptyList()
@@ -406,7 +410,7 @@ class TranscribeService : Service() {
             }
             transcribeVoice(job.copy(since = since), settings, progress)
             readMedia(job.copy(since = since), settings, progressForChat(job.chat, Jobs.Work.PICTURES))
-            job.chat?.let { summarizeChat(it, since, settings, progressForChat(job.chat, Jobs.Work.MESSAGES)) }
+            job.chat?.let { summarizeChat(it, since, job.until, settings, progressForChat(job.chat, Jobs.Work.MESSAGES)) }
         } catch (e: CancellationException) {
             Log.i(TAG, "cancelled WhatsApp ${job.chat}")
         } catch (e: Throwable) {
@@ -481,10 +485,10 @@ class TranscribeService : Service() {
         }
     }
 
-    private fun summarizeChat(name: String, since: Long, settings: Settings, progress: (String, Float) -> Unit) {
+    private fun summarizeChat(name: String, since: Long, until: Long, settings: Settings, progress: (String, Float) -> Unit) {
         val modelFile = Models.summaryModelFile(this) ?: return
         val chat = Chats.load(this, name) ?: return
-        val messages = chat.messages.filter { it.time >= since }
+        val messages = chat.messages.filter { it.time in since..until }
         if (messages.isEmpty()) return
         val hebrew = Chats.isHebrew(messages)
         val profile = Profiles.load(this, name)

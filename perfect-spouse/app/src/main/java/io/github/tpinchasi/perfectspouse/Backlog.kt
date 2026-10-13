@@ -9,12 +9,10 @@ import android.util.Log
 
 /**
  * Work that waits: calls and chats saved before the summary model finished
- * downloading (transcribed already, as the speech model is in the APK), and
- * the past week's calls with the people chosen during setup.
+ * downloading (transcribed already, as the speech model is in the APK).
  */
 object Backlog {
     private const val TAG = "Backlog"
-    private const val WEEK_SEC = 7 * 24 * 3600L
 
     /** Transcribed calls of the people followed that have no summary yet. */
     private fun unsummarizedCalls(context: Context): List<Recording> {
@@ -45,22 +43,6 @@ object Backlog {
             return 0
         }
         return calls.size + chats.size
-    }
-
-    /** Calls from the past week with the people followed, not transcribed yet. */
-    fun pastWeek(context: Context): List<Recording> {
-        val s = Settings.load(context)
-        val since = System.currentTimeMillis() / 1000 - WEEK_SEC
-        return runCatching {
-            Recordings.list(context).filter { r ->
-                r.addedSec >= since && r.contact?.let(s::contactFor) != null && !Store.has(context, r) && Store.loadError(context, r) == null
-            }
-        }.getOrDefault(emptyList())
-    }
-
-    fun summarizePastWeek(context: Context) {
-        val ids = pastWeek(context).map { it.id }
-        if (ids.isNotEmpty()) TranscribeService.enqueue(context, ids, auto = true)
     }
 
     /** "הכול מוכן!", once, when the downloads finish after setup. */
