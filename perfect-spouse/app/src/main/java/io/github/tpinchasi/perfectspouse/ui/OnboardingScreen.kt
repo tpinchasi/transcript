@@ -121,7 +121,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                 page == "permissions" -> PermissionsOverview { next() }
                 page.startsWith("step:") -> {
                     val step = SetupStep.valueOf(page.removePrefix("step:"))
-                    SetupStepScreen(step, followedNames(context), onDone = { next() }, onSkip = { next() })
+                    SetupStepScreen(step, followedNames(context), onDone = { next() }, onSkip = { next() }, firstRun = true)
                 }
                 else -> DonePage {
                     Settings.update(context) { it.copy(onboarded = true) }

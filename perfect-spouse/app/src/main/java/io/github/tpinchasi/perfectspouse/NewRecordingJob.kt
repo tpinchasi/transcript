@@ -107,5 +107,6 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         NewRecordingJob.schedule(context)
         Reminders.rescheduleAll(context)
+        WhatsAppLink.start(context)
     }
 }

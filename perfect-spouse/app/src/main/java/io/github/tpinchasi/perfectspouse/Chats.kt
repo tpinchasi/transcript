@@ -25,7 +25,8 @@ import kotlin.math.abs
 data class VoiceNote(
     /** Length from the notification, if it said. */
     val seconds: Int?,
-    /** WhatsApp's file, once matched (so it isn't matched twice). */
+    /** WhatsApp's file, once matched (so it isn't matched twice); or, from
+     *  WhatsAppLink, what to fetch it with ("whatsapp:…"). */
     val source: String? = null,
     /** The copy in Chats.voiceDir. */
     val file: String? = null,
@@ -42,7 +43,8 @@ data class MediaNote(
     val kind: String,
     /** A document's file name, or a picture's caption, from the notification. */
     val name: String? = null,
-    /** WhatsApp's file, once matched (so it isn't matched twice). */
+    /** WhatsApp's file, once matched (so it isn't matched twice); or, from
+     *  WhatsAppLink, what to fetch it with ("whatsapp:…"). */
     val source: String? = null,
     /** The copy in Chats.mediaDir. */
     val file: String? = null,
@@ -67,6 +69,9 @@ data class ChatMessage(
     /** Brought in from before (the phone's SMS, a WhatsApp export: CatchUp),
      *  with the user's own messages, not from a notification. */
     val history: Boolean = false,
+    /** From WhatsApp as a linked device (WhatsAppLink), not a notification:
+     *  every message is there, the user's own too. */
+    val linked: Boolean = false,
 )
 
 /** A reminder from a summary of the messages between `from` and `to`
@@ -147,6 +152,7 @@ data class Chat(
                     put("text", m.text)
                     if (m.sms) put("sms", true)
                     if (m.history) put("history", true)
+                    if (m.linked) put("linked", true)
                     m.voice?.let { v ->
                         put("voice", JSONObject().apply {
                             put("seconds", v.seconds ?: JSONObject.NULL)
@@ -232,6 +238,7 @@ data class Chat(
                         },
                         m.optBoolean("sms"),
                         m.optBoolean("history"),
+                        m.optBoolean("linked"),
                     )
                 },
                 // One "summary" in chats saved before there were several.
@@ -440,12 +447,14 @@ object Chats {
     fun seen(context: Context): List<String> =
         prefs(context).all.entries.sortedByDescending { it.value as? Long ?: 0 }.map { it.key }
 
-    fun saw(context: Context, name: String, group: Boolean = false) {
+    /** `time`: when its last message was (WhatsApp's history comes all at once). */
+    fun saw(context: Context, name: String, group: Boolean = false, time: Long = System.currentTimeMillis()) {
+        if (group) groups(context).edit().putBoolean(name, true).apply()
         val p = prefs(context)
-        val e = p.edit().putLong(name, System.currentTimeMillis())
+        if (p.getLong(name, 0) >= time) return
+        val e = p.edit().putLong(name, time)
         seen(context).drop(MAX_SEEN).forEach { e.remove(it) }
         e.apply()
-        if (group) groups(context).edit().putBoolean(name, true).apply()
     }
 
     /** Who sent an SMS lately, not followed (names only, newest first):
@@ -527,10 +536,11 @@ object Chats {
     }
 
     /** Whether a voice message, picture or document from `since` on may
-     *  still get its file (WhatsApp is usually quick; this waits a little). */
+     *  still get its file (WhatsApp is usually quick; this waits a little):
+     *  WhatsApp's, or fetched by WhatsAppLink. */
     fun waitingForVoice(chat: Chat, since: Long): Boolean = chat.messages.any { m ->
         m.time >= since && System.currentTimeMillis() - m.time < VOICE_GRACE_MS &&
-            ((m.voice != null && m.voice.source == null && m.voice.error == null) ||
+            ((m.voice != null && m.voice.file == null && m.voice.error == null) ||
                 (m.media != null && m.media.file == null && m.media.error == null))
     }
 
@@ -556,6 +566,8 @@ object Chats {
     /** Documents the app can read: PDFs (page by page) and pictures. */
     private val READABLE_DOCUMENTS = IMAGE_EXTENSIONS + "pdf"
 
+    fun canRead(fileName: String): Boolean = fileName.substringAfterLast('.', "").lowercase() in READABLE_DOCUMENTS
+
     /**
      * Like [matchVoiceFiles], for pictures and documents: a document by its
      * name (from the notification), a picture by time — the received picture
@@ -563,14 +575,15 @@ object Chats {
      * message's. Pictures from chats that aren't followed land in the same
      * folder, so two arriving together could be swapped; the chat page shows
      * each picture, to see. Documents the app can't read (not a PDF or a
-     * picture) are skipped. Returns how many were matched.
+     * picture) are skipped. Ones from WhatsAppLink (a source already) are
+     * fetched instead. Returns how many were matched.
      */
     @Synchronized
     fun matchMediaFiles(context: Context): Int {
         if (!canReadVoiceFiles()) return 0
         val chats = all(context)
         val pending = chats.flatMap { c ->
-            c.messages.filter { it.media != null && it.media.file == null && it.media.error == null }.map { c.name to it }
+            c.messages.filter { it.media != null && it.media.source == null && it.media.file == null && it.media.error == null }.map { c.name to it }
         }.sortedBy { it.second.time }
         if (pending.isEmpty()) return 0
         val used = chats.flatMap { c -> c.messages.mapNotNull { it.media?.source } }.toHashSet()
@@ -582,7 +595,7 @@ object Chats {
         var matched = 0
         for ((name, m) in pending) {
             val media = m.media!!
-            if (!media.isImage && media.name != null && media.name.substringAfterLast('.', "").lowercase() !in READABLE_DOCUMENTS) {
+            if (!media.isImage && media.name != null && !canRead(media.name)) {
                 updateMessage(context, name, m) { it.copy(media = media.copy(error = "אפשר לקרוא רק תמונות וקובצי PDF")) }
                 continue
             }
@@ -656,8 +669,9 @@ object Chats {
         // What they are: WhatsApp, SMS, or both; from a service (a clinic, a
         // bank) rather than a person.
         val sms = messages.all { it.sms }
-        // Brought in with both sides (the phone's SMS, a WhatsApp export).
-        val whole = messages.all { it.history }
+        // Both sides: brought in (the phone's SMS, a WhatsApp export), or from
+        // WhatsApp as a linked device.
+        val whole = messages.all { it.history || it.linked }
         val kind = when {
             hebrew && sms -> "הודעות SMS"
             hebrew && messages.any { it.sms } -> "הודעות WhatsApp ו-SMS"

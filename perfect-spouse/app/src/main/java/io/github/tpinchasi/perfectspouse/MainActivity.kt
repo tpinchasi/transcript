@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
             Thread {
                 if (!Settings.load(app).onboarded) return@Thread
                 runCatching { Recent.prune(app) }
+                WhatsAppLink.start(app)
                 if (Models.started(app)) Models.ensureDownloads(app)
                 runCatching { NewRecordingJob.enqueuePending(app) }
                 val waiting = Backlog.summarizeWaiting(app)
@@ -105,6 +106,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         TranscribeService.createChannels(this)
         NewRecordingJob.schedule(this)
+        if (WhatsAppLink.active(this)) WhatsAppJob.schedule(this)
         handle(intent)
         startBackgroundWork(this)
         setContent { AppTheme { App(pending) } }

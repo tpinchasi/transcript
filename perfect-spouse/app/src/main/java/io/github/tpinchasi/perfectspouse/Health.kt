@@ -32,6 +32,8 @@ object Health {
         ALARMS("תזכורות בדקה המדויקת", "תזכורות עלולות להגיע באיחור"),
         AUTO_RECORD("הקלטה אוטומטית בסמסונג", "השיחה האחרונה לא הוקלטה"),
         SMS("הודעות SMS קודמות", "לא נוכל להביא הודעות SMS ישנות כשמוסיפים מישהו"),
+        /** Only a problem once linked and then dropped (WhatsAppLink): linking is up to the user. */
+        WHATSAPP_LINK("וואטסאפ מקושר", "וואטסאפ ניתק את האפליקציה — ההודעות נשמרות רק מההתראות"),
     }
 
     val AUDIO_PERMISSION: String =
@@ -50,12 +52,13 @@ object Health {
         Item.ALARMS -> Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
         Item.AUTO_RECORD -> prefs(context).getLong(NOT_RECORDED, 0) == 0L
         Item.SMS -> granted(context, Manifest.permission.READ_SMS)
+        Item.WHATSAPP_LINK -> WhatsAppLink.problem(context) == null
     }
 
     /** What's not working, most important first (the Today banner shows the
      *  first). `banner`: leaving out what the user put off for now. */
     fun problems(context: Context, banner: Boolean = false): List<Item> = listOf(
-        Item.NOTIFICATIONS, Item.RECORDINGS, Item.WHATSAPP, Item.AUTO_RECORD, Item.BATTERY, Item.FILES, Item.CALL_START, Item.ALARMS, Item.SMS,
+        Item.NOTIFICATIONS, Item.RECORDINGS, Item.WHATSAPP, Item.WHATSAPP_LINK, Item.AUTO_RECORD, Item.BATTERY, Item.FILES, Item.CALL_START, Item.ALARMS, Item.SMS,
     ).filter { !ok(context, it) && !(banner && postponed(context, it)) }
 
     /** Without these the app can't do its job: their banner can't be put off. */
@@ -104,7 +107,7 @@ object Health {
             Item.BATTERY -> Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
             Item.ALARMS -> if (Build.VERSION.SDK_INT >= 31) Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg) else null
             Item.AUTO_RECORD -> callSettingsIntent()
-            Item.RECORDINGS, Item.CALL_START, Item.SMS -> null
+            Item.RECORDINGS, Item.CALL_START, Item.SMS, Item.WHATSAPP_LINK -> null
         }
     }
 

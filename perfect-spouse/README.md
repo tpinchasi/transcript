@@ -13,7 +13,9 @@ the same requirements:
 - Speaker labels use sherpa-onnx.
 - Summaries, reminders and reading pictures use Gemma 4 E4B through llama.cpp.
 - Calls come from Samsung's call recorder.
-- WhatsApp messages come from WhatsApp's notifications.
+- WhatsApp messages come from WhatsApp's notifications, or, if the user
+  links it, from WhatsApp itself as a linked device
+  ([whatsmeow](https://github.com/tulir/whatsmeow), see below).
 
 Nothing is uploaded anywhere. What's different is that this app is for
 everyone, not for its developer:
@@ -39,8 +41,8 @@ a call, a WhatsApp summary and Settings with data loaded).
 ## Install
 
 Set up the Mac the way Call Transcripts needs it (see
-[../android/README.md](../android/README.md#install)). Connect the phone by
-USB, then:
+[../android/README.md](../android/README.md#install)), plus Go for the
+WhatsApp link (`brew install go`). Connect the phone by USB, then:
 
 ```bash
 ./deploy.sh
@@ -48,7 +50,8 @@ USB, then:
 
 This does four things:
 1. Makes the Hebrew speech model once, if Call Transcripts hasn't already.
-2. Builds the app with that model inside (about 850MB).
+2. Builds the app with that model inside (about 850MB). The build also
+   compiles the WhatsApp link (`whatsapp/`, Go) with gomobile.
 3. Installs the app.
 4. Copies Gemma over USB if it's on the Mac (`~/.cache/slm-models/`). This
    is much faster than downloading it on the phone.
@@ -100,8 +103,9 @@ on the Today screen and in Settings → "הכול עובד?" (`Health.kt`).
      which is granted at install.
    - **Calls:** call recordings and phone state, then a guide to turning on
      Samsung's auto-record.
-   - **WhatsApp and SMS:** notification access, reading SMS (only to bring in
-     earlier ones, see below), then All files access.
+   - **WhatsApp and SMS:** notification access, where to read WhatsApp from
+     (its notifications, or directly with WhatsApp linked: see below),
+     reading SMS (only to bring in earlier ones), then All files access.
      - If notification access comes back still off, the app explains Android
        13's "restricted setting" block for apps installed from a file, and how
        to lift it.
@@ -127,7 +131,8 @@ Settings is the gear icon in the top bar.
 - "חדש": new reminders of yours with no date, from the last two days ("לקנות
   חלב בדרך" usually comes without one)
 - events in the next week
-- "מה חדש": the past week's call and WhatsApp summaries
+- "מה חדש": the past week's call and WhatsApp summaries, without ones that
+  say nothing and brought no reminder (they stay on the person's page)
 
 **תזכורות (Reminders)** lists everyone's reminders, grouped as באיחור · היום ·
 מחר · השבוע · בהמשך · בלי תאריך, with completed ones at the bottom.
@@ -178,7 +183,10 @@ pictures and documents show what was read in them.
 **Settings** has:
 - "הכול עובד?": every permission and setting the app needs, with "לתקן"
 - your name and voice
-- whether to notify on new summaries
+- where to read WhatsApp from: its notifications, or directly (below)
+- whether to notify on new summaries. A summary that says nothing ("אין",
+  "לא התקבלו הודעות משמעותיות…") gets no notification, unless it brought a
+  reminder (`Summaries.saysNothing`).
 - privacy, with "delete all the data"
 - storage
 - help
@@ -296,6 +304,100 @@ for a day already gone isn't added (`Chats.merge`).
 Summaries of brought-in messages use the same summarizer as new ones; they
 weren't run here.
 
+## WhatsApp as a linked device
+
+WhatsApp's notifications miss a lot: the user's own replies, messages that
+came while the chat was open, and muted chats. They also don't carry voice
+messages or pictures, which are then looked for among WhatsApp's files.
+So the app can also be linked to WhatsApp the way WhatsApp Web is
+(`WhatsAppLink.kt`). It uses [whatsmeow](https://github.com/tulir/whatsmeow),
+a Go library for WhatsApp's linked-device protocol. It's in `whatsapp/`,
+bound for Android with gomobile (`whatsapp/build.sh`, run by Gradle).
+
+**Notifications or directly: the user chooses.** First-run setup asks,
+after notification access, and Settings → וואטסאפ can switch at any time
+(`Settings.whatsAppDirect`, `WhatsAppLink.setDirect`). Notifications are the
+default, and work as before. Choosing "ישירות מוואטסאפ" the first time links
+WhatsApp. Switching back to notifications keeps the link, disconnected, so
+switching to direct again needs no new code. Then what came in between
+arrives from WhatsApp. Messages already saved from their notifications
+aren't saved twice (`Chats.fresh`), while the user's own replies, which
+notifications never showed, are added. "לנתק את וואטסאפ" removes the link
+altogether.
+
+**Linking.** The user types their number. The app gets
+a pairing code from WhatsApp (`Wa.pairCode`), and WhatsApp shows a
+notification that opens where the code goes. QR codes don't work here: the
+app runs on the same phone as WhatsApp. The code is good for about two
+minutes, and "קוד חדש" gets another. The app then appears in WhatsApp's
+"Linked devices".
+
+**Once linked:**
+- Every message of the people followed is saved, both sides, with the
+  sender's name as saved on the phone. The summary is told it has the
+  whole conversation (`ChatMessage.linked`), not only what came as
+  notifications.
+- Voice messages, pictures and PDFs are fetched from WhatsApp
+  (`downloadPending`). They no longer need All files access or matching to
+  WhatsApp's files. A document the app can't read is marked so. A
+  document's caption becomes a message of its own, since the summary reads a
+  document by its text.
+- Replies carry what they answer ("כן [בתגובה ל: …]"). Polls, WhatsApp
+  events, locations and contact cards become a line of text. Reactions,
+  stickers, edits and deletions are skipped, so an edited message keeps its
+  first wording.
+- WhatsApp's notifications are no longer read for messages. They only wake
+  the link, and still hide the notifications of chats followed "quietly". SMS
+  are read from notifications as before.
+- Chats are matched to the people followed by name, or by the number
+  picked from the contacts. Chats seen this way, but not followed, are
+  offered in "להוסיף" as before.
+
+**History.** A newly linked device gets history from the phone. The app
+asks for a year (`HistoryDays`), the furthest back "bring in" goes. It
+waits up to 90 seconds for the contact names to arrive first, so chats
+aren't saved under numbers. History is kept like messages of chats not
+followed (`Recent`), for a month from when it arrived, however old it is.
+For that month, adding someone can bring in up to a year of their WhatsApp.
+After that, it's the last month, as without the link.
+
+**The connection.** It runs in the app's process, which notification access
+keeps alive. The app doesn't send messages or read receipts, and doesn't
+appear online. Appearing online would stop the phone's notifications, and
+the app uses those to wake the link. A WhatsApp notification connects it if
+the phone dropped the connection, and keeps the phone awake for a minute
+while what came arrives. `WhatsAppJob` checks the link every 15 minutes
+when there's a network. What came while it was disconnected arrives on
+reconnecting, because WhatsApp keeps it for linked devices.
+
+**When it stops.** The link can stop if WhatsApp unlinks the app (from the
+phone, or after a long time offline), refuses the connection for a while,
+or the bundled whatsmeow gets too old. In each case the app goes back to
+reading notifications. It tells the user once a day, and shows "וואטסאפ
+מקושר" under "לתקן" (`Health.Item.WHATSAPP_LINK`). After a temporary ban,
+it unlinks itself. Settings → וואטסאפ → "לנתק" unlinks, and "delete all the
+data" unlinks too.
+
+**Risks, told to the user before linking.** This isn't an official
+WhatsApp API. WhatsApp can drop the link, and it has temporarily banned
+accounts that use unofficial clients. The setup screen says so in a
+sentence, and linking is optional.
+
+**Tested:**
+- In Go: message conversion, against whatsmeow's own types
+  (`whatsapp/events_test.go`).
+- In Kotlin: the app's side (`WhatsAppLinkTest`).
+- The AAR builds and the app compiles with it.
+
+Not yet tried: linking a real WhatsApp account on a phone, and how long the
+connection lasts in the background.
+
+**Not done yet:**
+- Asking the phone for older history on demand (whatsmeow's
+  `BuildHistorySyncRequest`), for adding someone more than a month after
+  linking.
+- Applying edits and deletions.
+
 ## Personal details ("כדאי לזכור")
 
 The tracking goes beyond requests. Each summary has a fourth section,
@@ -359,6 +461,7 @@ the flag clears when a recording turns up or the user taps "הפעלתי".
 Two problems are told by notification even with the app closed, at most once
 a day:
 - WhatsApp notification access was turned off (`MessageListener.onListenerDisconnected`).
+- WhatsApp unlinked the app, if it was linked (`WhatsAppLink`).
 - A voice message or picture came in without All files access.
 
 The app is in Hebrew even on a phone set to another language. Its locale is
@@ -383,6 +486,8 @@ The UX review suggested these follow-ups:
 - `Backlog.kt`: work that waited for the models.
 - `CatchUp.kt`, `Recent.kt`, `SmsInbox.kt`, `ChatImport.kt`,
   `WhatsAppExport.kt`: bringing in what was said before (above).
+- `WhatsAppLink.kt`, `ui/LinkWhatsApp.kt`, and `whatsapp/` (Go): WhatsApp as
+  a linked device (above).
 - `People.kt`: the people-centered views over the stores.
 - `Reminders.kt`: alarms and notifications.
 - `Dates.kt`: Hebrew dates.

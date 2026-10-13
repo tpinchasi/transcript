@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,7 +85,9 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
     var period by rememberSaveable { mutableStateOf(CatchUp.Period.WEEK) }
     // Bumped when something that changes what's found was allowed or picked.
     var tick by remember { mutableIntStateOf(0) }
-    val found by produceState<CatchUp.Found?>(null, period, tick) {
+    // WhatsApp's history may be coming in (just linked): count again as it does.
+    val historyComing by io.github.tpinchasi.perfectspouse.WhatsAppLink.historyProgress.collectAsState()
+    val found by produceState<CatchUp.Found?>(null, period, tick, historyComing) {
         value = null
         value = withContext(Dispatchers.IO) { CatchUp.find(context, names, period.since()) }
     }
@@ -183,12 +186,9 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
 /** "מהיום", "מאתמול", "מיום שלישי", "מ-15.10". */
 private fun fromDay(ms: Long): String = Dates.dayTitle(ms).let { if (it.first().isDigit()) "מ-$it" else "מ$it" }
 
-/** Since when WhatsApp messages are kept (Recent): this version's install, at most a month back. */
-private fun keptFrom(context: Context): Long {
-    val now = System.currentTimeMillis()
-    val since = Recent.keptSince(context).takeIf { it > 0 } ?: now
-    return maxOf(since, now - Recent.DAYS * 24 * 3600_000L)
-}
+/** Since when WhatsApp messages are kept (Recent): this version's install,
+ *  at most a month back, or WhatsApp's history while it's kept. */
+private fun keptFrom(context: Context): Long = Recent.keptFrom(context)
 
 @Composable
 private fun FoundRow(icon: ImageVector, text: String, note: String? = null, action: (@Composable () -> Unit)? = null) {

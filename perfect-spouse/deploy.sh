@@ -8,7 +8,8 @@
 #
 # Needs what Call Transcripts needs (see ../android/README.md): the Android
 # SDK, USB debugging on the phone, and whisper-cpp from Homebrew (to make the
-# phone-sized Hebrew model once).
+# phone-sized Hebrew model once). And Go, for the WhatsApp link (whatsapp/):
+# brew install go.
 #
 # The app downloads its other models (6.1GB) by itself on first start. If
 # they're on this Mac already, they're copied over USB instead, which is
@@ -64,6 +65,7 @@ ok "Hebrew model ready"
 
 # 3. Build + install
 if [[ $BUILD -eq 1 ]]; then
+  command -v go >/dev/null || [[ -x /opt/homebrew/bin/go ]] || die "Go not found (for the WhatsApp link): brew install go"
   info "building (the first build downloads dependencies and compiles the engine: a few minutes)..."
   ./gradlew assembleRelease --console=plain -q
 fi

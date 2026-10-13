@@ -154,6 +154,8 @@ fun MessagesScreen(name: String, to: Long) {
                         when {
                             c.service && name !in Settings.load(context).autoContacts -> "נשמרות רק הודעות עם תור, מועד או תשלום — לא קודי אימות ולא פרסומות."
                             c.service -> "נשמרות כל הודעות ה-SMS שלהם."
+                            io.github.tpinchasi.perfectspouse.WhatsAppLink.active(context) && !c.service ->
+                                "וואטסאפ מחובר: נשמרות כל ההודעות, גם מה שענית."
                             c.messages.any { it.history } -> "כולל הודעות שהובאו מלפני כן, מה-SMS בטלפון או מייצוא של וואטסאפ. " +
                                 "מעבר להן נשמרות רק הודעות שמופיעה עליהן התראה."
                             else -> "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ."

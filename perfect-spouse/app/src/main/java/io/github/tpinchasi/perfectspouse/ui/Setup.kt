@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import io.github.tpinchasi.perfectspouse.Health
 import io.github.tpinchasi.perfectspouse.Settings
+import io.github.tpinchasi.perfectspouse.WhatsAppLink
 import kotlinx.coroutines.delay
 
 /** The things the app needs from the phone, one screen each, in the order
@@ -59,6 +60,7 @@ enum class SetupStep(val items: List<Health.Item>) {
     CALLS(listOf(Health.Item.RECORDINGS, Health.Item.CALL_START)),
     AUTO_RECORD(listOf(Health.Item.AUTO_RECORD)),
     WHATSAPP(listOf(Health.Item.WHATSAPP)),
+    WHATSAPP_LINK(listOf(Health.Item.WHATSAPP_LINK)),
     SMS(listOf(Health.Item.SMS)),
     FILES(listOf(Health.Item.FILES)),
     BATTERY(listOf(Health.Item.BATTERY));
@@ -72,15 +74,17 @@ enum class SetupStep(val items: List<Health.Item>) {
 val SETUP_GROUPS = listOf(
     "תזכורות" to listOf(SetupStep.NOTIFICATIONS, SetupStep.ALARMS),
     "שיחות" to listOf(SetupStep.CALLS, SetupStep.AUTO_RECORD),
-    "וואטסאפ ו-SMS" to listOf(SetupStep.WHATSAPP, SetupStep.SMS, SetupStep.FILES),
+    "וואטסאפ ו-SMS" to listOf(SetupStep.WHATSAPP, SetupStep.WHATSAPP_LINK, SetupStep.SMS, SetupStep.FILES),
     "עבודה ברקע" to listOf(SetupStep.BATTERY),
 )
 
 /** Whether a step is done: granted, or (auto-record, which can't be checked)
- *  the user said so, or recordings are turning up. */
+ *  the user said so, or recordings are turning up. Linking WhatsApp is up
+ *  to the user: done once linked, or declined. */
 fun stepOk(context: android.content.Context, step: SetupStep): Boolean = when (step) {
     SetupStep.AUTO_RECORD -> Health.ok(context, Health.Item.AUTO_RECORD) &&
         (Health.recordingsSeenRecently(context) || context.getSharedPreferences("onboarding", 0).getBoolean("autoRecordConfirmed", false))
+    SetupStep.WHATSAPP_LINK -> WhatsAppLink.problem(context) == null && (WhatsAppLink.linked(context) || WhatsAppLink.declined(context))
     else -> step.items.all { Health.ok(context, it) }
 }
 
@@ -90,8 +94,13 @@ fun stepOk(context: android.content.Context, step: SetupStep): Boolean = when (s
  * Checked again whenever the user comes back from Android's settings; once
  * it's done, a check mark, and on to the next after a moment.
  */
+/** `firstRun`: in first-run setup, not from "לתקן". */
 @Composable
-fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String = "לדלג") {
+fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String = "לדלג", firstRun: Boolean = false) {
+    if (step == SetupStep.WHATSAPP_LINK) {
+        LinkWhatsAppStep(onDone, onSkip, skipLabel, chooseFirst = firstRun)
+        return
+    }
     val context = LocalContext.current
     val refresh = rememberRefresh()
     var tick by remember { mutableStateOf(0) }
@@ -258,6 +267,8 @@ private fun copyFor(step: SetupStep, names: String): StepCopy = when (step) {
             "במסך שייפתח: לבחור ב״שמתי לב״ ולהפעיל.",
         denied = "בלי זה לא נוכל לסכם הודעות מוואטסאפ ומ-SMS.",
     )
+    // Its own screen (LinkWhatsAppStep).
+    SetupStep.WHATSAPP_LINK -> StepCopy(Icons.Default.Forum, "לחבר את וואטסאפ", "")
     SetupStep.SMS -> StepCopy(
         Icons.Default.Sms, "הודעות SMS קודמות",
         "כשמוסיפים מישהו, אפשר להביא גם את מה שכבר שלח ב-SMS — למשל תור שנקבע לפני שבוע. בשביל זה צריך אישור לקרוא הודעות SMS.",

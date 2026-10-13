@@ -27,6 +27,13 @@ object People {
             is Messages -> "w$person\u0001${summary.from}\u0001${summary.to}"
         }
 
+        /** Its summary says nothing ("אין") and brought the user no reminder:
+         *  not notified (TranscribeService.notifySummary), nor in "מה חדש". */
+        val saysNothing: Boolean get() = when (this) {
+            is Call -> newTasks == 0 && transcript?.summary?.let { Summaries.saysNothing(it.text) } == true
+            is Messages -> newTasks == 0 && Summaries.saysNothing(summary.text)
+        }
+
         /**
          * A call: transcribed (`transcript`), or not yet (`error` if that
          * failed). `recording.id` < 0: the recording itself is gone.
@@ -156,6 +163,7 @@ object People {
 
     /** Everything, for everyone ("למחוק את כל המידע"); the models stay. */
     fun deleteAll(context: Context) {
+        WhatsAppLink.forget(context)
         Chats.all(context).forEach { Chats.delete(context, it.name); ChatSummaryJob.cancel(context, it.name) }
         File(context.filesDir, "transcripts").deleteRecursively()
         File(context.filesDir, "voice.json").delete()

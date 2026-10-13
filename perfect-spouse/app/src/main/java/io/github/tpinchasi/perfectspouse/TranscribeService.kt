@@ -399,7 +399,7 @@ class TranscribeService : Service() {
         val progress = progressForChat(job.chat, Jobs.Work.VOICE)
         try {
             progress("מחפשים הודעות קוליות…", 0f)
-            if (Chats.matchVoiceFiles(this) + Chats.matchMediaFiles(this) > 0) Jobs.changes.value++
+            if (Chats.matchVoiceFiles(this) + Chats.matchMediaFiles(this) + WhatsAppLink.downloadPending(this) > 0) Jobs.changes.value++
             // Automatic: everything after the last summary (the watermark).
             val since = if (job.auto && job.chat != null) (Chats.load(this, job.chat)?.watermark ?: 0L) + 1 else job.since
             val chat = job.chat?.let { Chats.load(this, it) }
@@ -652,16 +652,19 @@ class TranscribeService : Service() {
         notifySummary("סיכום שיחה · " + Dates.bidi(person), summary.text, newTasks, openAppIntent(recording), recording.id.toInt() + 1000)
     }
 
+    /** Not for a summary that says nothing ("אין"), unless it brought reminders: then those. */
     private fun notifySummary(title: String, summary: String, newTasks: Int, open: PendingIntent, id: Int) {
         if (!Settings.load(this).notifySummaries) return
-        val first = Summaries.firstSentence(summary)
+        val nothing = Summaries.saysNothing(summary)
+        if (nothing && newTasks == 0) return
         val tasks = if (newTasks == 0) null else Dates.plural(newTasks, "תזכורת חדשה", "2 תזכורות חדשות", "{n} תזכורות חדשות")
+        val first = if (nothing) tasks!! else Summaries.firstSentence(summary)
         val n = Notification.Builder(this, CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(getColor(R.color.launcher_bg))
             .setContentTitle(title)
             .setContentText(first)
-            .setStyle(Notification.BigTextStyle().bigText(listOfNotNull(first, tasks).joinToString("\n")))
+            .setStyle(Notification.BigTextStyle().bigText(listOfNotNull(first, tasks.takeUnless { nothing }).joinToString("\n")))
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()

@@ -1,0 +1,249 @@
+package io.github.tpinchasi.perfectspouse.ui
+
+import android.content.Intent
+import android.util.Log
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.tpinchasi.perfectspouse.WhatsAppLink
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** How long WhatsApp takes a pairing code (whatsmeow: about 160 seconds). */
+private const val CODE_MS = 150_000L
+
+/**
+ * Linking WhatsApp as a linked device (WhatsAppLink): what it gives and what
+ * it means, the user's number, then the code to type in WhatsApp. WhatsApp
+ * shows a notification that leads to where the code goes; done once it's
+ * typed. `chooseFirst` (first-run setup): asks first whether to read WhatsApp
+ * from its notifications or directly; from "לתקן" and Settings, directly was
+ * chosen already.
+ */
+@Composable
+fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, chooseFirst: Boolean = false) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    var phone by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf<String?>(null) }
+    var codeAt by rememberSaveable { mutableLongStateOf(0L) }
+    var asking by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val linkedNow by WhatsAppLink.linkedNow.collectAsState()
+    val pairError by WhatsAppLink.pairError.collectAsState()
+    val problem = remember { WhatsAppLink.problem(context) }
+    val linked = linkedNow || (WhatsAppLink.linked(context) && problem == null)
+
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { WhatsAppLink.prepare(context) } }
+    LaunchedEffect(linkedNow) {
+        if (linkedNow && code != null) {
+            delay(2500)
+            onDone()
+        }
+    }
+    if (code != null && !linked) Ticker(1000) { now = System.currentTimeMillis() }
+
+    fun ask() {
+        if (WhatsAppLink.international(phone) == null) {
+            error = "צריך את המספר המלא, למשל 050-1234567"
+            return
+        }
+        asking = true
+        error = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { WhatsAppLink.pairCode(context, phone) } }
+            asking = false
+            result.onSuccess {
+                code = it
+                codeAt = System.currentTimeMillis()
+                now = codeAt
+            }.onFailure {
+                Log.w("LinkWhatsApp", "no pairing code", it)
+                error = "לא הצלחנו לקבל קוד מוואטסאפ. כדאי לבדוק שיש אינטרנט ולנסות שוב."
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        BigIcon(Icons.Default.Link)
+        when {
+            linked -> {
+                Text("וואטסאפ מחובר", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "מעכשיו נשמרות כל ההודעות מהאנשים שבחרת, גם מה שענית. וואטסאפ שולח עכשיו גם הודעות קודמות — " +
+                        "כשמוסיפים מישהו אפשר להביא אותן.",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                    Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.tertiary)
+                    Spacer(Modifier.width(8.dp))
+                    Text("מחובר", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.tertiary)
+                }
+                if (code == null) Button(onClick = onDone, Modifier.fillMaxWidth()) { Text("סגירה") }
+            }
+            code != null -> {
+                val expired = now - codeAt > CODE_MS
+                Text("להקליד את הקוד בוואטסאפ", style = MaterialTheme.typography.headlineSmall)
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(
+                        code!!, Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Monospace, letterSpacing = 4.sp),
+                        color = if (expired) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Text(
+                    "1. תופיע התראה מוואטסאפ על קישור מכשיר חדש — לגעת בה\n2. להקליד את הקוד",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                    Text(
+                        "לא הופיעה התראה? בוואטסאפ: ⋮ ← מכשירים מקושרים ← קישור מכשיר ← ״קישור באמצעות מספר טלפון״.",
+                        Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                pairError?.let {
+                    Text("הקישור לא הצליח. אפשר לבקש קוד חדש ולנסות שוב.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (expired) {
+                    Text("הקוד כבר לא בתוקף.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    Button(onClick = ::ask, enabled = !asking, modifier = Modifier.fillMaxWidth()) { Text("קוד חדש") }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text("מחכים לוואטסאפ…", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { clipboard.setText(AnnotatedString(code!!.replace("-", ""))) }) { Text("להעתיק את הקוד") }
+                        OutlinedButton(onClick = {
+                            context.packageManager.getLaunchIntentForPackage("com.whatsapp")?.let {
+                                runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            }
+                        }) { Text("לפתוח את וואטסאפ") }
+                    }
+                }
+                TextButton(onClick = { code = null }, Modifier.align(Alignment.CenterHorizontally)) { Text("לשנות את המספר") }
+            }
+            else -> {
+                var direct by rememberSaveable { mutableStateOf(!chooseFirst) }
+                if (chooseFirst) {
+                    Text("מאיפה לקרוא את הודעות הוואטסאפ?", style = MaterialTheme.typography.headlineSmall)
+                    WhatsAppModeOptions(direct) { direct = it }
+                    Text("אפשר לשנות בכל רגע בהגדרות.", style = MaterialTheme.typography.bodyMedium)
+                    if (!direct) {
+                        Button(onClick = { WhatsAppLink.decline(context); onSkip() }, Modifier.fillMaxWidth()) { Text("להמשיך") }
+                        return@Column
+                    }
+                } else {
+                    Text("לקרוא ישירות מוואטסאפ", style = MaterialTheme.typography.headlineSmall)
+                    problem?.let { Text("$it.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge) }
+                    Text(DIRECT, style = MaterialTheme.typography.bodyLarge)
+                }
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                    Text(
+                        "ההודעות נשארות בטלפון. אנחנו לא שולחים הודעות ולא מסמנים אותן כנקראו. " +
+                            "זה לא חיבור רשמי של וואטסאפ: הוא עלול להתנתק (ואז נחזור לשמור מההתראות), " +
+                            "ויש סיכון קטן שוואטסאפ יחסום את החשבון לזמן מה.",
+                        Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    OutlinedTextField(
+                        phone, { phone = it; error = null }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("מספר הטלפון שלך בוואטסאפ") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        isError = error != null,
+                    )
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                Button(onClick = ::ask, enabled = !asking && phone.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                    Text(if (asking) "מבקשים קוד…" else "לקבל קוד")
+                }
+                if (!chooseFirst) TextButton(onClick = { WhatsAppLink.decline(context); onSkip() }, Modifier.align(Alignment.CenterHorizontally)) {
+                    Text(if (problem != null) "להמשיך מההתראות" else skipLabel)
+                }
+            }
+        }
+    }
+}
+
+private const val NOTIFICATIONS = "בלי חיבור לוואטסאפ. נשמר מה שמופיע כהתראה בטלפון — חסרים מה שענית, צ׳אטים מושתקים " +
+    "והודעות שהגיעו כשהצ׳אט היה פתוח."
+private const val DIRECT = "מחברים את וואטסאפ כמו ״וואטסאפ ווב״, ונשמרות כל ההודעות מהאנשים שבחרת — גם מה שענית — " +
+    "עם הודעות קוליות ותמונות. אפשר להביא גם הודעות מהשנה האחרונה."
+
+/** The two ways to read WhatsApp (WhatsAppLink.setDirect): first-run setup and Settings. */
+@Composable
+fun WhatsAppModeOptions(direct: Boolean, onChoose: (Boolean) -> Unit) {
+    Column(Modifier.selectableGroup()) {
+        ModeOption(!direct, "מההתראות", NOTIFICATIONS) { onChoose(false) }
+        ModeOption(direct, "ישירות מוואטסאפ", DIRECT) { onChoose(true) }
+    }
+}
+
+@Composable
+private fun ModeOption(selected: Boolean, title: String, body: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected, onClick = onClick, role = Role.RadioButton).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

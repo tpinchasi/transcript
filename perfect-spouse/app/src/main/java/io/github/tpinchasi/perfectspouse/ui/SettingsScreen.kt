@@ -36,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,7 @@ import io.github.tpinchasi.perfectspouse.Reminders
 import io.github.tpinchasi.perfectspouse.Settings
 import io.github.tpinchasi.perfectspouse.Store
 import io.github.tpinchasi.perfectspouse.TranscribeService
+import io.github.tpinchasi.perfectspouse.WhatsAppLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -75,6 +77,12 @@ fun SettingsScreen() {
     var name by remember { mutableStateOf(MyVoice.load(context).name) }
     var recording by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmUnlink by remember { mutableStateOf(false) }
+    val linked = remember(refresh) { WhatsAppLink.linked(context) }
+    // As chosen, once linked (WhatsAppLink.active, but shown even when it's down).
+    val direct = remember(refresh) { linked && WhatsAppLink.direct(context) }
+    val linkState by WhatsAppLink.state.collectAsState()
+    val historyComing by WhatsAppLink.historyProgress.collectAsState()
     val storage by loaded(refresh, 0L to 0L) { People.storage(context) }
     val scope = rememberCoroutineScope()
 
@@ -98,7 +106,7 @@ fun SettingsScreen() {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             SectionTitle("הכול עובד?")
-            Health.Item.entries.forEach { item ->
+            Health.Item.entries.filter { it != Health.Item.WHATSAPP_LINK || !Health.ok(context, it) }.forEach { item ->
                 val ok = remember(refresh, item) { if (item == Health.Item.AUTO_RECORD) stepOk(context, SetupStep.AUTO_RECORD) else Health.ok(context, item) }
                 ListItem(
                     headlineContent = { Text(item.title) },
@@ -131,6 +139,26 @@ fun SettingsScreen() {
                     nav.tell("הקול שלך נמחק")
                 }) { Text("למחוק את הקול שלי") }
             }
+
+            SectionTitle("וואטסאפ")
+            Text("מאיפה לקרוא את ההודעות", style = MaterialTheme.typography.titleSmall)
+            // Directly needs the link: the first time, through linking.
+            WhatsAppModeOptions(direct) { on ->
+                if (on && !linked) nav.fix(SetupStep.WHATSAPP_LINK) else if (on != direct) WhatsAppLink.setDirect(context, on)
+            }
+            val linkStatus = listOfNotNull(
+                WhatsAppLink.problem(context)?.let { "$it." },
+                when {
+                    !linked -> null
+                    !direct -> "וואטסאפ עדיין מקושר, אז אפשר לחזור לקריאה ישירה בלי קוד."
+                    linkState == WhatsAppLink.State.CONNECTED ->
+                        "מחובר" + (WhatsAppLink.phone(context)?.let { " · " + io.github.tpinchasi.perfectspouse.Dates.bidi("+$it") } ?: "")
+                    else -> "כרגע לא מחובר — מתחבר לבד כשיש אינטרנט."
+                },
+                historyComing?.takeIf { direct }?.let { "מביאים הודעות קודמות מוואטסאפ… $it%" },
+            )
+            if (linkStatus.isNotEmpty()) SmallNote(linkStatus.joinToString("\n"))
+            if (linked) TextButton(onClick = { confirmUnlink = true }) { Text("לנתק את וואטסאפ") }
 
             SectionTitle("SMS")
             ListItem(
@@ -174,7 +202,8 @@ fun SettingsScreen() {
             Text(PRIVACY, style = MaterialTheme.typography.bodyMedium)
             Text("הודעות מאנשים שלא הוספת", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
             Text(
-                "נשמרות חודש ונמחקות, ולא מסוכמות. כך, כשמוסיפים מישהו, אפשר להביא גם את מה שכבר כתב.",
+                "נשמרות חודש ונמחקות, ולא מסוכמות. כך, כשמוסיפים מישהו, אפשר להביא גם את מה שכבר כתב. " +
+                    "כשמחברים את וואטסאפ, גם ההודעות הקודמות שוואטסאפ שולח (עד שנה אחורה) נשמרות חודש ונמחקות.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             TextButton(onClick = {
@@ -199,8 +228,9 @@ fun SettingsScreen() {
             )
             Text("למה חלק מההודעות בוואטסאפ חסרות?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
             Text(
-                "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ. " +
-                    "את כל הצ׳אט אפשר להביא בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← ״שמתי לב״.",
+                if (direct) "ההודעות נקראות ישירות מוואטסאפ, אז נשמרות כולן. הודעות מלפני שחיברת אפשר להביא בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← ״שמתי לב״."
+                else "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ. " +
+                    "כדי שיישמרו כל ההודעות, אפשר לקרוא אותן ישירות מוואטסאפ (למעלה). את כל הצ׳אט אפשר להביא גם בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← ״שמתי לב״.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             SmallNote("גרסה ${BuildConfig.VERSION_NAME}")
@@ -211,6 +241,16 @@ fun SettingsScreen() {
     if (recording) VoiceRecordDialog {
         recording = false
         voice = MyVoice.load(context)
+    }
+    if (confirmUnlink) ConfirmDialog(
+        "לנתק את וואטסאפ?",
+        "האפליקציה תצא מ״מכשירים מקושרים״ בוואטסאפ, וההודעות יישמרו מההתראות. כדי לחזור לקריאה ישירה יהיה צריך קוד חדש.",
+        "לנתק", onDismiss = { confirmUnlink = false },
+    ) {
+        scope.launch {
+            withContext(Dispatchers.IO) { WhatsAppLink.unlink(context) }
+            nav.tell("וואטסאפ נותק")
+        }
     }
     if (confirmDelete) ConfirmDialog(
         "למחוק את כל המידע?",

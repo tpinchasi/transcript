@@ -26,6 +26,9 @@ import android.util.Log
  * itself. Voice messages arrive as "🎤 Voice message (0:12)"; their audio
  * is found and transcribed afterwards (Chats.matchVoiceFiles), with the
  * summary that follows when the chat goes quiet (ChatSummaryJob).
+ *
+ * With WhatsApp linked (WhatsAppLink), its messages come from there, all of
+ * them: its notifications only wake the link up. SMS still come from here.
  */
 class MessageListener : NotificationListenerService() {
     companion object {
@@ -66,6 +69,7 @@ class MessageListener : NotificationListenerService() {
         connected = this
         readShowing()
         runCatching { Recent.prune(this) }
+        WhatsAppLink.start(this)
     }
 
     private fun readShowing() {
@@ -189,7 +193,13 @@ class MessageListener : NotificationListenerService() {
             }
         }
         val settings = Settings.load(this)
-        val name = settings.contactFor(title) ?: run {
+        val followed = settings.contactFor(title)
+        if (WhatsAppLink.active(this)) {
+            WhatsAppLink.wake(this)
+            if (followed != null && followed in settings.quietChats) cancelNotification(sbn.key)
+            return
+        }
+        val name = followed ?: run {
             // Not followed: kept a month, in case they're added (Recent).
             Chats.saw(this, title, group)
             Recent.add(this, title, messages)
