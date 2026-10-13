@@ -30,7 +30,7 @@ object Summaries {
         val points = if (pointsAt < 0) emptyList() else {
             val end = if (shortAt > pointsAt) shortAt else lines.size
             (listOf(label(lines[pointsAt], POINTS)!!) + lines.subList(pointsAt + 1, end)).map(::clean)
-                .filter { it.isNotEmpty() && it.lowercase() !in setOf("אין", "none", "אין.", "none.") }
+                .filter { it.isNotEmpty() && !Chats.isNothing(it) }
         }
         return Parsed(short, points)
     }

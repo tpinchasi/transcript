@@ -254,4 +254,13 @@ class ChatsTest {
         assertEquals(MediaNote("document", "invite.pdf"), Chats.message(0, "אמא", "📄 invite.pdf (2 pages)").media)
         assertNull(Chats.message(0, "אמא", "שלום").media)
     }
+
+    @Test
+    fun nothingHoweverWritten() {
+        for (none in listOf("\"אין\"", "“אין”", "אין תזכורות.", "- (אין)", "אני: אין", "**אין**", "None.", "\"None\"", "- אין אירועים")) {
+            assertEquals(none, emptyList<ParsedTask>(), Chats.parseTasks("**בקצרה:** שלום.\n**אירועים:** אין\n**תזכורות:**\n$none").second)
+        }
+        // A real reminder that starts with the word stays.
+        assertEquals(1, Chats.parseTasks("**תזכורות:**\n- אני: לבדוק אם אין חוב בבנק").second.size)
+    }
 }

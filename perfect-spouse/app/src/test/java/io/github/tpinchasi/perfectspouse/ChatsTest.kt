@@ -291,3 +291,26 @@ class ChatsTest {
         assertNull(Chats.message(0, "אמא", "שלום").media)
     }
 }
+
+class NothingTest {
+    @Test
+    fun theModelSayingThereIsNothingIsNoReminder() {
+        val reply = """
+            **בקצרה:** דיברנו על השבוע.
+            **אירועים:** "אין"
+            **תזכורות:**
+            - אני: אין
+            - "אין"
+            - אין תזכורות.
+            - —
+            - אני: אין לשכוח להביא חלב
+            **לזכור:** אין פרטים חדשים
+        """.trimIndent()
+        val tasks = Chats.parseTasks(reply).second
+        assertEquals(listOf("אין לשכוח להביא חלב"), tasks.map { it.what })
+        assertEquals(emptyList<String>(), Chats.parseNotes(reply))
+        assert(!Chats.isNothing("אין חלב בבית"))
+        assert(Chats.isNothing("None."))
+        assert(Chats.isNothing("No new reminders"))
+    }
+}

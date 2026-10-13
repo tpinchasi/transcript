@@ -244,6 +244,7 @@ data class Chat(
                         )
                     }
                 },
+                // "אין" saved as a reminder or a detail before Chats.isNothing caught every form of it.
                 tasks = List(tasks.length()) { i ->
                     val t = tasks.getJSONObject(i)
                     ChatTask(
@@ -254,11 +255,11 @@ data class Chat(
                         if (t.isNull("at")) null else t.optLong("at"),
                         t.optBoolean("timed"),
                     )
-                },
+                }.filterNot { Chats.isNothing(it.what) },
                 notes = List(notes.length()) { i ->
                     val n = notes.getJSONObject(i)
                     PersonNote(n.getString("text"), n.getLong("time"), n.optString("source"), n.optLong("id"))
-                },
+                }.filterNot { Chats.isNothing(it.text) },
             )
         }
     }
@@ -810,7 +811,19 @@ object Chats {
     private val HEADINGS = listOf("תזכורות", "משימות", "Reminders", "Tasks")
     private val EVENT_HEADINGS = listOf("אירועים", "Events")
     private val NOTE_HEADINGS = listOf("לזכור", "To remember")
-    private val NONE = setOf("אין", "none", "אין.", "none.")
+    /** The model saying there's nothing — as asked, "אין", but also quoted
+     *  ("\"אין\""), with a word ("אין תזכורות."), or for someone ("אני: אין"). */
+    private val NOTHING = Regex(
+        """(?:אין|ללא|none|nothing|n/?a)(?:\s+(?:תזכורות|משימות|אירועים|פרטים|בקשות|כאלה|כאלו|מיוחד\S*|חדש\S*|נוספ\S*|reminders?|tasks?|events?|details?|new|more))*""" +
+            """|no\s+(?:new\s+)?(?:reminders?|tasks?|events?|details?)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Whether a line the model wrote says there's nothing (or is only punctuation). */
+    fun isNothing(line: String): Boolean {
+        val t = line.filter { it.isLetterOrDigit() || it.isWhitespace() || it == '/' }.trim().replace(Regex("""\s+"""), " ")
+        return t.isEmpty() || NOTHING.matches(t)
+    }
 
     private fun heading(l: String, names: List<String>) = l.trimStart('*', ' ', '#').let { t -> names.any { t.startsWith(it, ignoreCase = true) } }
 
@@ -820,7 +833,7 @@ object Chats {
         val first = lines[start].substringAfter(":", "").trim().trim('*').trim()
         val body = listOf(first) + lines.drop(start + 1).takeWhile { !it.trimStart().startsWith("**") }
         return body.map { it.trim().trimStart('-', '*', '•', ' ').replace(Regex("""^\d+[.)]\s*"""), "").replace("**", "").trim() }
-            .filter { it.isNotEmpty() && it.lowercase() !in NONE }
+            .filter { it.isNotEmpty() && !isNothing(it) }
     }
 
     /** The personal details in the model's reply ("- detail" lines under
@@ -865,7 +878,7 @@ object Chats {
                         else -> ParsedTask("", line, due, timed)
                     }
                 }
-                .filter { it.what.isNotEmpty() }
+                .filter { it.what.isNotEmpty() && !isNothing(it.what) }
         }
         return summary to tasks
     }
