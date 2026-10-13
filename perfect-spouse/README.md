@@ -394,14 +394,56 @@ sentence, and linking is optional.
 - In Kotlin: the app's side (`WhatsAppLinkTest`).
 - The AAR builds and the app compiles with it.
 
-Not yet tried: linking a real WhatsApp account on a phone, and how long the
-connection lasts in the background.
+Linking a real account works, on the S25 (Android 16). A first attempt
+failed: a number written as "+972 0…" kept its 0, so the code was for
+another number. That's fixed, and the code screen now shows the number.
 
-**Not done yet:**
-- Asking the phone for older history on demand (whatsmeow's
-  `BuildHistorySyncRequest`), for adding someone more than a month after
-  linking.
-- Applying edits and deletions.
+Not yet tried:
+- asking a real phone for history;
+- how long the connection lasts in the background.
+
+**Not done yet:** applying edits and deletions.
+
+## Pictures and invitations
+
+Pictures and PDFs (an invitation, a schedule) are read by Gemma's vision
+part, and their text goes into the summary like a message (`ImageReader`).
+
+**Fixed: no picture had been read.** llama.cpp b11429 added `text_len` to
+`mtmd_input_text`. The engine (`../android/llama/src/main/cpp/llama_jni.cpp`,
+shared with Call Transcripts) still set the struct's fields by position, so
+the prompt went in 1 character long and no picture marker was found ("number
+of media markers in text (0)…"). The fields are now set by name. Pictures
+and documents that failed are read again, once, on the first start of this
+version, and the summaries they were in are written again
+(`Chats.retryUnreadable`).
+
+**Invitations.** The prompt now says how to handle an invitation:
+- the event, with whose it is and where;
+- what guests are asked to do or bring is mine, each on its own line;
+- what the hosts will do is theirs;
+- a request for only some guests ("anyone with allergies…") isn't a reminder;
+- each reminder says what it's for.
+
+A reminder for something to do for the event, set at the event's time, now
+comes with the event's own reminder: that morning, or the evening before an
+early one (`Chats.forEvents`). Dates written with a month's name ("24
+באוקטובר", "October 24") get their date written next to them, as numeric
+ones do. A time written after a comma ("2026-10-24, 10:00") is no longer
+lost.
+
+**Tried** with llama.cpp on the Mac, same Gemma file, on a sample pool-party
+invitation (`ChatsTest.writeInvitationPrompt`, `INVITE_PROMPT_OUT`):
+
+| | Old prompt | New prompt |
+|---|---|---|
+| RSVP made mine | every run | every run |
+| Each reminder says what it's for | no | yes |
+| "Bring swimsuits" made a reminder | 0 of 5 runs | 2 of 8 runs |
+| Allergies request left out | 0 runs | 0 runs |
+
+E4B doesn't follow the allergies rule. Such a reminder can be removed by
+hand.
 
 ## Personal details ("כדאי לזכור")
 

@@ -758,6 +758,17 @@ object Chats {
         Regex("""(?<![\d/.:,])(?<!שעה\s{0,2})(\d{1,2})\.(\d{1,2})(?:\.(\d{4}|\d{2}))?(?![\d.]*\d)""") to { d, m ->
             numericDate(d, m)?.takeIf { m.groupValues[3].isNotEmpty() || m.groupValues[1].length == 2 || m.groupValues[2].length == 2 }
         },
+        // Dates with the month's name: "24 באוקטובר", "ה-24 לאוקטובר 2026",
+        // "24 October", "October 24th, 2026".
+        Regex("""(?<![\d/.:])(\d{1,2})\s+[בל]?($HE_MONTHS)(?:\s+(\d{4}))?(?!\p{L})""") to { d, m ->
+            date(d, m.groupValues[1].toInt(), heMonth(m.groupValues[2]), m.groupValues[3])
+        },
+        Regex("""(?i)\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?($EN_MONTHS)\b(?:,?\s+(\d{4}))?""") to { d, m ->
+            date(d, m.groupValues[1].toInt(), enMonth(m.groupValues[2]), m.groupValues[3])
+        },
+        Regex("""(?i)\b($EN_MONTHS)\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?""") to { d, m ->
+            date(d, m.groupValues[2].toInt(), enMonth(m.groupValues[1]), m.groupValues[3])
+        },
         Regex("""(?<!\p{L})[ובל]?מחרתיים(?!\p{L})""") to { d, _ -> d.plusDays(2) },
         Regex("""(?<!\p{L})[ובל]?מחר(?!\p{L})""") to { d, _ -> d.plusDays(1) },
         Regex("""(?<!\p{L})ו?היום(?!\p{L})""") to { d, _ -> d },
@@ -800,16 +811,28 @@ object Chats {
 
     /** Day/month(/year) as a date: without a year, the next one from `d` (a
      *  date a couple of months back is next year's). */
-    private fun numericDate(d: LocalDate, m: MatchResult): LocalDate? = runCatching {
-        val day = m.groupValues[1].toInt()
-        val month = m.groupValues[2].toInt()
-        val y = m.groupValues[3]
+    private fun numericDate(d: LocalDate, m: MatchResult): LocalDate? =
+        date(d, m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3])
+
+    private fun date(d: LocalDate, day: Int, month: Int, y: String): LocalDate? = runCatching {
         when {
             y.length == 4 -> LocalDate.of(y.toInt(), month, day)
             y.length == 2 -> LocalDate.of(2000 + y.toInt(), month, day)
             else -> LocalDate.of(d.year, month, day).let { if (it.isBefore(d.minusMonths(2))) it.plusYears(1) else it }
         }
     }.getOrNull()
+
+    private const val HE_MONTHS = "ינואר|פברואר|מרץ|מרס|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר"
+    private const val EN_MONTHS = "january|february|march|april|may|june|july|august|september|october|november|december|" +
+        "jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec"
+
+    private fun heMonth(name: String): Int = when (name) {
+        "מרס" -> 3
+        else -> HE_MONTHS.split('|').filter { it != "מרס" }.indexOf(name) + 1
+    }
+
+    private fun enMonth(name: String): Int =
+        listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec").indexOf(name.lowercase().take(3)) + 1
 
     private fun sunday(d: LocalDate) = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
     private fun monday(d: LocalDate) = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -887,9 +910,9 @@ object Chats {
         if (start < 0) return emptyList()
         return section(lines, start).map { it.replace(Regex(""" ?[\[(]\d{4}-\d{2}-\d{2}[\])]"""), "").trim() }.filter { it.isNotEmpty() }
     }
-    /** A date (and time) in a reminder line, with what led up to it: "| 2026-10-16 10:00",
+    /** A date (and time) in a reminder line, with what led up to it: "| 2026-10-16 10:00" (or "2026-10-16, 10:00"),
      *  "עד 2026-10-16", "[2026-10-16]", "by 2026-10-16". The last one is when it's due. */
-    private val DUE = Regex("""\s*(?:\||(?<!\p{L})(?:עד|ב-?|ביום|by|on|before))?\s*[\[(]?(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}))?[\])]?""")
+    private val DUE = Regex("""\s*(?:\||(?<!\p{L})(?:עד|ב-?|ביום|by|on|before))?\s*[\[(]?(\d{4}-\d{2}-\d{2})(?:,?[ T](\d{1,2}:\d{2}))?[\])]?""")
     /** An empty "| when": "| אין", "| None", "| -". */
     private val NO_DUE = Regex("""\s*\|\s*(?:אין|none|n/a|-|—)?\s*$""", RegexOption.IGNORE_CASE)
     /** A day without a time: remind at this hour. */
@@ -956,7 +979,7 @@ object Chats {
             chat.copy(
                 // By time: one of earlier messages (CatchUp) may come after later ones.
                 summaries = (chat.summaries + summary).sortedBy { it.to }.takeLast(MAX_SUMMARIES),
-                tasks = merge(chat.tasks, if (chat.service) forService(tasks) else tasks, "", summary.from, summary.to),
+                tasks = merge(chat.tasks, if (chat.service) forService(tasks) else forEvents(tasks), "", summary.from, summary.to),
                 // A group's details have no one subject, a service's aren't personal: not kept.
                 notes = if (chat.group || chat.service) chat.notes else mergeNotes(chat.notes, notes, "", summary.to),
             )
@@ -972,7 +995,7 @@ object Chats {
         val after = update(context, name) { chat ->
             before = chat.tasks
             chat.copy(
-                tasks = merge(chat.tasks, tasks, callSource(recording), from, from + recording.durationMs),
+                tasks = merge(chat.tasks, forEvents(tasks), callSource(recording), from, from + recording.durationMs),
                 notes = mergeNotes(chat.notes, notes, callSource(recording), from),
             )
         }.tasks
@@ -1057,6 +1080,15 @@ object Chats {
             // "לרופא משפחה", "attend appointment": the appointment again, as a task.
             .filter { t -> t.event || !(t.due in times && (events.any { sameNote(it.what, t.what) } || GO.containsMatchIn(t.what) && !EARLY.containsMatchIn(t.what))) }
             .map { if (!it.event && it.due in times) it.copy(due = null, timed = false) else it }
+    }
+
+    /** Something to do for an event, at the event's time ("להביא בגדי ים ליום
+     *  ההולדת" | the party's 10:00, as the prompt asks): reminded with the
+     *  event — that morning, or the evening before an early one — not once
+     *  it has started. */
+    fun forEvents(tasks: List<ParsedTask>): List<ParsedTask> {
+        val events = tasks.filter { it.event && it.due != null && it.timed }.mapNotNull { it.due }.toSet()
+        return tasks.map { t -> if (!t.event && t.due != null && t.timed && t.due in events) t.copy(due = eventReminder(t.due, true)) else t }
     }
 
     private val GO = Regex("""(?i)^\s*(?:ל?הגיע|ללכת|להיות\s+ב|attend|go\s+to|be\s+at)""")
