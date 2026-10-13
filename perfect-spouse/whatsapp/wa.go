@@ -1,12 +1,12 @@
 // Package wa links Perfect Spouse to the user's WhatsApp as a linked device
 // (like WhatsApp Web), with whatsmeow, so the app gets every message — the
-// user's own too, muted chats too, with voice messages and pictures — and
-// the history WhatsApp sends to a newly linked device. It's bound for
-// Android with gomobile (build.sh); the app's side is WhatsAppLink.kt.
+// user's own too, muted chats too, with voice messages and pictures. It's
+// bound for Android with gomobile (build.sh); the app's side is WhatsAppLink.kt.
 //
 // The API is small and stringly typed, to bind cleanly: what happens comes
 // to Events as JSON (see the event types in events.go). Nothing here sends
 // messages, read receipts or "online": the phone keeps notifying as before.
+// The past is asked for only when the user wants it (FetchHistory, history.go).
 package wa
 
 import (
@@ -18,18 +18,17 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	waLog "go.mau.fi/whatsmeow/util/log"
-	"google.golang.org/protobuf/proto"
 )
 
 // Events receives what happens, one JSON object at a time. Called from Go's
@@ -38,24 +37,14 @@ type Events interface {
 	Event(json string)
 }
 
-// HistoryDays is how far back WhatsApp is asked to send history when the
-// app is linked: as far back as the app offers to bring in (a year).
-const HistoryDays = 365
-
-// How long to hold history after linking while contact names arrive (from
-// WhatsApp's app state), so chats are named as on the phone, not by number.
-const namesWait = 90 * time.Second
-
 var (
 	mu     sync.Mutex
 	cli    *whatsmeow.Client
-	out    Events
 	groups = map[types.JID]string{}
 
-	// History waits for names after linking (see namesWait).
-	historyMu     sync.Mutex
-	namesReady    = true
-	heldHistories []*events.HistorySync
+	// Where events go: its own lock, as whatsmeow logs (through emit) while mu is held.
+	outMu sync.Mutex
+	out   Events
 
 	// Pairing: the websocket is ready for a pairing code once it has sent QR codes.
 	qrReady = make(chan struct{}, 1)
@@ -66,15 +55,16 @@ var (
 func Open(dir string, events Events) error {
 	mu.Lock()
 	defer mu.Unlock()
+	setOut(events)
 	if cli != nil {
-		out = events
 		return nil
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	loadAnchors(dir)
 	ctx := context.Background()
-	log := waLog.Stdout("whatsmeow", "WARN", false)
+	log := logger{"whatsmeow"}
 	address := "file:" + filepath.Join(dir, "whatsapp.db") + "?_foreign_keys=on&_journal_mode=WAL&_busy_timeout=5000"
 	container, err := sqlstore.New(ctx, "sqlite3", address, log)
 	if err != nil {
@@ -86,17 +76,48 @@ func Open(dir string, events Events) error {
 	}
 	setDeviceProps()
 	cli = whatsmeow.NewClient(device, log)
-	out = events
+	// History: downloaded only as needed (historyNotification), not kept.
+	cli.ManualHistorySyncDownload = true
+	verbose.Store(device.ID == nil)
 	cli.AddEventHandler(handle)
 	return nil
 }
 
-// How the app appears in WhatsApp's "Linked devices", and the history it asks for.
+func setOut(e Events) {
+	outMu.Lock()
+	out = e
+	outMu.Unlock()
+}
+
+// verbose: everything whatsmeow logs goes to the app's log, to see why
+// linking fails; on while not linked (no messages yet, nothing private).
+var verbose atomic.Bool
+
+// logger sends whatsmeow's log to the app (a "log" event), to logcat:
+// warnings and errors always, the rest while verbose.
+type logger struct{ module string }
+
+func (l logger) log(level, msg string, args ...any) {
+	emit(map[string]any{"type": "log", "level": level, "text": l.module + ": " + fmt.Sprintf(msg, args...)})
+}
+func (l logger) Errorf(msg string, args ...any) { l.log("E", msg, args...) }
+func (l logger) Warnf(msg string, args ...any)  { l.log("W", msg, args...) }
+func (l logger) Infof(msg string, args ...any) {
+	if verbose.Load() {
+		l.log("I", msg, args...)
+	}
+}
+func (l logger) Debugf(msg string, args ...any) {
+	if verbose.Load() {
+		l.log("D", msg, args...)
+	}
+}
+func (l logger) Sub(module string) waLog.Logger { return logger{l.module + "/" + module} }
+
+// How the app appears in WhatsApp's "Linked devices".
 func setDeviceProps() {
 	store.SetOSInfo("Perfect Spouse", [3]uint32{0, 1, 0})
 	store.DeviceProps.PlatformType = waCompanionReg.DeviceProps_CHROME.Enum()
-	store.DeviceProps.RequireFullSync = proto.Bool(true)
-	store.DeviceProps.HistorySyncConfig.FullSyncDaysLimit = proto.Uint32(HistoryDays)
 }
 
 func client() (*whatsmeow.Client, error) {
@@ -169,11 +190,13 @@ func PairCode(phone string) (string, error) {
 	if c.Store.ID != nil {
 		return "", errors.New("already linked")
 	}
+	verbose.Store(true)
 	c.Disconnect()
 	select {
 	case <-qrReady:
 	default:
 	}
+	c.Log.Infof("pairing: connecting")
 	if err := c.Connect(); err != nil {
 		return "", fmt.Errorf("connecting: %w", err)
 	}
@@ -185,7 +208,14 @@ func PairCode(phone string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return c.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
+	c.Log.Infof("pairing: asking for a code for a %d-digit number", len(phone))
+	code, err := c.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
+	if err != nil {
+		c.Log.Errorf("pairing: no code: %v", err)
+	} else {
+		c.Log.Infof("pairing: code issued; waiting for it to be typed in WhatsApp")
+	}
+	return code, err
 }
 
 // Unlink removes the app from WhatsApp's linked devices and forgets the session.
@@ -197,6 +227,7 @@ func Unlink() error {
 	if c.Store.ID == nil {
 		return nil
 	}
+	forgetAnchors()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if c.IsConnected() {
@@ -247,9 +278,9 @@ func Download(media string, path string) error {
 }
 
 func emit(v any) {
-	mu.Lock()
+	outMu.Lock()
 	e := out
-	mu.Unlock()
+	outMu.Unlock()
 	if e == nil {
 		return
 	}
@@ -268,7 +299,7 @@ func handle(raw any) {
 		default:
 		}
 	case *events.PairSuccess:
-		holdHistory()
+		verbose.Store(false)
 		emit(map[string]any{"type": "linked", "phone": evt.ID.User})
 	case *events.PairError:
 		emit(map[string]any{"type": "pair_error", "error": evt.Error.Error()})
@@ -291,10 +322,6 @@ func handle(raw any) {
 		emit(map[string]any{"type": "outdated"})
 	case *events.OfflineSyncCompleted:
 		emit(map[string]any{"type": "offline_done"})
-	case *events.AppStateSyncComplete:
-		if evt.Name == appstate.WAPatchCriticalUnblockLow {
-			releaseHistory()
-		}
 	case *events.GroupInfo:
 		if evt.Name != nil {
 			mu.Lock()
@@ -302,85 +329,17 @@ func handle(raw any) {
 			mu.Unlock()
 		}
 	case *events.Message:
-		if m, ok := convert(evt, liveNames{}); ok {
-			emit(messagesEvent{Type: "messages", Messages: []message{m}})
-		}
-	case *events.HistorySync:
-		historyMu.Lock()
-		if !namesReady {
-			heldHistories = append(heldHistories, evt)
-			historyMu.Unlock()
+		if n := evt.Message.GetProtocolMessage().GetHistorySyncNotification(); n != nil {
+			if evt.Info.IsFromMe {
+				go historyNotification(n)
+			}
 			return
 		}
-		historyMu.Unlock()
-		history(evt)
-	}
-}
-
-// Just linked: history waits until contact names are in (or namesWait).
-func holdHistory() {
-	historyMu.Lock()
-	namesReady = false
-	historyMu.Unlock()
-	time.AfterFunc(namesWait, releaseHistory)
-}
-
-func releaseHistory() {
-	historyMu.Lock()
-	held := heldHistories
-	heldHistories = nil
-	namesReady = true
-	historyMu.Unlock()
-	for _, h := range held {
-		history(h)
-	}
-}
-
-// history sends a blob of history: one event per chat.
-func history(evt *events.HistorySync) {
-	c, err := client()
-	if err != nil {
-		return
-	}
-	ctx := context.Background()
-	// Contact names that came with it, for naming its chats.
-	for _, ic := range evt.Data.GetInlineContacts() {
-		if pn, err := types.ParseJID(ic.GetPnJID()); err == nil && ic.GetFullName() != "" {
-			_ = c.Store.Contacts.PutContactName(ctx, pn, ic.GetFirstName(), ic.GetFullName())
+		if m, ok := convert(evt, liveNames{}); ok {
+			noteAnchor(m.Chat, anchorOf(evt))
+			// A message asked of the phone (FetchHistory's newest) is history.
+			emit(messagesEvent{Type: "messages", History: evt.UnavailableRequestID != "", Messages: []message{m}})
 		}
-	}
-	for _, conv := range evt.Data.GetConversations() {
-		jid, err := types.ParseJID(conv.GetID())
-		if err != nil {
-			continue
-		}
-		if jid.Server == types.GroupServer && conv.GetName() != "" {
-			mu.Lock()
-			groups[jid] = conv.GetName()
-			mu.Unlock()
-		}
-		// A chat by its hidden id (LID): by its number, if WhatsApp said.
-		if jid.Server == types.HiddenUserServer {
-			if pn, err := types.ParseJID(conv.GetPnJID()); err == nil && !pn.IsEmpty() {
-				_ = c.Store.LIDs.PutLIDMapping(ctx, jid, pn)
-			}
-		}
-		var msgs []message
-		for _, hm := range conv.GetMessages() {
-			evt, err := c.ParseWebMessage(jid, hm.GetMessage())
-			if err != nil {
-				continue
-			}
-			if m, ok := convert(evt, liveNames{}); ok {
-				msgs = append(msgs, m)
-			}
-		}
-		if len(msgs) > 0 {
-			emit(messagesEvent{Type: "messages", History: true, Messages: msgs})
-		}
-	}
-	if p := evt.Data.GetProgress(); p > 0 {
-		emit(map[string]any{"type": "history_progress", "progress": p})
 	}
 }
 

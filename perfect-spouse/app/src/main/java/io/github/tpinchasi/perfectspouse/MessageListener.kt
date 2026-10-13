@@ -14,9 +14,8 @@ import android.util.Log
 /**
  * Saves messages from notifications: WhatsApp's, and the SMS app's (Sms.kt).
  *
- * WhatsApp: the messages of followed chats (Settings.autoContacts) — WhatsApp
- * has no other way in. Other chats' are kept for a month (Recent), so they
- * can be brought in when the chat is added (CatchUp). Its
+ * WhatsApp: the messages of followed chats (Settings.autoContacts); others'
+ * aren't kept (only their names, to offer them in "להוסיף"). Its
  * notifications are MessagingStyle: each lists the chat's unread messages
  * with sender and time, so a message is seen even if one notification is
  * missed (Chats.add skips repeats).
@@ -68,7 +67,6 @@ class MessageListener : NotificationListenerService() {
         super.onListenerConnected()
         connected = this
         readShowing()
-        runCatching { Recent.prune(this) }
         WhatsAppLink.start(this)
     }
 
@@ -132,12 +130,8 @@ class MessageListener : NotificationListenerService() {
         val settings = Settings.load(this)
         val person = settings.contactFor(title)
         val service = Sms.isService(title, lastSender?.uri, known = lastSender != null)
-        // Not followed: the sender's name, to offer it in "להוסיף", and what it
-        // said, kept a month in case it's added (Recent).
-        if (person == null) {
-            Chats.smsSaw(this, title, service)
-            Recent.add(this, title, messages)
-        }
+        // Not followed: only the sender's name, to offer it in "להוסיף".
+        if (person == null) Chats.smsSaw(this, title, service)
         // How the messaging app described the sender (no numbers, no text):
         // to see why one was taken for a contact or a service.
         Log.i(TAG, "SMS sender: person=${lastSender != null} link=${lastSender?.uri?.substringBefore(':') ?: "none"} service=$service")
@@ -200,9 +194,8 @@ class MessageListener : NotificationListenerService() {
             return
         }
         val name = followed ?: run {
-            // Not followed: kept a month, in case they're added (Recent).
+            // Not followed: only its name, to offer it in "להוסיף".
             Chats.saw(this, title, group)
-            Recent.add(this, title, messages)
             return
         }
         val added = Chats.add(this, name, group, messages)

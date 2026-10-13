@@ -6,10 +6,11 @@ import java.time.ZoneId
 
 /**
  * Bringing in what was said before someone was added: their recorded calls,
- * their SMS (SmsInbox), and the WhatsApp messages kept from before (Recent),
- * from as far back as the user chooses; then transcribed and summarized like
- * new ones, with reminders. Older WhatsApp messages come from an export
- * (ChatImport).
+ * their SMS (SmsInbox), and — with WhatsApp read directly — their WhatsApp
+ * messages, asked of WhatsApp then (WhatsAppLink.fetchHistory), from as far
+ * back as the user chooses; then transcribed and summarized like new ones,
+ * with reminders. Nothing of people not followed is kept to do this. From
+ * notifications, WhatsApp's past comes only from an export (ChatImport).
  */
 object CatchUp {
     /** How far back, as the user picks it. */
@@ -27,17 +28,20 @@ object CatchUp {
         val service: Boolean,
         /** Recordings not transcribed yet. */
         val calls: List<Recording>,
-        /** Messages not saved yet: WhatsApp's and SMS. */
+        /** SMS not saved yet. */
         val messages: List<ChatMessage>,
         /** SMS can't be looked for: no number for them (the app doesn't read the contacts). */
         val noNumber: Boolean,
+        /** Their WhatsApp messages can be asked of WhatsApp (read directly, and their chat is known). */
+        val whatsApp: Boolean = false,
     )
 
     data class Found(val people: List<Person>, val since: Long) {
         val calls: Int get() = people.sumOf { it.calls.size }
         val callMs: Long get() = people.sumOf { p -> p.calls.sumOf { it.durationMs } }
-        val whatsApp: Int get() = people.sumOf { p -> p.messages.count { !it.sms } }
-        val sms: Int get() = people.sumOf { p -> p.messages.count { it.sms } }
+        /** Chats whose WhatsApp messages will be asked for (how many isn't known before). */
+        val whatsApp: Int get() = people.count { it.whatsApp }
+        val sms: Int get() = people.sumOf { p -> p.messages.size }
         val nothing: Boolean get() = calls == 0 && whatsApp + sms == 0
     }
 
@@ -47,7 +51,6 @@ object CatchUp {
     fun find(context: Context, names: List<String>, since: Long): Found {
         val settings = Settings.load(context)
         val recordings = runCatching { Recordings.list(context) }.getOrDefault(emptyList())
-        val kept = Recent.names(context)
         val canReadSms = SmsInbox.canRead(context)
         return Found(names.map { name ->
             val chat = Chats.load(context, name)
@@ -57,24 +60,26 @@ object CatchUp {
                 r.contact?.let(settings::contactFor) == name && millis(r) >= since &&
                     !Store.has(context, r) && Store.loadError(context, r) == null
             }
-            // Kept from their notifications (under their name, or their number).
-            val recent = kept.filter { (settings.contactFor(it) ?: it) == name }.flatMap { Recent.messages(context, it, since) }
             val numbers = listOfNotNull(settings.phones[name])
             val findSms = !group && SmsInbox.canFind(name, numbers, service)
             val sms = if (canReadSms && findSms) SmsInbox.messages(context, name, numbers, since) else emptyList()
-            val messages = Chats.fresh(chat?.messages.orEmpty(), (recent + sms).sortedBy { it.time })
-            Person(name, group, service, calls, messages, noNumber = !group && !findSms)
+            val messages = Chats.fresh(chat?.messages.orEmpty(), sms)
+            Person(name, group, service, calls, messages, noNumber = !group && !findSms, whatsApp = !service && WhatsAppLink.canFetch(context, name))
         }, since)
     }
 
-    /** Saves what was found, and starts transcribing and summarizing it. */
+    /** Saves what was found, asks WhatsApp for theirs, and starts
+     *  transcribing and summarizing it. With WhatsApp's coming, the summary
+     *  waits for it (WhatsAppLink, when it's in), to be one summary. */
     fun run(context: Context, found: Found) {
         val ids = found.people.flatMap { p -> p.calls.map { it.id } }
         if (ids.isNotEmpty()) TranscribeService.enqueue(context, ids, auto = true)
         for (p in found.people) {
-            if (p.messages.isEmpty()) continue
-            Chats.addHistory(context, p.name, p.group, p.messages, p.service)
-            summarize(context, p.name, found.since)
+            if (p.messages.isNotEmpty()) Chats.addHistory(context, p.name, p.group, p.messages, p.service)
+            when {
+                p.whatsApp && WhatsAppLink.fetchHistory(context, p.name, found.since) -> {}
+                p.messages.isNotEmpty() -> summarize(context, p.name, found.since)
+            }
         }
         Jobs.changes.value++
     }
@@ -96,8 +101,10 @@ object CatchUp {
     fun describe(found: Found): String {
         val parts = listOfNotNull(
             found.calls.takeIf { it > 0 }?.let { Dates.plural(it, "שיחה אחת", "2 שיחות", "{n} שיחות") },
-            (found.whatsApp + found.sms).takeIf { it > 0 }?.let { Dates.plural(it, "הודעה אחת", "2 הודעות", "{n} הודעות") },
+            found.sms.takeIf { it > 0 }?.let { Dates.plural(it, "הודעת SMS אחת", "2 הודעות SMS", "{n} הודעות SMS") },
+            "הודעות וואטסאפ".takeIf { found.whatsApp > 0 },
         )
-        return parts.joinToString(" ו-")
+        // "ו-3 הודעות", but "והודעות".
+        return parts.reduceOrNull { all, part -> all + " ו" + (if (part.first().isDigit()) "-" else "") + part }.orEmpty()
     }
 }

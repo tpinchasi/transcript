@@ -101,7 +101,7 @@ func TestGroup(t *testing.T) {
 
 func TestReply(t *testing.T) {
 	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
-		Text: proto.String("כן"),
+		Text:        proto.String("כן"),
 		ContextInfo: &waE2E.ContextInfo{QuotedMessage: &waE2E.Message{Conversation: proto.String("תאסוף את הילדים ב-4?")}},
 	}}
 	m, ok := convert(incoming(dana, dana, msg), stubNames{})

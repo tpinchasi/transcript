@@ -475,7 +475,7 @@ class TranscribeService : Service() {
                 Chats.updateMessage(this, name, m) {
                     it.copy(media = it.media!!.copy(
                         text = result.getOrNull(),
-                        error = result.exceptionOrNull()?.let { "לא הצלחנו לקרוא את הקובץ הזה" },
+                        error = result.exceptionOrNull()?.let { Chats.UNREADABLE },
                     ))
                 }
             }

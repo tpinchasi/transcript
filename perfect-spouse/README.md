@@ -274,13 +274,15 @@ first start for the people chosen there.
   person's SMS are found by the number picked from the contacts (the app
   doesn't read the contacts), so the sheet offers to pick them if it isn't
   known. A service's are found by its sender name.
-- **WhatsApp:** WhatsApp has no way to read old messages. So the app now
-  keeps the messages of chats you don't follow for 30 days, on the phone
-  only, and deletes them after that (`Recent.kt`). They're never summarized
-  unless that chat is added and brought in. Settings → פרטיות says so, and
-  can delete them. SMS from senders you don't follow are kept the same way,
-  for when reading SMS isn't allowed.
-- **Older WhatsApp, or from before the app:** export the chat from WhatsApp
+- **WhatsApp, read directly:** asked of WhatsApp when you bring them in,
+  for the period chosen (`WhatsAppLink.fetchHistory`, below). The sheet
+  doesn't count them beforehand.
+- **Nothing is kept for this.** Messages of chats you don't follow aren't
+  kept at all, only their names, to offer in "להוסיף". (An earlier version
+  kept them 30 days; what it kept is deleted on the first start of this
+  one, `People.dropKeptMessages`.) So from notifications, WhatsApp's past
+  comes only from an export, and SMS only from the phone's SMS.
+- **WhatsApp from notifications, or from before linking:** export the chat from WhatsApp
   (⋮ → More → Export chat, with media to include voice messages) and share
   it to "שמתי לב" (`ChatImport.kt`, `WhatsAppExport.kt`). The app reads the
   text file, a .zip, or the files shared together, in the date formats
@@ -296,8 +298,6 @@ for a day already gone isn't added (`Chats.merge`).
 **Tested** on an Android 15 emulator, without Gemma, so summaries waited:
 - A sender's SMS found in the phone's SMS once its notification was gone,
   and brought in.
-- With reading SMS turned off, a sender's SMS kept from its notification,
-  brought in after adding it.
 - A WhatsApp export shared into the app: 6 messages, "אני" for the user's
   own.
 
@@ -353,13 +353,18 @@ minutes, and "קוד חדש" gets another. The app then appears in WhatsApp's
   picked from the contacts. Chats seen this way, but not followed, are
   offered in "להוסיף" as before.
 
-**History.** A newly linked device gets history from the phone. The app
-asks for a year (`HistoryDays`), the furthest back "bring in" goes. It
-waits up to 90 seconds for the contact names to arrive first, so chats
-aren't saved under numbers. History is kept like messages of chats not
-followed (`Recent`), for a month from when it arrived, however old it is.
-For that month, adding someone can bring in up to a year of their WhatsApp.
-After that, it's the last month, as without the link.
+**History, on request.** Nothing of the past is kept. When you add someone
+and choose how far back to bring in, the app asks the phone for their
+messages then (`whatsapp/history.go`, `FetchHistory`). It asks first for
+the chat's newest message, then for 50 at a time before it, until the
+period is covered. WhatsApp gives history only from a message it knows, so
+for each chat the app keeps its newest message's key: an id and a time,
+with no content (`anchors.json`). It also keeps the chat's id, name and
+number, to find a person's chat. The history WhatsApp sends when the app
+is linked is downloaded only to learn these. Its messages aren't kept.
+The phone has to be online. A chat with no message since linking, and none
+in what WhatsApp sent then, can't be asked for: the sheet says so and
+offers an export.
 
 **The connection.** It runs in the app's process, which notification access
 keeps alive. The app doesn't send messages or read receipts, and doesn't
@@ -484,7 +489,7 @@ The UX review suggested these follow-ups:
 - `Models.kt`: the downloads.
 - `Health.kt`: the checks.
 - `Backlog.kt`: work that waited for the models.
-- `CatchUp.kt`, `Recent.kt`, `SmsInbox.kt`, `ChatImport.kt`,
+- `CatchUp.kt`, `SmsInbox.kt`, `ChatImport.kt`,
   `WhatsAppExport.kt`: bringing in what was said before (above).
 - `WhatsAppLink.kt`, `ui/LinkWhatsApp.kt`, and `whatsapp/` (Go): WhatsApp as
   a linked device (above).

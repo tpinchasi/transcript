@@ -156,7 +156,6 @@ object People {
             .filter { name -> recordingFromName(name, 0, 0).contact?.let { s.contactFor(it) ?: it } == person }
             .forEach { Store.delete(context, it) }
         Chats.delete(context, person)
-        Recent.names(context).filter { (s.contactFor(it) ?: it) == person }.forEach { Recent.delete(context, it) }
         Profiles.delete(context, person)
         unfollow(context, person)
     }
@@ -167,17 +166,26 @@ object People {
         Chats.all(context).forEach { Chats.delete(context, it.name); ChatSummaryJob.cancel(context, it.name) }
         File(context.filesDir, "transcripts").deleteRecursively()
         File(context.filesDir, "voice.json").delete()
-        Recent.deleteAll(context)
-        listOf("settings", "profiles", "whatsapp_seen", "whatsapp_groups", "sms_seen", "recent", "health", "backlog", "onboarding").forEach {
+        dropKeptMessages(context)
+        listOf("settings", "profiles", "whatsapp_seen", "whatsapp_groups", "sms_seen", "health", "backlog", "onboarding").forEach {
             context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply()
         }
+    }
+
+    /** Messages of chats not followed used to be kept a month, to bring in
+     *  when the chat was added: no more (WhatsApp's past is asked of WhatsApp,
+     *  SMS of the phone's SMS: CatchUp). What earlier versions kept goes. */
+    fun dropKeptMessages(context: Context) {
+        val dir = File(context.filesDir, "recent")
+        if (dir.exists()) dir.deleteRecursively()
+        context.getSharedPreferences("recent", Context.MODE_PRIVATE).edit().clear().apply()
     }
 
     /** What the app takes on the phone: (everything, the user's own data), in bytes. */
     fun storage(context: Context): Pair<Long, Long> {
         fun size(f: File): Long = if (f.isDirectory) f.listFiles()?.sumOf(::size) ?: 0 else f.length()
         val all = size(context.filesDir) + size(Models.dir(context)) + File(context.applicationInfo.sourceDir).length() + size(context.cacheDir)
-        val data = size(File(context.filesDir, "transcripts")) + size(File(context.filesDir, "chats")) + size(File(context.filesDir, "recent")) +
+        val data = size(File(context.filesDir, "transcripts")) + size(File(context.filesDir, "chats")) +
             File(context.filesDir, "voice.json").length()
         return all to data
     }

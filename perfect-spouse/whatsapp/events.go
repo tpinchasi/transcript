@@ -9,10 +9,11 @@ package wa
 //	{"type":"logged_out","reason":"…"}         WhatsApp unlinked the app
 //	{"type":"replaced"} / {"type":"outdated"} / {"type":"banned","until":ms}
 //	{"type":"messages","history":false,"messages":[message…]}
-//	{"type":"history_progress","progress":0…100}
+//	{"type":"chats","chats":[{"chat","name","phone","group","time"}…]}   chats there are (on linking)
+//	{"type":"history_done","chat":"…","count":n,"error":"…"}   FetchHistory finished
+//	{"type":"log","level":"E|W|I|D","text":"…"}   whatsmeow's log (logger)
 //
-// "history": from what WhatsApp sent when the app was linked (one event per
-// chat), not new.
+// "history": asked for (FetchHistory), from before; not new.
 
 import (
 	"encoding/base64"

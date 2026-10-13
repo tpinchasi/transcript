@@ -74,7 +74,7 @@ class WhatsAppLinkTest {
         val bare = WhatsAppLink.toMessages(msg("kind" to "image", "media" to "m"), "דנה", false).single()
         assertEquals("📷 תמונה", bare.text)
         assertNull(bare.media!!.name)
-        // The same as a notification's, when it's brought in from Recent.
+        // Worded as a notification's, so it reads the same everywhere.
         assertEquals(Chats.message(t, "דנה", bare.text).media!!.isImage, true)
     }
 
@@ -115,8 +115,19 @@ class WhatsAppLinkTest {
         assertEquals("972501234567", WhatsAppLink.international("+972 50-123-4567"))
         assertEquals("972501234567", WhatsAppLink.international("00972501234567"))
         assertEquals("447700900123", WhatsAppLink.international("+44 7700 900123"))
+        // The 0 kept after Israel's code: the code would be for a number that isn't theirs.
+        assertEquals("972501234567", WhatsAppLink.international("+972 050-123-4567"))
+        assertEquals("972501234567", WhatsAppLink.international("+972 (0)50 123 4567"))
+        assertEquals("972501234567", WhatsAppLink.international("972501234567"))
+        assertEquals("972501234567", WhatsAppLink.international("9720501234567"))
         assertNull(WhatsAppLink.international("1234"))
         assertNull(WhatsAppLink.international(""))
+    }
+
+    @Test
+    fun numberShownWithTheCode() {
+        assertEquals("+972 50-123-4567", WhatsAppLink.display("972501234567"))
+        assertEquals("+447700900123", WhatsAppLink.display("447700900123"))
     }
 
     @Test

@@ -26,9 +26,11 @@ import java.util.concurrent.TimeUnit
  * the phone, muted chats. Voice messages, pictures and documents are fetched
  * from WhatsApp (downloadPending), not looked for among its files.
  *
- * Linking also brings the history WhatsApp gives a new linked device (up to
- * a year): it's kept like the messages of chats not followed (Recent), for a
- * month, so adding someone can bring it in (CatchUp).
+ * Messages of chats not followed aren't kept. When the user adds someone
+ * and chooses how far back to bring in (CatchUp), their messages are asked
+ * of WhatsApp then (fetchHistory). For that, the app knows each chat by its
+ * id, name and number (chats: no messages), and Go keeps each one's newest
+ * message's key.
  *
  * The user chooses between the two (Settings.whatsAppDirect, setDirect):
  * linking turns direct reading on; back to notifications, the link stays,
@@ -59,10 +61,14 @@ object WhatsAppLink {
     val state = MutableStateFlow(State.OFF)
     /** Set when linking is done (the code was typed in WhatsApp). */
     val linkedNow = MutableStateFlow(false)
-    /** Linking failed on WhatsApp's side, after the code was typed. */
+    /** Linking failed after the code was issued: why (whatsmeow's words), or
+     *  DROPPED when WhatsApp closed the connection the code was waiting on. */
     val pairError = MutableStateFlow<String?>(null)
-    /** The history coming in after linking, 0…100; null when there's none coming. */
-    val historyProgress = MutableStateFlow<Int?>(null)
+    const val DROPPED = "disconnected"
+    /** A code was issued and not typed yet. */
+    @Volatile private var pairing = false
+    /** History asked of WhatsApp, by chat id: for whom, and from when (summarized when it's in). */
+    private val fetches = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
 
     @Volatile private var opened = false
     /** Connecting and fetching: one at a time, off the caller's thread. */
@@ -194,20 +200,24 @@ object WhatsAppLink {
         downloadPending(context)
     }
 
-    /** Starts linking: the code to type in WhatsApp. `phone`: the user's
-     *  number, as they wrote it. Slow (asks WhatsApp): off the main thread. */
+    /** Starts linking: the code to type in WhatsApp, for `phone` (the user's
+     *  number as they wrote it; the code works only in that number's WhatsApp).
+     *  Slow (asks WhatsApp): off the main thread. */
     fun pairCode(context: Context, phone: String): String {
         check(open(context)) { "can't open WhatsApp's session" }
         val number = international(phone) ?: throw IllegalArgumentException("not a phone number")
         linkedNow.value = false
         pairError.value = null
-        return Wa.pairCode(number)
+        pairing = false
+        Log.i(TAG, "asking for a pairing code (${number.length} digits, +${number.take(3)}…)")
+        return Wa.pairCode(number).also { pairing = true }
     }
 
     /** Takes the app out of WhatsApp's linked devices; the notifications are read again. */
     fun unlink(context: Context) {
         if (open(context)) runCatching { Wa.unlink() }.onFailure { Log.w(TAG, "couldn't unlink: ${it.message}") }
         prefs(context).edit().remove("linked").remove("problem").remove("phone").apply()
+        chatsPrefs(context).edit().clear().apply()
         Settings.update(context) { it.copy(whatsAppDirect = false) }
         WhatsAppJob.cancel(context)
         state.value = State.OFF
@@ -219,6 +229,47 @@ object WhatsAppLink {
     fun forget(context: Context) {
         if (linked(context)) unlink(context)
         prefs(context).edit().clear().apply()
+        chatsPrefs(context).edit().clear().apply()
+    }
+
+    // The chats WhatsApp has (from linking, and from messages since): id →
+    // name and number, to find a person's chat when bringing in their past.
+
+    private fun chatsPrefs(context: Context) = context.getSharedPreferences("whatsapp_chats", Context.MODE_PRIVATE)
+
+    private fun rememberChat(context: Context, chat: String, name: String, phone: String?, group: Boolean) {
+        val p = chatsPrefs(context)
+        val value = JSONObject().put("n", name).put("p", phone.orEmpty()).put("g", group).toString()
+        if (chat.isNotEmpty() && p.getString(chat, null) != value) p.edit().putString(chat, value).apply()
+    }
+
+    /** `person`'s chat id (as followed: by name, or by their number), if WhatsApp told of it. */
+    fun chatFor(context: Context, person: String): String? {
+        val settings = Settings.load(context)
+        return chatsPrefs(context).all.entries.firstOrNull { (_, v) ->
+            runCatching { JSONObject(v as String).let { followed(settings, it.getString("n"), it.optString("p")) == person } }.getOrDefault(false)
+        }?.key
+    }
+
+    /** Whether `person`'s WhatsApp messages can be asked of WhatsApp (CatchUp). */
+    fun canFetch(context: Context, person: String): Boolean = active(context) && chatFor(context, person) != null
+
+    /** Asks WhatsApp for `person`'s messages from `since` (epoch ms) on; they're
+     *  added to their chat as they come, and summarized once all are in
+     *  (CatchUp.summarize). False if their chat isn't known. */
+    fun fetchHistory(context: Context, person: String, since: Long): Boolean {
+        val chat = chatFor(context, person) ?: return false
+        val app = context.applicationContext
+        fetches[chat] = person to since
+        worker.execute {
+            val asked = connect(app) && runCatching { Wa.fetchHistory(chat, since) }
+                .onFailure { Log.w(TAG, "can't ask for history: ${it.message}") }.isSuccess
+            if (!asked) {
+                fetches.remove(chat)
+                CatchUp.summarize(app, person, since)
+            }
+        }
+        return true
     }
 
     private fun dropped(context: Context, problem: String) {
@@ -232,15 +283,28 @@ object WhatsAppLink {
 
     private fun onEvent(context: Context, json: String) {
         val e = runCatching { JSONObject(json) }.getOrNull() ?: return
-        when (e.optString("type")) {
+        val type = e.optString("type")
+        when (type) {
+            "log" -> Log.println(
+                when (e.optString("level")) { "E" -> Log.ERROR; "W" -> Log.WARN; "I" -> Log.INFO; else -> Log.DEBUG },
+                "whatsmeow", e.optString("text"),
+            )
+            "messages" -> Log.i(TAG, "${e.optJSONArray("messages")?.length() ?: 0} messages${if (e.optBoolean("history")) " (history)" else ""}")
+            else -> Log.i(TAG, "event: $type" + (e.optString("error").takeIf { it.isNotEmpty() }?.let { ": $it" } ?: ""))
+        }
+        when (type) {
             // Linking is choosing to read directly.
             "linked" -> {
                 prefs(context).edit().putBoolean("linked", true).putString("phone", e.optString("phone"))
                     .remove("problem").remove("declined").apply()
+                pairing = false
                 linkedNow.value = true
                 setDirect(context, true)
             }
-            "pair_error" -> pairError.value = e.optString("error")
+            "pair_error" -> {
+                pairing = false
+                pairError.value = e.optString("error")
+            }
             "connected" -> {
                 state.value = State.CONNECTED
                 if (problem(context) != null) {
@@ -249,7 +313,14 @@ object WhatsAppLink {
                 }
                 worker.execute { downloadPending(context) }
             }
-            "disconnected" -> if (linked(context)) state.value = State.OFFLINE
+            "disconnected" -> when {
+                linked(context) -> state.value = State.OFFLINE
+                // The code can't be typed any more: a new one is needed.
+                pairing -> {
+                    pairing = false
+                    pairError.value = DROPPED
+                }
+            }
             "offline_done" -> {
                 offlineDone?.countDown()
                 synchronized(this) { wakeLock?.takeIf { it.isHeld }?.release() }
@@ -273,13 +344,28 @@ object WhatsAppLink {
                 dropped(context, "צריך לעדכן את האפליקציה כדי לחבר את וואטסאפ")
             }
             "messages" -> received(context, e.optBoolean("history"), e.optJSONArray("messages") ?: JSONArray())
-            "history_progress" -> historyProgress.value = e.optInt("progress").takeIf { it < 100 }
+            // The chats there are, from linking: offered in "להוסיף", and found by fetchHistory.
+            "chats" -> {
+                val chats = e.optJSONArray("chats") ?: JSONArray()
+                for (i in 0 until chats.length()) {
+                    val c = chats.getJSONObject(i)
+                    rememberChat(context, c.optString("chat"), c.optString("name"), c.optString("phone"), c.optBoolean("group"))
+                    Chats.saw(context, c.optString("name"), c.optBoolean("group"), c.optLong("time"))
+                }
+                Jobs.changes.value++
+            }
+            // All of a person's history asked for is in: summarized together.
+            "history_done" -> fetches.remove(e.optString("chat"))?.let { (person, since) ->
+                Log.i(TAG, "history in: ${e.optInt("count")} messages")
+                CatchUp.summarize(context, person, since)
+                Jobs.changes.value++
+            }
         }
     }
 
-    /** New messages (or history): followed chats' into their chat, to be
-     *  summarized once the chat goes quiet; the rest, and all history, kept a
-     *  month (Recent) for when the chat is added. */
+    /** New messages: followed chats' into their chat, to be summarized once
+     *  the chat goes quiet; others' aren't kept (their chat is only offered in
+     *  "להוסיף"). `history`: asked for (fetchHistory), into that person's chat. */
     private fun received(context: Context, history: Boolean, list: JSONArray) {
         val settings = Settings.load(context)
         // Back to direct after reading notifications: what came meanwhile now
@@ -293,11 +379,16 @@ object WhatsAppLink {
             val name = first.optString("name")
             if (name.isEmpty()) continue
             val group = first.optBoolean("group")
-            val person = followed(settings, name, first.optString("phone"))
+            val id = first.optString("chat")
+            rememberChat(context, id, name, first.optString("phone"), group)
+            val person = (if (history) fetches[id]?.first else null) ?: followed(settings, name, first.optString("phone"))
             val messages = chat.flatMap { toMessages(it, person, history) }
-            if (history || person == null) {
-                Chats.saw(context, name, group, messages.maxOfOrNull { it.time } ?: continue)
-                Recent.add(context, name, messages, history)
+            if (person == null) {
+                if (!history) Chats.saw(context, name, group, messages.maxOfOrNull { it.time } ?: continue)
+                continue
+            }
+            if (history) {
+                fetch = Chats.addHistory(context, person, group, messages).any(::waiting) || fetch
                 continue
             }
             val (meanwhile, new) = messages.partition { it.time < since }
@@ -414,14 +505,21 @@ object WhatsAppLink {
     private fun safe(name: String) = name.substringAfterLast('/').filter { it !in "\u0000:*?\"<>|\\" }.ifEmpty { "file" }
 
     /** A number as WhatsApp wants it, with the country code: "050-123 4567"
-     *  (Israel, the app's country) → "972501234567"; null if it isn't one. */
+     *  (Israel, the app's country) → "972501234567"; null if it isn't one.
+     *  Israel's leading 0 doesn't stay after the code ("+972 (0)50…"). */
     fun international(phone: String): String? {
         var d = phone.filter { it.isDigit() }
-        if (phone.trim().startsWith("+")) return d.takeIf { it.length >= 8 }
-        if (d.startsWith("00")) d = d.drop(2)
-        else if (d.startsWith("0")) d = "972" + d.drop(1)
-        return d.takeIf { it.length >= 10 }
+        val plus = phone.trim().startsWith("+")
+        if (!plus && d.startsWith("00")) d = d.drop(2)
+        else if (!plus && d.startsWith("0")) d = "972" + d.drop(1)
+        if (d.startsWith("9720")) d = "972" + d.drop(4)
+        return d.takeIf { it.length >= (if (plus) 8 else 10) }
     }
+
+    /** "+972 50-123-4567": the number a code is for, to check before typing it. */
+    fun display(number: String): String =
+        if (number.startsWith("972") && number.length == 12) "+972 ${number.substring(3, 5)}-${number.substring(5, 8)}-${number.substring(8)}"
+        else "+$number"
 }
 
 /** Every 15 minutes, with a network: makes sure the link is connected (the

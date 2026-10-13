@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.WhatsAppLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -78,6 +79,8 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
     var phone by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf<String?>(null) }
     var codeAt by rememberSaveable { mutableLongStateOf(0L) }
+    /** The number the code is for (it works only in that number's WhatsApp). */
+    var codeFor by rememberSaveable { mutableStateOf("") }
     var asking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -107,6 +110,7 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
             asking = false
             result.onSuccess {
                 code = it
+                codeFor = WhatsAppLink.international(phone).orEmpty()
                 codeAt = System.currentTimeMillis()
                 now = codeAt
             }.onFailure {
@@ -122,8 +126,8 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
             linked -> {
                 Text("וואטסאפ מחובר", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "מעכשיו נשמרות כל ההודעות מהאנשים שבחרת, גם מה שענית. וואטסאפ שולח עכשיו גם הודעות קודמות — " +
-                        "כשמוסיפים מישהו אפשר להביא אותן.",
+                    "מעכשיו נשמרות כל ההודעות מהאנשים שבחרת, גם מה שענית. כשמוסיפים מישהו, אפשר לבקש מוואטסאפ " +
+                        "גם את ההודעות הקודמות שלו.",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
@@ -134,36 +138,40 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
                 if (code == null) Button(onClick = onDone, Modifier.fillMaxWidth()) { Text("סגירה") }
             }
             code != null -> {
-                val expired = now - codeAt > CODE_MS
+                val left = (CODE_MS - (now - codeAt)) / 1000
+                val failed = left <= 0 || pairError != null
                 Text("להקליד את הקוד בוואטסאפ", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "הקוד הוא לוואטסאפ של ${Dates.bidi(WhatsAppLink.display(codeFor))}, ועובד רק שם. אם זה לא המספר של הוואטסאפ שלך — ״לשנות את המספר״ למטה.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
                         code!!, Modifier.fillMaxWidth(),
                         style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Monospace, letterSpacing = 4.sp),
-                        color = if (expired) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary,
+                        color = if (failed) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary,
                     )
                 }
                 Text(
-                    "1. תופיע התראה מוואטסאפ על קישור מכשיר חדש — לגעת בה\n2. להקליד את הקוד",
+                    "בוואטסאפ: ⋮ ← מכשירים מקושרים ← קישור מכשיר ← ״קישור באמצעות מספר טלפון״, ולהקליד את הקוד. " +
+                        "לפעמים וואטסאפ גם שולח התראה שמובילה לשם.",
                     style = MaterialTheme.typography.bodyLarge,
                 )
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                if (failed) {
                     Text(
-                        "לא הופיעה התראה? בוואטסאפ: ⋮ ← מכשירים מקושרים ← קישור מכשיר ← ״קישור באמצעות מספר טלפון״.",
-                        Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium,
+                        when {
+                            pairError == WhatsAppLink.DROPPED -> "וואטסאפ סגר את החיבור לפני שהקוד הוקלד."
+                            pairError != null -> "הקישור לא הצליח ($pairError)."
+                            else -> "הקוד כבר לא בתוקף."
+                        },
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
                     )
-                }
-                pairError?.let {
-                    Text("הקישור לא הצליח. אפשר לבקש קוד חדש ולנסות שוב.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                }
-                if (expired) {
-                    Text("הקוד כבר לא בתוקף.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                    Button(onClick = ::ask, enabled = !asking, modifier = Modifier.fillMaxWidth()) { Text("קוד חדש") }
+                    Button(onClick = ::ask, enabled = !asking, modifier = Modifier.fillMaxWidth()) { Text(if (asking) "מבקשים קוד…" else "קוד חדש") }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(12.dp))
-                        Text("מחכים לוואטסאפ…", style = MaterialTheme.typography.bodyMedium)
+                        Text("מחכים לוואטסאפ… הקוד בתוקף עוד ${left / 60}:${"%02d".format(left % 60)}", style = MaterialTheme.typography.bodyMedium)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { clipboard.setText(AnnotatedString(code!!.replace("-", ""))) }) { Text("להעתיק את הקוד") }
@@ -222,7 +230,7 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
 private const val NOTIFICATIONS = "בלי חיבור לוואטסאפ. נשמר מה שמופיע כהתראה בטלפון — חסרים מה שענית, צ׳אטים מושתקים " +
     "והודעות שהגיעו כשהצ׳אט היה פתוח."
 private const val DIRECT = "מחברים את וואטסאפ כמו ״וואטסאפ ווב״, ונשמרות כל ההודעות מהאנשים שבחרת — גם מה שענית — " +
-    "עם הודעות קוליות ותמונות. אפשר להביא גם הודעות מהשנה האחרונה."
+    "עם הודעות קוליות ותמונות. כשמוסיפים מישהו, אפשר לבקש מוואטסאפ גם את ההודעות הקודמות שלו."
 
 /** The two ways to read WhatsApp (WhatsAppLink.setDirect): first-run setup and Settings. */
 @Composable

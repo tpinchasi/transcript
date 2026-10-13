@@ -82,7 +82,6 @@ fun SettingsScreen() {
     // As chosen, once linked (WhatsAppLink.active, but shown even when it's down).
     val direct = remember(refresh) { linked && WhatsAppLink.direct(context) }
     val linkState by WhatsAppLink.state.collectAsState()
-    val historyComing by WhatsAppLink.historyProgress.collectAsState()
     val storage by loaded(refresh, 0L to 0L) { People.storage(context) }
     val scope = rememberCoroutineScope()
 
@@ -155,7 +154,6 @@ fun SettingsScreen() {
                         "מחובר" + (WhatsAppLink.phone(context)?.let { " · " + io.github.tpinchasi.perfectspouse.Dates.bidi("+$it") } ?: "")
                     else -> "כרגע לא מחובר — מתחבר לבד כשיש אינטרנט."
                 },
-                historyComing?.takeIf { direct }?.let { "מביאים הודעות קודמות מוואטסאפ… $it%" },
             )
             if (linkStatus.isNotEmpty()) SmallNote(linkStatus.joinToString("\n"))
             if (linked) TextButton(onClick = { confirmUnlink = true }) { Text("לנתק את וואטסאפ") }
@@ -202,14 +200,10 @@ fun SettingsScreen() {
             Text(PRIVACY, style = MaterialTheme.typography.bodyMedium)
             Text("הודעות מאנשים שלא הוספת", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
             Text(
-                "נשמרות חודש ונמחקות, ולא מסוכמות. כך, כשמוסיפים מישהו, אפשר להביא גם את מה שכבר כתב. " +
-                    "כשמחברים את וואטסאפ, גם ההודעות הקודמות שוואטסאפ שולח (עד שנה אחורה) נשמרות חודש ונמחקות.",
+                "לא נשמרות — רק השם, כדי להציע להוסיף. כשמוסיפים מישהו ובוחרים להביא מה שכבר היה, " +
+                    "ההודעות שלו נקראות רק אז: ה-SMS מהטלפון, והוואטסאפ ישירות מוואטסאפ (כשקוראים ממנו ישירות) או מייצוא של הצ׳אט.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            TextButton(onClick = {
-                scope.launch { withContext(Dispatchers.IO) { io.github.tpinchasi.perfectspouse.Recent.deleteAll(context) } }
-                nav.tell("נמחקו")
-            }) { Text("למחוק אותן עכשיו") }
             TextButton(onClick = { confirmDelete = true }) { Text("למחוק את כל המידע", color = MaterialTheme.colorScheme.error) }
 
             SectionTitle("אחסון")

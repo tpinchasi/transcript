@@ -568,6 +568,35 @@ object Chats {
 
     fun canRead(fileName: String): Boolean = fileName.substringAfterLast('.', "").lowercase() in READABLE_DOCUMENTS
 
+    /** A picture or document the vision part couldn't read. */
+    const val UNREADABLE = "לא הצלחנו לקרוא את הקובץ הזה"
+
+    /**
+     * Pictures and documents that couldn't be read, still on the phone, to be
+     * read again: their error goes, and so do the summaries they're in, which
+     * are returned (chat, from, to) to be written again with what's in them.
+     * Every one failed before the engine passed the prompt whole (llama_jni,
+     * 13.10.2026), so an invitation's date never became an event.
+     */
+    @Synchronized
+    fun retryUnreadable(context: Context): List<Triple<String, Long, Long>> {
+        fun failed(m: ChatMessage) = m.media?.error == UNREADABLE && m.media.file != null
+        val redo = mutableListOf<Triple<String, Long, Long>>()
+        for (c in all(context)) {
+            val times = c.messages.filter(::failed).map { it.time }
+            if (times.isEmpty()) continue
+            val stale = c.summaries.filter { s -> times.any { it in s.from..s.to } }.toSet()
+            update(context, c.name) { chat ->
+                chat.copy(
+                    messages = chat.messages.map { m -> if (failed(m)) m.copy(media = m.media!!.copy(error = null)) else m },
+                    summaries = chat.summaries - stale,
+                )
+            }
+            stale.forEach { redo += Triple(c.name, it.from, it.to) }
+        }
+        return redo
+    }
+
     /**
      * Like [matchVoiceFiles], for pictures and documents: a document by its
      * name (from the notification), a picture by time — the received picture
