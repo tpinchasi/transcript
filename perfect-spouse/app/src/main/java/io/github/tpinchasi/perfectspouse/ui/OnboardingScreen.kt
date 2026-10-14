@@ -68,7 +68,7 @@ import kotlinx.coroutines.withContext
 
 /** The pages of first-run setup, in order; the permission pages are the
  *  SetupSteps (only those not done already). */
-private val PAGES = listOf("welcome", "prepare", "name", "people", "permissions") + SetupStep.entries.map { "step:${it.name}" } + "done"
+private val PAGES = listOf("welcome", "prepare", "name", "people", "permissions") + SetupStep.entries.filter { it.available }.map { "step:${it.name}" } + "done"
 
 private fun prefs(context: Context) = context.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
 

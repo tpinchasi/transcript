@@ -17,7 +17,8 @@ android {
         minSdk = 29
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
-            cmake { arguments += "-DANDROID_STL=c++_shared" }
+            // 16 KB pages (Android 15+ devices may use them; Google Play asks for it).
+            cmake { arguments += listOf("-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON") }
         }
     }
 

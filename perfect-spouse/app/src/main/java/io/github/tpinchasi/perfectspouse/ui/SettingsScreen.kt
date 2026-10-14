@@ -105,7 +105,7 @@ fun SettingsScreen() {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             SectionTitle("הכול עובד?")
-            Health.Item.entries.filter { it != Health.Item.WHATSAPP_LINK || !Health.ok(context, it) }.forEach { item ->
+            Health.Item.entries.filter { Health.applies(it) && (it != Health.Item.WHATSAPP_LINK || !Health.ok(context, it)) }.forEach { item ->
                 val ok = remember(refresh, item) { if (item == Health.Item.AUTO_RECORD) stepOk(context, SetupStep.AUTO_RECORD) else Health.ok(context, item) }
                 ListItem(
                     headlineContent = { Text(item.title) },

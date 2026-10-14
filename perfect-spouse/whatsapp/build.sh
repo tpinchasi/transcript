@@ -19,4 +19,4 @@ export PATH="$bin:$PATH"
 
 # arm64 only, like the rest of the app's native code; minSdk 29.
 gomobile bind -target=android/arm64 -androidapi 29 -javapkg io.github.tpinchasi \
-  -trimpath -ldflags="-s -w" -o "$out" .
+  -trimpath -ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384" -o "$out" .

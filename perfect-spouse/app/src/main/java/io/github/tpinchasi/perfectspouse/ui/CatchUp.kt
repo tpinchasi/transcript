@@ -154,7 +154,8 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
                 }
                 if (exportHelp) ExportHelp(one)
             }
-            if (people.any { !it.group }) {
+            // Google Play's version doesn't read the SMS inbox (PLAY.md).
+            if (people.any { !it.group } && !io.github.tpinchasi.perfectspouse.BuildConfig.PLAY) {
                 val noNumber = people.firstOrNull { it.noNumber }
                 when {
                     !SmsInbox.canRead(context) -> FoundRow(
