@@ -64,8 +64,9 @@ object Sms {
     private val CODE = Regex(
         """(?i)קוד\s*(?:ה?אימות|ה?כניסה|חד[\s-]*פעמי|ה?זיהוי)|סיסמה\s*(?:חד|זמנית)|verification|one[\s-]*time|\bOTP\b|\b(?:your|the)\s+code\b|\bcode\s*(?:is|:)""",
     )
+    // "מועד", not "מועדון" (a store's club: "הוט מועדון צרכנות", an ad, 14.10.2026).
     private val CUE = Regex(
-        """(?i)תור|פגישה|ביקור|בדיקה|חיסון|זימון|מועד|תזכורת|נקבע|לאשר|אישור\s+הגעה|לתשלום|יש\s+לשלם|לשלם\s+עד|תשלום|הגשה|להגיש|אסיפה|appointment|reminder|meeting|visit|scheduled|due\s+date|payment""",
+        """(?i)תור|פגישה|ביקור|בדיקה|חיסון|זימון|מועד(?!ון)|תזכורת|נקבע|לאשר|אישור\s+הגעה|לתשלום|יש\s+לשלם|לשלם\s+עד|תשלום|הגשה|להגיש|אסיפה|appointment|reminder|meeting|visit|scheduled|due\s+date|payment""",
     )
     private val TIME = Regex("""(?<!\d)\d{1,2}:\d{2}(?!\d)""")
     /** "התור בוטל", "ביטול הפגישה": no date needed, it's about one already saved (Chats.parseChanges). */
@@ -74,8 +75,21 @@ object Sms {
 
     /** Whether a service's SMS is worth a reminder: it speaks of an
      *  appointment, a payment or a deadline, and says when — or that one
-     *  is cancelled or moved. */
+     *  is cancelled or moved — and isn't an ad. */
     fun worthReading(text: String): Boolean =
-        !CODE.containsMatchIn(text) && CUE.containsMatchIn(text) &&
+        !CODE.containsMatchIn(text) && !isAd(text) && CUE.containsMatchIn(text) &&
             (DATE.containsMatchIn(text) || TIME.containsMatchIn(text) || CANCEL.containsMatchIn(text))
+
+    private val AD_MARK = Regex("""(?i)(?<!\p{L})פרסומת(?!\p{L})|\badvertisement\b""")
+    private val UNSUBSCRIBE = Regex("""(?i)להסרה|להסרת|(?<!\p{L})הסר(?!\p{L})|unsubscribe|\bstop\b""")
+    private val SALE = Regex("""(?i)מבצע|הנח[הות]|\d+\s*%|קופון|הטב[הות]|במחיר|חינם|sale|discount|coupon|\boffer\b|\bdeals?\b""")
+
+    /**
+     * An ad: marked "פרסומת", as the law asks of ads by SMS; or with a way to
+     * unsubscribe and a sales pitch ("הנחה", "10%", "מבצע"). A way to
+     * unsubscribe alone isn't one: a clinic's appointments come with
+     * "להסרה" too. Never summarized (a store's sale became "reply הסר to
+     * unsubscribe", a reminder, 14.10.2026).
+     */
+    fun isAd(text: String): Boolean = AD_MARK.containsMatchIn(text) || UNSUBSCRIBE.containsMatchIn(text) && SALE.containsMatchIn(text)
 }

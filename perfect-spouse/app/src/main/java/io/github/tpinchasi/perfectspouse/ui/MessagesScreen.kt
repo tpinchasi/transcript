@@ -126,7 +126,7 @@ fun MessagesScreen(name: String, to: Long) {
                         Column(Modifier.padding(16.dp)) { SummaryText(summary.text) }
                     }
                 }
-                val todo = tasks.filter { !it.event }
+                val todo = tasks.filter { !it.event && Chats.eventOf(it, c.tasks) == null }
                 if (todo.isNotEmpty()) {
                     item { SectionTitle("תזכורות") }
                     items(todo, key = { "t${it.id}" }) { t ->
@@ -136,7 +136,10 @@ fun MessagesScreen(name: String, to: Long) {
                 val events = tasks.filter { it.event }
                 if (events.isNotEmpty()) {
                     item { SectionTitle("אירועים") }
-                    items(events, key = { "e${it.id}" }) { t -> ReminderRow(People.Item(name, t, Chats.via(chat, t)), owner, {}, { sheet = People.Item(name, t, Chats.via(chat, t)) }, showPerson = false) }
+                    items(events, key = { "e${it.id}" }) { t ->
+                        val item = People.Item(name, t, Chats.via(chat, t), Chats.parts(t, c.tasks))
+                        ReminderRow(item, owner, {}, { sheet = item }, showPerson = false)
+                    }
                 }
                 if (notes.isNotEmpty()) {
                     item { SectionTitle("כדאי לזכור") }

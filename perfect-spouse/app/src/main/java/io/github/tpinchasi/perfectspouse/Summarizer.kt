@@ -51,7 +51,8 @@ class Summarizer(
 - כתוב במילים שלך מה קרה ומה הוחלט, כמו שהיית מספר לחבר על השיחה.
 - קבץ לפי נושאים, לא לפי הסדר שבו דיברו. דלג על שיחת חולין ועל דברים לא מובנים.
 - כתוב רק דברים שעולים מהשיחה. אם משהו לא ברור, השמט אותו.
-- התמלול נוצר אוטומטית ויש בו מילים שגויות; סימון הדוברים עלול להיות שגוי."""
+- התמלול נוצר אוטומטית ויש בו מילים שגויות; סימון הדוברים עלול להיות שגוי.
+- כתוב בעברית בלבד: בלי מילים בערבית או בשפה אחרת, חוץ משמות ומונחים כפי שנאמרו."""
 
         private const val FORMAT_HE = """כתוב סיכום במבנה הזה, וקצר ככל האפשר:
 **בקצרה:** 2 עד 4 משפטים — על מה השיחה ומה המצב.
@@ -87,7 +88,8 @@ class Summarizer(
 - קבץ לפי נושאים, לא לפי הסדר. דלג על ברכות, אימוג'ים ושיחת חולין.
 - כתוב רק דברים שעולים מההודעות. אם משהו לא ברור, השמט אותו.
 - "אני" הוא בעל הטלפון. הודעות קוליות תומללו אוטומטית ויש בהן מילים שגויות.
-- בהזמנה (לחתונה, ליום הולדת): האירוע הולך ל"אירועים", ומה שהמוזמנים מתבקשים לעשות או להביא — לתזכורות."""
+- בהזמנה (לחתונה, ליום הולדת): האירוע הולך ל"אירועים", ומה שהמוזמנים מתבקשים לעשות או להביא — לתזכורות.
+- כתוב בעברית בלבד: בלי מילים בערבית או בשפה אחרת, חוץ משמות ומונחים כפי שנכתבו."""
 
         /** The reminders line, for messages and calls (replacing a call
          *  summary's "להמשך"): {in} is where it was said. "All, even small
@@ -99,7 +101,7 @@ class Summarizer(
         private const val EVENTS_HE = """**אירועים:** אירועים שנקבעו או שאני מוזמן אליהם (חתונה, יום הולדת, פגישה, ביקור, תור), שורה לכל אירוע, בצורה: "- מה, של מי ואיפה | מועד". המועד בצורה YYYY-MM-DD HH:MM, או YYYY-MM-DD בלי שעה; ליד תאריכים בהודעות כתוב בסוגריים מרובעים התאריך המלא — העתק אותו משם. אם אין — "אין"."""
         private const val EVENTS_EN = """**Events:** events that were set or that I'm invited to (a wedding, a birthday, a meeting, a visit, an appointment), one line per event, as: "- What, whose and where | when". "When" as YYYY-MM-DD HH:MM, or YYYY-MM-DD without a time; dates in the messages have the full date after them in square brackets — copy it from there. If none, "None"."""
 
-        private const val REMINDERS_HE = """**תזכורות:** {criteria}, כל הבקשות בלי לדלג, גם קטנות (למשל לקנות משהו בדרך), שורה לכל תזכורת — גם כמה בקשות באותו משפט, כל אחת בשורה משלה — בצורה: "- מי: מה לעשות | מועד". "מי" הוא "אני" או שם האדם. בהזמנה, כל מה שהמוזמנים מתבקשים לעשות או להביא (למשל "נא לאשר הגעה", "להביא אוכל לפיקניק") הוא שלי, כל דבר בשורה משלו; מה שהמארגנים יעשו הוא שלהם, בשם שלהם; ובקשה בתנאי, שנוגעת רק לחלק מהמוזמנים ("מי שיש לו רכב — לעדכן"), אינה תזכורת. כתוב כל תזכורת כך שתובן גם לבד, עם בשביל מה היא. המועד בצורה YYYY-MM-DD HH:MM, או YYYY-MM-DD בלי שעה, ורק אם נאמר {in}; ליד מילים כמו "מחר" או "יום שלישי" כתוב בסוגריים מרובעים התאריך שלהן — העתק אותו משם. אם משהו צריך להיעשות לקראת אירוע (פגישה, ביקור, חתונה), המועד הוא של האירוע. אם אין מועד, השמט את "| מועד". אם אין — "אין"."""
+        private const val REMINDERS_HE = """**תזכורות:** {criteria}, כל הבקשות בלי לדלג, גם קטנות (למשל לקנות משהו בדרך), שורה לכל תזכורת — גם כמה בקשות באותו משפט, כל אחת בשורה משלה — בצורה: "- מי: מה לעשות | מועד". "מי" הוא מי שיעשה את זה, "אני" או שם האדם: "אני" הוא רק בעל הטלפון, ומי שאומר על עצמו "אני אעשה" — זה הוא, בשמו; ומה שביקשתי ממישהו לעשות — שלו, בשמו, לא שלי.{who} בהזמנה, כל מה שהמוזמנים מתבקשים לעשות או להביא (למשל "נא לאשר הגעה", "להביא אוכל לפיקניק") הוא {guests}, כל דבר בשורה משלו; מה שהמארגנים יעשו הוא שלהם, בשם שלהם. בקשה בתנאי ("אם אין באפשרותך להגיע — לבטל", "מי שיש לו רכב — לעדכן"), ואפשרות לבטל או לשנות תור או אירוע, אינן תזכורות. כתוב כל תזכורת כך שתובן גם לבד, עם בשביל מה היא. המועד בצורה YYYY-MM-DD HH:MM, או YYYY-MM-DD בלי שעה, ורק אם נאמר {in}; ליד מילים כמו "מחר" או "יום שלישי" כתוב בסוגריים מרובעים התאריך שלהן — העתק אותו משם. אם משהו צריך להיעשות לקראת אירוע (פגישה, ביקור, חתונה), המועד הוא של האירוע. אם אין מועד, השמט את "| מועד". אם אין — "אין"."""
 
         /** Perfect Spouse: personal details worth keeping (Chats.parseNotes),
          *  after the reminders so they don't crowd them out. {where} is where
@@ -123,6 +125,10 @@ class Summarizer(
 
 
         private const val CRITERIA_HE = "כל דבר שמישהו ביקש שייעשה או הבטיח לעשות"
+        /** Messages: what I sent (a picture of tasks for my wife) isn't mine to do. */
+        private const val MINE_SENT_HE = " מה שאני כתבתי או שלחתי (גם בתמונה) אינו תזכורת שלי: זה רקע לתשובות של האחרים."
+        /** A group: only what's addressed to me is mine; the rest is everyone's. */
+        private const val MINE_GROUP_HE = " בקבוצה, תזכורת היא שלי רק אם פנו אליי (בשמי, או בתשובה להודעה שלי); בקשה או שאלה לכל הקבוצה — של \"כולם\"."
         private const val MY_CRITERIA_HE = "רק דברים מהסוג שביקשתי: "
         private const val MY_FOCUS_HE = "בחלקים \"בקצרה\" ו\"עיקרי הדברים\", התמקד במה שחשוב לי: "
         private const val PART_ALSO_HE = "שים לב במיוחד ל: "
@@ -137,7 +143,7 @@ class Summarizer(
 - "Me" is the phone's owner. Voice messages were transcribed automatically and have wrong words.
 - In an invitation (a wedding, a birthday): the event goes under "Events", and what guests are asked to do or bring goes under reminders."""
 
-        private const val REMINDERS_EN = """**Reminders:** {criteria}, all of them without skipping any, even small ones (e.g. buying something on the way), one line per reminder — several requests in one sentence each get their own line — as: "- Who: what to do | when". "Who" is "Me" or the person's name. In an invitation, everything guests are asked to do or bring (e.g. "please RSVP", "bring food for the picnic") is mine, each on its own line; what the hosts will do is theirs, under their name; and a conditional request that concerns only some guests ("anyone with a car, let us know") isn't a reminder. Write each reminder so it makes sense on its own, with what it's for. "When" as YYYY-MM-DD HH:MM, or YYYY-MM-DD without a time, and only if {in}; words like "tomorrow" or "Tuesday" have their date after them in square brackets — copy it from there. If something is to be done for an event (a meeting, a visit, a wedding), the time is the event's. If there's no time, leave out "| when". If none, "None"."""
+        private const val REMINDERS_EN = """**Reminders:** {criteria}, all of them without skipping any, even small ones (e.g. buying something on the way), one line per reminder — several requests in one sentence each get their own line — as: "- Who: what to do | when". "Who" is whoever will do it, "Me" or the person's name: "Me" is only the phone's owner, and someone who says "I'll do it" is themselves, by name; and what I asked someone to do is theirs, by name, not mine.{who} In an invitation, everything guests are asked to do or bring (e.g. "please RSVP", "bring food for the picnic") is {guests}, each on its own line; what the hosts will do is theirs, under their name. A conditional request ("if you can't make it, cancel", "anyone with a car, let us know"), and an option to cancel or change an appointment or event, aren't reminders. Write each reminder so it makes sense on its own, with what it's for. "When" as YYYY-MM-DD HH:MM, or YYYY-MM-DD without a time, and only if {in}; words like "tomorrow" or "Tuesday" have their date after them in square brackets — copy it from there. If something is to be done for an event (a meeting, a visit, a wedding), the time is the event's. If there's no time, leave out "| when". If none, "None"."""
 
         private const val FORMAT_CHAT_EN = """Write in this structure, as short as possible:
 **In short:** 1 to 3 sentences — what the messages are about and where things stand.
@@ -146,6 +152,8 @@ class Summarizer(
 
 
         private const val CRITERIA_EN = "everything someone asked to be done or promised to do"
+        private const val MINE_SENT_EN = " What I wrote or sent (a picture too) isn't a reminder of mine: it's background for the others' replies."
+        private const val MINE_GROUP_EN = " In a group, a reminder is mine only if it was addressed to me (by name, or in reply to a message of mine); a request or question to the whole group is \"Everyone\"'s."
         private const val MY_CRITERIA_EN = "only things of the kind I asked for: "
         private const val MY_FOCUS_EN = "In \"In short\" and \"Main points\", focus on what matters to me: "
         private const val PART_ALSO_EN = "Pay special attention to: "
@@ -188,8 +196,62 @@ class Summarizer(
             return style.copy(format = style.format + "\n" + section)
         }
 
-        fun chatPrompt(header: String, lines: List<String>, hebrew: Boolean, focus: String, remind: String, changes: Boolean = false): Pair<String, String> =
-            Prompts(withChanges(withProfile(if (hebrew) CHAT_HE else CHAT_EN, hebrew, call = false, focus.trim(), remind.trim()), hebrew, changes), header)
+        /** A call's language: Hebrew if Whisper heard Hebrew, or the words are mostly Hebrew. */
+        fun isHebrew(t: Transcript): Boolean = t.language == "he" || t.segments.joinToString(" ") { it.text }
+            .let { w -> w.count { it in '֐'..'׿' } > w.count { it in 'A'..'z' } }
+
+        /** A call's input: its header — with what's saved with the person,
+         *  numbered (the call may cancel or move some of it) — and its lines,
+         *  date words with their dates (as in messages, Chats.annotateDates). */
+        fun callInput(
+            title: String, time: java.time.LocalDateTime, transcript: Transcript, hebrew: Boolean,
+            about: String, me: String, open: List<ChatTask>,
+        ): Pair<String, List<String>> =
+            header(title, time, transcript, hebrew, about, me) + Chats.savedList(open, hebrew) to
+                turns(transcript, hebrew, me).map { Chats.annotateDates(it, time.toLocalDate()) }
+
+        /** One line per speaker turn (long ones split, see MAX_LINE_CHARS),
+         *  labelled with the speaker's name if renamed, else "דובר א/ב/…"
+         *  (Hebrew labels summarized better than "Speaker 1"); the owner
+         *  (`me`, MyVoice) as "אני", as in messages: by name, their "I'll
+         *  do it"s became the owner's reminders (a call with a wife, 14.10.2026). */
+        private fun turns(t: Transcript, hebrew: Boolean, me: String = ""): List<String> {
+            if (t.speakers.isEmpty()) return t.segments.map { it.text }
+            val letters = if (hebrew) "אבגדהוזחטי" else "ABCDEFGHIJ"
+            fun label(i: Int): String {
+                val name = t.speakers[i]
+                return when {
+                    me.isNotBlank() && name.trim() == me.trim() -> if (hebrew) "אני" else "Me"
+                    name != "Speaker ${i + 1}" -> name
+                    else -> (if (hebrew) "דובר " else "Speaker ") + letters[i % letters.length]
+                }
+            }
+            val out = mutableListOf<String>()
+            var prev: Int? = null
+            for (s in t.segments) {
+                if (out.isNotEmpty() && s.speaker == prev && out.last().length < MAX_LINE_CHARS) out[out.size - 1] += " " + s.text
+                else out += "${label(s.speaker!!)}: ${s.text}"
+                prev = s.speaker
+            }
+            return out
+        }
+
+        private fun header(title: String, time: java.time.LocalDateTime, t: Transcript, hebrew: Boolean, about: String, me: String): String {
+            val locale = if (hebrew) Locale.forLanguageTag("he") else Locale.ENGLISH
+            val date = time.format(DateTimeFormatter.ofPattern("d MMMM yyyy", locale))
+            // The day as reminders' times are asked for (YYYY-MM-DD).
+            val day = time.format(DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd", locale))
+            val who = about.trim().replace('\n', ' ')
+            return if (hebrew) "פרטי השיחה: שיחת טלפון עם $title, $date ($day), משך ${formatTime(t.duration)} דקות." +
+                (if (me.isNotBlank()) " \"אני\" (בעל הטלפון) הוא $me." else "") +
+                (if (who.isNotEmpty()) "\nמי זה $title: $who" else "")
+            else "Call details: phone call with $title, $date ($day), length ${formatTime(t.duration)}." +
+                (if (me.isNotBlank()) " \"Me\" (the phone's owner) is $me." else "") +
+                (if (who.isNotEmpty()) "\nWho $title is: $who" else "")
+        }
+
+        fun chatPrompt(header: String, lines: List<String>, hebrew: Boolean, focus: String, remind: String, changes: Boolean = false, group: Boolean = false): Pair<String, String> =
+            Prompts(withChanges(withProfile(if (hebrew) CHAT_HE else CHAT_EN, hebrew, call = false, focus.trim(), remind.trim(), group), hebrew, changes), header)
                 .let { it.system to it.single(lines.joinToString("\n")) }
 
         /** The same for a call, with its header (see header()). */
@@ -200,8 +262,10 @@ class Summarizer(
             ).let { it.system to it.single(lines.joinToString("\n")) }
 
         /** `base` with the user's instructions for the contact (ContactProfile)
-         *  and the reminders line: a call's "next steps" become reminders too. */
-        private fun withProfile(base: Style, hebrew: Boolean, call: Boolean, focus: String, remind: String): Style {
+         *  and the reminders line: a call's "next steps" become reminders too.
+         *  Whose a reminder is: in messages, not mine for what I sent; in a
+         *  `group`, mine only if addressed to me. */
+        private fun withProfile(base: Style, hebrew: Boolean, call: Boolean, focus: String, remind: String, group: Boolean = false): Style {
             val criteria = if (remind.isEmpty()) (if (hebrew) CRITERIA_HE else CRITERIA_EN)
             else (if (hebrew) MY_CRITERIA_HE else MY_CRITERIA_EN) + remind.replace('\n', ' ')
             val where = when {
@@ -218,7 +282,17 @@ class Summarizer(
                 else -> if (call) "in the call" else "in the messages"
             }
             val withNotes = withReminders + "\n" + (if (hebrew) NOTES_HE else NOTES_EN).replace("{where}", notesWhere)
-            val format = withNotes.replace("{criteria}", criteria).replace("{in}", where) +
+            val who = when {
+                call -> ""
+                hebrew -> MINE_SENT_HE + (if (group) MINE_GROUP_HE else "")
+                else -> MINE_SENT_EN + (if (group) MINE_GROUP_EN else "")
+            }
+            val guests = when {
+                !group -> if (hebrew) "שלי" else "mine"
+                hebrew -> "של \"כולם\""
+                else -> "\"Everyone\"'s"
+            }
+            val format = withNotes.replace("{criteria}", criteria).replace("{in}", where).replace("{who}", who).replace("{guests}", guests) +
                 (if (focus.isEmpty()) "" else "\n" + (if (hebrew) MY_FOCUS_HE else MY_FOCUS_EN) + focus.replace('\n', ' '))
             // Parts become notes first: keep what the user cares about in them.
             val also = listOf(focus, remind).filter { it.isNotEmpty() }.joinToString("; ") { it.replace('\n', ' ') }
@@ -249,14 +323,10 @@ class Summarizer(
         progress: (stage: String, fraction: Float) -> Unit,
         open: List<ChatTask> = emptyList(),
     ): Result {
-        val hebrew = transcript.language == "he" || transcript.segments.joinToString(" ") { it.text }
-            .let { t -> t.count { it in '֐'..'׿' } > t.count { it in 'A'..'z' } }
-        // Date words get their dates, as in messages (Chats.annotateDates).
-        val day = recording.time.toLocalDate()
-        val lines = turns(transcript, hebrew).map { Chats.annotateDates(it, day) }
+        val hebrew = isHebrew(transcript)
+        val (header, lines) = callInput(recording.title, recording.time, transcript, hebrew, profile.about, me, open)
         val style = withChanges(withProfile(if (hebrew) CALL_HE else CALL_EN, hebrew, call = true, profile.focus.trim(), profile.remind.trim()), hebrew, open.isNotEmpty(), call = true)
-        // What's saved with them, numbered: the call may cancel or move some of it.
-        return run(style, header(recording, transcript, hebrew, profile.about, me) + Chats.savedList(open, hebrew), lines, progress)
+        return run(style, header, lines, progress)
     }
 
     /** Summary and reminders of WhatsApp messages: `lines` from
@@ -270,7 +340,8 @@ class Summarizer(
         remind: String,
         progress: (stage: String, fraction: Float) -> Unit,
         changes: Boolean = false,
-    ): Result = run(withChanges(withProfile(if (hebrew) CHAT_HE else CHAT_EN, hebrew, call = false, focus.trim(), remind.trim()), hebrew, changes), header, lines, progress)
+        group: Boolean = false,
+    ): Result = run(withChanges(withProfile(if (hebrew) CHAT_HE else CHAT_EN, hebrew, call = false, focus.trim(), remind.trim(), group), hebrew, changes), header, lines, progress)
 
 
 
@@ -284,6 +355,8 @@ class Summarizer(
         if (!SummaryModel.loaded) progress("מתכוננים לסכם…", 0f)
         val (h, loadMs) = SummaryModel.acquire(modelFile)
         handle = h
+        // Hebrew summaries: no Arabic words slipped in (llama_jni).
+        LlamaLib.nativeSetHebrewOnly(h, true)
         try {
             val p = Prompts(style, header)
             val all = lines.joinToString("\n")
@@ -344,41 +417,6 @@ class Summarizer(
             used += n
         }
         return out
-    }
-
-    /** One line per speaker turn (long ones split, see MAX_LINE_CHARS),
-     *  labelled with the speaker's name if renamed, else "דובר א/ב/…"
-     *  (Hebrew labels summarized better than "Speaker 1"). */
-    private fun turns(t: Transcript, hebrew: Boolean): List<String> {
-        if (t.speakers.isEmpty()) return t.segments.map { it.text }
-        val letters = if (hebrew) "אבגדהוזחטי" else "ABCDEFGHIJ"
-        fun label(i: Int): String {
-            val name = t.speakers[i]
-            return if (name != "Speaker ${i + 1}") name
-            else (if (hebrew) "דובר " else "Speaker ") + letters[i % letters.length]
-        }
-        val out = mutableListOf<String>()
-        var prev: Int? = null
-        for (s in t.segments) {
-            if (out.isNotEmpty() && s.speaker == prev && out.last().length < MAX_LINE_CHARS) out[out.size - 1] += " " + s.text
-            else out += "${label(s.speaker!!)}: ${s.text}"
-            prev = s.speaker
-        }
-        return out
-    }
-
-    private fun header(r: Recording, t: Transcript, hebrew: Boolean, about: String, me: String): String {
-        val locale = if (hebrew) Locale.forLanguageTag("he") else Locale.ENGLISH
-        val date = r.time.format(DateTimeFormatter.ofPattern("d MMMM yyyy", locale))
-        // The day as reminders' times are asked for (YYYY-MM-DD).
-        val day = r.time.format(DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd", locale))
-        val who = about.trim().replace('\n', ' ')
-        return if (hebrew) "פרטי השיחה: שיחת טלפון עם ${r.title}, $date ($day), משך ${formatTime(t.duration)} דקות." +
-            (if (me.isNotBlank()) " \"אני\" (בעל הטלפון) הוא $me." else "") +
-            (if (who.isNotEmpty()) "\nמי זה ${r.title}: $who" else "")
-        else "Call details: phone call with ${r.title}, $date ($day), length ${formatTime(t.duration)}." +
-            (if (me.isNotBlank()) " \"Me\" (the phone's owner) is $me." else "") +
-            (if (who.isNotEmpty()) "\nWho ${r.title} is: $who" else "")
     }
 
     /** The wording that differs between summarizing a call and messages. */

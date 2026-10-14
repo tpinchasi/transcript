@@ -104,8 +104,9 @@ fun PersonScreen(name: String) {
     var redo by remember { mutableStateOf(false) }
     val preparing = remember(refresh) { Models.summaryModelFile(context) == null }
     val tasks = d.chat?.tasks.orEmpty()
-    val mine = tasks.filter { !it.done && !it.event && Reminders.isMine(it, d.owner) }.sortedBy { it.due ?: Long.MAX_VALUE }
-    val others = tasks.filter { !it.done && !it.event && !Reminders.isMine(it, d.owner) }
+    // What's for an event is in the event's row.
+    val mine = tasks.filter { !it.done && !it.event && Reminders.isMine(it, d.owner) && Chats.eventOf(it, tasks) == null }.sortedBy { it.due ?: Long.MAX_VALUE }
+    val others = tasks.filter { !it.done && !it.event && !Reminders.isMine(it, d.owner) && Chats.eventOf(it, tasks) == null }
     val now = System.currentTimeMillis()
     val events = tasks.filter { it.event && !it.done && (it.at ?: 0) > now - 6 * 3600_000L }.sortedBy { it.at }
     val unsummarized = d.chat?.unsummarized.orEmpty()
@@ -179,7 +180,7 @@ fun PersonScreen(name: String) {
                     Column {
                         Text(name, style = MaterialTheme.typography.headlineSmall)
                         if (service) SmallNote(if (d.following) "כל הודעות ה-SMS שלהם נשמרות ומסוכמות" else "הודעות SMS עם תורים ומועדים")
-                        else if (d.profile.relationship.isNotEmpty()) SmallNote(d.profile.relationship)
+                        else shownRelationship(d.profile).takeIf { it.isNotEmpty() }?.let { SmallNote(it) }
                     }
                 }
             }
@@ -217,7 +218,10 @@ fun PersonScreen(name: String) {
 
             if (events.isNotEmpty()) {
                 item { SectionTitle("בקרוב") }
-                items(events, key = { "e${it.id}" }) { t -> ReminderRow(People.Item(name, t, Chats.via(d.chat, t)), d.owner, {}, { sheet = People.Item(name, t, Chats.via(d.chat, t)) }, showPerson = false) }
+                items(events, key = { "e${it.id}" }) { t ->
+                    val item = People.Item(name, t, Chats.via(d.chat, t), Chats.parts(t, tasks))
+                    ReminderRow(item, d.owner, {}, { sheet = item }, showPerson = false)
+                }
             }
 
             val notes = d.chat?.notes.orEmpty().asReversed()

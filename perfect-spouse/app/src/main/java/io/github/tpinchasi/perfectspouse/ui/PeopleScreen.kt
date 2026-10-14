@@ -56,8 +56,8 @@ fun PeopleScreen(padding: PaddingValues) {
         fun row(name: String): PersonRow {
             val chat = Chats.load(context, name)
             return PersonRow(
-                name, Profiles.load(context, name).relationship, Chats.isGroup(context, name), last[name] ?: 0,
-                chat?.tasks?.count { !it.done && !it.event && Reminders.isMine(it, owner) } ?: 0,
+                name, shownRelationship(Profiles.load(context, name)), Chats.isGroup(context, name), last[name] ?: 0,
+                chat?.tasks?.let { all -> all.count { !it.done && !it.event && Reminders.isMine(it, owner) && Chats.eventOf(it, all) == null } } ?: 0,
             )
         }
         // Followed, by when something last happened (a call counts too); the

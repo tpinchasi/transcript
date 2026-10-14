@@ -39,12 +39,14 @@ object Reminders {
 
     /** Whether a reminder is the user's to do: theirs by name ("אני", "Me",
      *  their own name), or nobody's in particular; and every event. */
-    fun isMine(t: ChatTask, owner: String): Boolean {
-        if (t.event) return true
-        val who = t.who.trim()
-        if (who.isEmpty() || who in setOf("אני", "Me", "me", "I")) return true
+    fun isMine(t: ChatTask, owner: String): Boolean = t.event || isMine(t.who, owner)
+
+    /** Whether `who` (a reminder's) is the user: by name, or nobody's in particular. */
+    fun isMine(who: String, owner: String): Boolean {
+        val w = who.trim()
+        if (w.isEmpty() || w in setOf("אני", "Me", "me", "I")) return true
         val me = owner.trim()
-        return me.isNotEmpty() && (who == me || who.substringBefore(' ') == me.substringBefore(' '))
+        return me.isNotEmpty() && (w == me || w.substringBefore(' ') == me.substringBefore(' '))
     }
 
     private fun intent(context: Context, action: String, chat: String, id: Long) =
@@ -64,7 +66,8 @@ object Reminders {
         val am = context.getSystemService(AlarmManager::class.java)
         val now = System.currentTimeMillis()
         val owner = MyVoice.load(context).name
-        val wanted = after.filter { !it.done && it.due != null && it.due > now && isMine(it, owner) }
+        // What's for an event is reminded of with it (Chats.eventFor), not on its own.
+        val wanted = after.filter { !it.done && it.due != null && it.due > now && isMine(it, owner) && Chats.eventOf(it, after)?.done != false }
         for (t in before + after) {
             if (wanted.none { it.id == t.id }) {
                 alarm(context, chat, t.id, PendingIntent.FLAG_NO_CREATE)?.let { am.cancel(it); it.cancel() }
@@ -125,6 +128,8 @@ object Reminders {
         val c = Chats.load(context, chat)
         val via = Chats.via(c, task)
         val more = details(c, task)
+        // An event's: what's for it ("להביא בגדי ים, מגבת ובגדים להחלפה").
+        val parts = c?.tasks?.let { Chats.parts(task, it) }.orEmpty().filter { !it.done }.map { "• " + it.what }
         val open = PendingIntent.getActivity(
             context, task.id.toInt(),
             Intent(context, MainActivity::class.java)
@@ -151,7 +156,7 @@ object Reminders {
             } + task.what
             b.setContentTitle(title)
                 .setContentText((if (task.timed) Dates.time(task.at) + " · " else "") + Dates.bidi(chat))
-                .setStyle(Notification.BigTextStyle().bigText(listOfNotNull(task.what, more).joinToString("\n")))
+                .setStyle(Notification.BigTextStyle().bigText((listOfNotNull(task.what, more) + parts).joinToString("\n")))
         } else {
             b.setContentTitle(task.what)
                 .setContentText(origin(chat, task, via))
@@ -173,7 +178,10 @@ class ReminderReceiver : BroadcastReceiver() {
         val task = Chats.load(context, chat)?.tasks?.firstOrNull { it.id == id } ?: return
         val nm = context.getSystemService(NotificationManager::class.java)
         when (intent.action) {
-            Reminders.ACTION_FIRE -> if (!task.done) Reminders.notify(context, chat, task)
+            // One for an event (set before it went with it) rings with the event.
+            Reminders.ACTION_FIRE -> if (!task.done && Chats.load(context, chat)?.let { Chats.eventOf(task, it.tasks) }?.done != false) {
+                Reminders.notify(context, chat, task)
+            }
             Reminders.ACTION_DONE -> {
                 Chats.setTask(context, chat, task, true)
                 nm.cancel(Reminders.notificationId(id))

@@ -336,4 +336,17 @@ class NothingTest {
         assert(Chats.isNothing("None."))
         assert(Chats.isNothing("No new reminders"))
     }
+
+    /** As saved from calls and chats on 13–14.10.2026, each a reminder or a detail, and notified. */
+    @Test
+    fun saidInASentenceOfItsOwn() {
+        listOf(
+            "אין אירועים שנקבעו בשיחה", "אין אירועים מתוכננים", "אין תזכורות פעילות", "אין תזכורות פעוליות מתוך ההודעות",
+            "אין פרטים נוספים על אנשים או דברים ששווה לזכור.", "אין פרטים אישיים או רעיונות שצריך לזכור.",
+            "אין מידע משמעותי או ממוקד להוצאה או פעולה.", "לא נקבעו אירועים", "לא הוזכרו תזכורות בשיחה", "No events were set",
+        ).forEach { assert(Chats.isNothing(it)) { it } }
+        // Real ones that start the same way.
+        listOf("אין לשכוח להביא חלב", "אין להגיע לפני 10:00", "לא לשכוח את האירוע של דנה", "לבדוק אם יש אירועים בשבוע הבא")
+            .forEach { assert(!Chats.isNothing(it)) { it } }
+    }
 }

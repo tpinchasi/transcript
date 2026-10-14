@@ -28,8 +28,10 @@ import android.util.Log
 class ChatSummaryJob : JobService() {
     companion object {
         private const val TAG = "ChatSummaryJob"
-        const val QUIET_MS = 5 * 60_000L
-        private const val MAX_WAIT_MS = 30 * 60_000L
+        /** An hour: a conversation with pauses of more than 5 minutes (the
+         *  wait until 14.10.2026) was cut into several summaries. */
+        const val QUIET_MS = 60 * 60_000L
+        private const val MAX_WAIT_MS = 3 * 60 * 60_000L
         private const val EXTRA_CHAT = "chat"
 
         private fun id(chat: String) = 100_000 + (chat.hashCode() and 0xFFFFF)

@@ -69,6 +69,14 @@ val RELATIONSHIPS = listOf(
     "חבר" to "חבר קרוב", "חברה" to "חברה קרובה", "עמית/ה לעבודה" to "מישהו מהעבודה",
 )
 
+/** What someone is to the user, under their name: the chip chosen; or, in
+ *  the user's own words, what "who are they" (ContactProfile.about, which
+ *  starts as those words) says now — edited there, the name's line kept the
+ *  words it was added with ("הכיתה של זוהר" for אריאל's class, 14.10.2026). */
+fun shownRelationship(p: io.github.tpinchasi.perfectspouse.ContactProfile): String =
+    if (p.relationship.isEmpty() || p.about.isBlank() || RELATIONSHIPS.any { it.first == p.relationship }) p.relationship
+    else p.about.lineSequence().first().trim()
+
 /** Follows `name` (calls, WhatsApp and SMS), with their number if picked
  *  from the contacts; their messages still showing are read right away. */
 fun follow(context: Context, name: String, phone: String? = null) {

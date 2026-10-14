@@ -309,7 +309,7 @@ private fun PeoplePage(onNext: () -> Unit) {
             style = MaterialTheme.typography.bodyLarge,
         )
         people.forEach { name ->
-            val relationship = remember(name, askRelationship) { Profiles.load(context, name).relationship }
+            val relationship = remember(name, askRelationship) { shownRelationship(Profiles.load(context, name)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(name)
                 Spacer(Modifier.width(12.dp))

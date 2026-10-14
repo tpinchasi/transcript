@@ -110,6 +110,8 @@ android {
             isMinifyEnabled = false
             // Sideloaded, not published: sign release builds with the debug key.
             signingConfig = signingConfigs.getByName("debug")
+            // -Pdebuggable: the app's files can be read over USB (run-as), to debug.
+            isDebuggable = providers.gradleProperty("debuggable").isPresent
         }
     }
 

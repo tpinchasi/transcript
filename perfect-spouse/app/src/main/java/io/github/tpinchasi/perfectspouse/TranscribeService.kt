@@ -531,11 +531,12 @@ class TranscribeService : Service() {
         val profile = Profiles.load(this, name)
         // What's saved, numbered: the messages may cancel or move some of it.
         val open = Chats.openItems(chat, source = "", from = messages.first().time, to = messages.last().time)
-        val (header, lines) = Chats.summaryInput(chat, messages, hebrew, profile.about, open)
+        val (header, lines) = Chats.summaryInput(chat, messages, hebrew, profile.about, open, MyVoice.load(this).name)
         val s = Summarizer(modelFile, Device.transcriptionThreads(), settings.keepModelMs)
         summarizer = s
-        val r = s.summarizeChat(header, lines, hebrew, profile.focus, profile.remind, progress, changes = open.isNotEmpty())
-        val (text, parsed) = Chats.parseTasks(r.text)
+        val r = s.summarizeChat(header, lines, hebrew, profile.focus, profile.remind, progress, changes = open.isNotEmpty(), group = chat.group)
+        val (text, all) = Chats.parseTasks(r.text)
+        val parsed = Chats.withoutSent(all, messages, MyVoice.load(this).name)
         // A cancellation only if the messages say one (the model may see one that isn't).
         val changes = Chats.parseChanges(r.text, open).filter { !it.cancelled || Chats.saysCancelled(messages) }
         Chats.applyChanges(this, name, changes)
@@ -575,12 +576,15 @@ class TranscribeService : Service() {
         val c = Chats.load(this, chat) ?: return
         val summary = c.summary ?: return
         val owner = MyVoice.load(this).name
-        val fromThis = c.tasks.filter { !it.done && it.source.isEmpty() && it.from >= summary.from && it.to <= summary.to && Reminders.isMine(it, owner) }
-        val changed = changedLines(changes)
+        // What's for an event goes with it (Chats.eventFor): not a reminder of its own.
+        val fromThis = c.tasks.filter {
+            !it.done && it.source.isEmpty() && it.from >= summary.from && it.to <= summary.to && Reminders.isMine(it, owner) && Chats.eventOf(it, c.tasks) == null
+        }
         if (c.service) {
-            notifyServiceDone(chat, fromThis, open, changed)
+            notifyServiceDone(chat, fromThis, c.tasks, open, changedLines(changes))
             return
         }
+        val changed = changedLines(changes)
         // "רק מה שנוגע אליי": only a summary that brought (or changed) a reminder or an event.
         if (Profiles.load(this, chat).show == ContactProfile.Show.MINE && fromThis.isEmpty() && changed.isEmpty()) return
         val sms = c.messages.filter { it.time in summary.from..summary.to }.all { it.sms }
@@ -598,13 +602,13 @@ class TranscribeService : Service() {
 
     /** A service's SMS (a clinic's appointment) became reminders: say what
      *  was added, and when they'll be reminded — nothing if nothing was. */
-    private fun notifyServiceDone(chat: String, added: List<ChatTask>, open: PendingIntent, changed: List<String> = emptyList()) {
+    private fun notifyServiceDone(chat: String, added: List<ChatTask>, all: List<ChatTask>, open: PendingIntent, changed: List<String> = emptyList()) {
         if (added.isEmpty() && changed.isEmpty()) return
         fun line(t: ChatTask) = t.what + when {
             t.at != null -> " · " + (if (t.timed) Dates.dayAndTime(t.at) else Dates.day(t.at))
             t.due != null -> " · עד " + Dates.dayAndTime(t.due)
             else -> ""
-        }
+        } + Chats.parts(t, all).filter { !it.done }.joinToString("") { "\n• " + it.what }
         val first = added.sortedBy { if (it.event) 0 else 1 }.firstOrNull()
         val text = Dates.bidi(chat) + " · ב-SMS"
         val n = Notification.Builder(this, Reminders.CHANNEL)
@@ -712,7 +716,7 @@ class TranscribeService : Service() {
         val person = settings.personFor(recording.contact ?: recording.title)
         val owner = MyVoice.load(this).name
         val mine = Chats.load(this, person)?.tasks
-            ?.filter { !it.done && it.source == Chats.callSource(recording) && Reminders.isMine(it, owner) }.orEmpty()
+            ?.let { all -> all.filter { !it.done && it.source == Chats.callSource(recording) && Reminders.isMine(it, owner) && Chats.eventOf(it, all) == null } }.orEmpty()
         val changed = changedLines(changes)
         if (Profiles.load(this, person).show == ContactProfile.Show.MINE && mine.isEmpty() && changed.isEmpty()) return
         val newTasks = mine.count { !it.event }
