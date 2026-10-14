@@ -59,6 +59,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14.10.2026; not in the repo):
 | `graphics/feature-graphic-1024x500.png` | Feature graphic |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
 | `listing/*.txt` | App name, short and full description, release notes (Hebrew) |
+| `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
 **The upload key:** `~/.android/perfect-spouse-upload.jks`, alias `upload`;
@@ -147,11 +148,10 @@ progress notification and a stop button: `specialUse` on Android 14+,
   It can't be deferred (the user expects the summary and its reminders soon
   after the call), and interrupted, the work is lost."
 - **dataSync:** "The same work on Android 10–13."
-- **Video:** both ask for one: record your phone's screen after a short call
-  (Samsung: Quick settings → Screen recorder) showing the progress
-  notification ("מסכמים את השיחה…", "מסכמים הודעות…", with its "לעצור"
-  button) and then the summary; upload it to YouTube as Unlisted and give
-  its link.
+- **Video:** both ask for one: `foreground-service-video.mp4` (re-summarizing
+  a demo chat on the emulator: the progress notification with its "לעצור"
+  button while on the home screen, then the summary). Upload it to YouTube as
+  Unlisted and give its link in both.
 
 ### Closed testing (Test and release → Testing → Closed testing)
 1. Create a track (or use "Closed testing – Alpha"); countries: Israel.
