@@ -187,17 +187,26 @@ class RedoTest {
         assertTrue(redone.summaries.isEmpty())
     }
 
+    /** As on 14.10.2026: a week asked of WhatsApp came without its last nine messages, a video among them. */
     @Test
-    fun stoppedPartwayTheOlderStay() {
+    fun whatWhatsAppDidntSendStays() {
         val min = 60_000L
-        val early = ChatMessage(10 * min, "נועה", "המסיבה ביום שישי", linked = true)
-        val late = ChatMessage(60 * min, "נועה", "נתראה", linked = true)
-        val c = Chat("ד3", messages = listOf(early, late))
-        val lateAgain = late.copy(history = true)
-        // WhatsApp stopped answering after the newest: the one before it stays.
-        assertTrue(Chats.redone(c, 0, 90 * min, listOf(lateAgain), whole = false).messages.map { it.text } == listOf("המסיבה ביום שישי", "נתראה"))
-        // All came, and it wasn't there: gone from WhatsApp too.
-        assertTrue(Chats.redone(c, 0, 90 * min, listOf(lateAgain)).messages.map { it.text } == listOf("נתראה"))
+        val early = ChatMessage(10 * min, "חיים שלי", "תרשום לי מה", linked = true, history = true)
+        val video = ChatMessage(60 * min, "חיים שלי", "🎥 סרטון (0:07): Save the date 20/11✨️", linked = true,
+            media = MediaNote("video", "Save the date 20/11✨️", file = "v.mp4", text = "ליל הולדת של איתמר ותום"))
+        val late = ChatMessage(90 * min, null, "בהצלחה", linked = true)
+        val c = Chat("חיים שלי", messages = listOf(early, video, late))
+        val redone = Chats.redone(c, 0, 100 * min, listOf(early, late.copy(history = true)))
+        assertTrue(redone.messages.map { it.text } == listOf(early.text, video.text, late.text))
+        assertTrue(redone.messages[1].media?.text == "ליל הולדת של איתמר ותום")
+    }
+
+    @Test
+    fun aNotificationsWordsAreWhatsAppsAgain() {
+        val notified = ChatMessage(60_000, "נועה", "🎥 Video", media = MediaNote("video"))
+        val again = ChatMessage(70_000, "נועה", "🎥 סרטון (0:08): מהטיול", media = MediaNote("video", "מהטיול", source = "whatsapp:v"), linked = true, history = true)
+        val redone = Chats.redone(Chat("ד3", messages = listOf(notified)), 0, 100_000, listOf(again))
+        assertTrue(redone.messages == listOf(again))
     }
 
     @Test
@@ -403,5 +412,153 @@ class CallChangesPromptTest {
         ).map { Chats.annotateDates(it, day) }
         val (system, user) = Summarizer.callPrompt(header, lines, true, "", "", listOf(party))
         java.io.File(out).writeText(org.json.JSONObject().put("system", system).put("user", user).toString())
+    }
+}
+
+/** What I send is background, not my reminders (Chats.withoutSent): as on 13.10.2026, a picture of the app's reminders sent to a wife. */
+class SentTest {
+    private val picture = "תזכורות\nשלי\nבאחד\nלבד עדכון את מיכל לגי ג'שי, קבוצות\nהורים כיתה 2- צה לה בוטסאפ היום\n9:00\nמחר\n" +
+        "לבד מה המשמרת הזה שמתי מתחיל\nהורים כיתה 2- צה לה בוטסאפ היום\nמחר 9:00\nהשבוע\nיום הולדת לאליזה וש\nכיתה 3 הורים בוטסאפ היום\n14:00\n" +
+        "ליבוב\nעושה כליל קירשר לפני שבת\nרדי 3 הורים בלב בוטסאפ היום שבת ב-9:00\nבהמשך\nלבד את התור ולבצע ולבצע או שינוי דרך\n" +
+        "הקשר אם לא אפשר 25.10\nSMS ב-CLAT 9:00\nאנשים\nתזכורות\nהיום"
+    private val messages = listOf(
+        ChatMessage(1, null, "📷 התראה רלוונטית 😂", media = MediaNote("image", "התראה רלוונטית 😂", text = picture)),
+        ChatMessage(2, "חיים שלי", "מה זה??"),
+        ChatMessage(3, "חיים שלי", "איזה גיבוש"),
+        ChatMessage(4, null, "תראי מה זה, נתן התראה טובה והתעלם מהקשקשת"),
+    )
+
+    @Test
+    fun aPictureISentIsNoReminders() {
+        // As the model wrote them, in six runs.
+        val tasks = listOf(
+            ParsedTask("אני", "לעדכן את מיכל לגבי גי ג'שי בקבוצת הורים כיתה 2-צה בבוטסאפ היום"),
+            ParsedTask("אני", "להשלים משהו של ליבוב לפני שבת", due = 1),
+            ParsedTask("אני", "לבדוק תור ולבצע או שינוי דרך הקשר אם לא אפשר ב-25.10.2026"),
+            ParsedTask("אני", "להשלים תזכורות להורים כיתה 3 בבוטסאפ היום"),
+            ParsedTask("ליבוב", "לעשות כליל קירשר לפני שבת"),
+            ParsedTask("", "יום הולדת לאליזה וש כיתה 3", due = 1, event = true),
+            ParsedTask("אני", "לבדוק מה המשמרת של הורים כיתה 2-צה בבוטסאפ"),
+        )
+        assertTrue(Chats.withoutSent(tasks, messages, "תומר פנחסי").isEmpty())
+    }
+
+    @Test
+    fun whatTheyAskStays() {
+        val chat = listOf(
+            ChatMessage(1, "חיים שלי", "תקנה חלב ולחם בדרך הביתה"),
+            ChatMessage(2, null, "אקנה חלב ולחם"),
+            ChatMessage(3, null, "ותקני את הכרטיסים להצגה"),
+        )
+        val tasks = listOf(ParsedTask("אני", "לקנות חלב ולחם בדרך הביתה"), ParsedTask("חיים שלי", "לקנות את הכרטיסים להצגה"))
+        // Hers, though I asked; mine, though I said it too.
+        assertTrue(Chats.withoutSent(tasks, chat, "תומר פנחסי") == tasks)
+    }
+
+    @Test
+    fun aGroupsRequestToAllIsEveryones() {
+        val (_, tasks) = Chats.parseTasks("**תזכורות:**\n- כולנו: לבדוק את פרטי המשמרות\n- כל ההורים: לשלם 50 ש\"ח\n- אני: לענות לשרון")
+        assertTrue(tasks.map { it.who } == listOf("כולם", "כולם", "אני"))
+        assertTrue(tasks.none { Reminders.isMine(it.who, "תומר פנחסי") && it.who == "כולם" })
+    }
+}
+
+/** What's for an event goes with it (Chats.eventFor): one notification, and cancelled with it (13.10.2026). */
+class EventPartsTest {
+    private val zone = java.time.ZoneId.systemDefault()
+    private fun at(d: String) = java.time.LocalDateTime.parse(d).atZone(zone).toInstant().toEpochMilli()
+
+    @Test
+    fun anInvitationsSwimsuitsGoWithTheBirthday() {
+        val party = at("2026-10-16T14:00")
+        val tasks = Chats.merge(
+            emptyList(),
+            listOf(
+                ParsedTask("", "יום הולדת לאליזה ושי", party, timed = true, event = true),
+                ParsedTask("אני", "להביא בגדי ים, מגבת ובגדים להחלפה לאירוע יום ההולדת"),
+                ParsedTask("כולם", "להביא לבני האירוע בגדי ים ומגבת", at("2026-10-16T09:00")),
+                // Before the party: its own.
+                ParsedTask("אני", "לאשר הגעה למסיבה", at("2026-10-14T09:00")),
+            ),
+            "", 100, 200,
+        )
+        val (event, swim, swimDated, rsvp) = tasks
+        assertTrue(swim.of == event.id && swimDated.of == event.id && rsvp.of == null)
+        assertTrue(Chats.parts(event, tasks) == listOf(swim, swimDated))
+    }
+
+    @Test
+    fun aClinicsCancelOrChangeGoesWithTheAppointmentAndIsCancelledWithIt() {
+        val tasks = Chats.merge(
+            emptyList(),
+            listOf(
+                ParsedTask("", "תור אצל אוסטרובסקי ולדימיר במרפאת הורוביץ", at("2026-10-25T11:50"), timed = true, event = true),
+                ParsedTask("אני", "לבדוק את אפשרות ביטול או שינוי התור דרך הקישור"),
+            ),
+            "", 100, 100,
+        )
+        val (visit, change) = tasks
+        assertTrue(change.of == visit.id)
+        val after = Chats.changed(tasks, listOf(Change(visit, cancelled = true)))
+        assertTrue(after.all { it.done && it.cancelled })
+    }
+
+    @Test
+    fun saidLaterItMustNameItMore() {
+        val visit = ChatTask("", "תור אצל אוסטרובסקי ולדימיר", 100, 100, due = 1, id = 1, at = at("2026-10-25T11:50"), timed = true)
+        // A word in common, said another time: another appointment.
+        val dentist = ChatTask("אני", "לקבוע תור לרופא שיניים", 300, 300, id = 2)
+        assertTrue(Chats.eventFor(dentist, listOf(visit, dentist)) == null)
+        val again = ChatTask("אני", "להביא הפניה לתור אצל אוסטרובסקי", 300, 300, id = 3)
+        assertTrue(Chats.eventFor(again, listOf(visit, again)) == visit)
+    }
+
+    @Test
+    fun savedBeforeAndLinkedWhenRead() {
+        val json = org.json.JSONObject(
+            """{"name":"כיתה ד3 הורים","group":true,"messages":[],"summaries":[],"notes":[],"tasks":[
+            {"who":"","what":"יום הולדת לאליזה ושי","from":1,"to":2,"done":false,"due":${at("2026-10-16T09:00")},"id":10,"source":"","at":${at("2026-10-16T14:00")},"timed":true},
+            {"who":"אני","what":"להביא בגדי ים, מגבת ובגדים להחלפה לאירוע יום ההולדת","from":1,"to":2,"done":false,"due":null,"id":11,"source":"","at":null,"timed":false}]}""",
+        )
+        val chat = Chat.fromJson(json)
+        assertTrue(chat.tasks[1].of == 10L)
+        // Saved with the link (or its absence): not worked out again.
+        val back = Chat.fromJson(chat.copy(tasks = chat.tasks.map { it.copy(of = null) }).toJson())
+        assertTrue(back.tasks[1].of == null)
+    }
+}
+
+/** Linked when read, as saved on the phone on 13.10.2026: a clinic's leftover with its cancelled appointment; signing up stays its own. */
+class EventPartsSavedTest {
+    @Test
+    fun aCancelledAppointmentsLeftoverIsOffToo() {
+        val json = org.json.JSONObject(
+            """{"name":"CLALIT","service":true,"messages":[],"summaries":[],"notes":[],"tasks":[
+            {"who":"","what":"תור אצל אוסטרובסקי ולדימיר במרפאת הורוביץ","from":1,"to":1,"done":true,"cancelled":true,"due":1792130400000,"id":10,"source":"","at":1792140600000,"timed":true},
+            {"who":"אני","what":"לבדוק את התור ולבצע ביטול או שינוי דרך הקישור אם לא אפשר להגיע","from":1,"to":1,"done":false,"due":null,"id":11,"source":"","at":null,"timed":false}]}""",
+        )
+        val t = Chat.fromJson(json).tasks[1]
+        assertTrue(t.of == 10L && t.done && t.cancelled)
+    }
+
+    @Test
+    fun signingUpIsItsOwn() {
+        val workshop = ChatTask("", "סדנת יצירה בגינה הקהילתית ויצמן", 1, 2, due = 1, id = 1, at = 2_000_000_000_000)
+        val signUp = ChatTask("אני", "להירשם לסדנת יצירה דרך הקישור המצורף", 1, 2, id = 2)
+        val read = ChatTask("אני", "לקרוא את פרטי הסדנה בגינה הקהילתית", 1, 2, id = 3)
+        assertTrue(Chats.eventFor(signUp, listOf(workshop, signUp)) == null)
+        assertTrue(Chats.eventFor(read, listOf(workshop, read)) == workshop)
+    }
+}
+
+/** The line under a person's name: a chip stays; the user's own words follow "who are they" as edited (14.10.2026). */
+class RelationshipTest {
+    @Test
+    fun ownWordsFollowTheDescription() {
+        val edited = ContactProfile(about = "הכיתה של אריאל הבת שלי", relationship = "הכיתה של זוהר הבן שלי")
+        assertTrue(io.github.tpinchasi.perfectspouse.ui.shownRelationship(edited) == "הכיתה של אריאל הבת שלי")
+        val wife = ContactProfile(about = "אשתי. עובדת בהייטק", relationship = "אשתי")
+        assertTrue(io.github.tpinchasi.perfectspouse.ui.shownRelationship(wife) == "אשתי")
+        assertTrue(io.github.tpinchasi.perfectspouse.ui.shownRelationship(ContactProfile(about = "השכנה")) == "")
     }
 }

@@ -14,8 +14,10 @@ import java.io.File
  */
 object People {
     /** A reminder or event, whose list it's in, and where it came from
-     *  ("בשיחה", "ב-SMS", "בוואטסאפ"; Chats.via). */
-    data class Item(val person: String, val task: ChatTask, val via: String = "")
+     *  ("בשיחה", "ב-SMS", "בוואטסאפ"; Chats.via); an event's `parts`: what's
+     *  for it (Chats.eventFor), shown in its row. */
+    data class Item(val person: String, val task: ChatTask, val via: String = "", val parts: List<ChatTask> = emptyList())
+
 
     /** Something that happened with a person, newest first in a feed. */
     sealed class Entry {
@@ -67,7 +69,10 @@ object People {
 
     /** Everyone's reminders and events. */
     fun items(context: Context): List<Item> =
-        Chats.all(context).flatMap { c -> c.tasks.map { Item(c.name, it, Chats.via(c, it)) } }
+        // What's for an event is in the event's row.
+        Chats.all(context).flatMap { c ->
+            c.tasks.filter { Chats.eventOf(it, c.tasks) == null }.map { Item(c.name, it, Chats.via(c, it), Chats.parts(it, c.tasks)) }
+        }
 
     /** Services (a clinic, a bank) that sent appointments or deadlines by SMS. */
     fun services(context: Context): List<Chat> = Chats.all(context).filter { it.service }

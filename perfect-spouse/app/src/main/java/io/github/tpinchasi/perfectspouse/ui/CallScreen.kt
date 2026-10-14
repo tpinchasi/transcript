@@ -243,7 +243,7 @@ fun CallScreen(fileName: String) {
                     }
                 }
             }
-            val todo = d.tasks.filter { !it.event }
+            val todo = d.tasks.filter { !it.event && Chats.eventOf(it, d.tasks) == null }
             val events = d.tasks.filter { it.event }
             if (todo.isNotEmpty()) {
                 item { SectionTitle("תזכורות מהשיחה") }
@@ -254,7 +254,10 @@ fun CallScreen(fileName: String) {
             }
             if (events.isNotEmpty()) {
                 item { SectionTitle("אירועים") }
-                items(events, key = { "e${it.id}" }) { task -> ReminderRow(People.Item(d.person, task, "בשיחה"), d.owner, {}, { sheet = People.Item(d.person, task, "בשיחה") }, showPerson = false) }
+                items(events, key = { "e${it.id}" }) { task ->
+                    val item = People.Item(d.person, task, "בשיחה", Chats.parts(task, d.tasks))
+                    ReminderRow(item, d.owner, {}, { sheet = item }, showPerson = false)
+                }
             }
             if (d.notes.isNotEmpty()) {
                 item { SectionTitle("כדאי לזכור") }

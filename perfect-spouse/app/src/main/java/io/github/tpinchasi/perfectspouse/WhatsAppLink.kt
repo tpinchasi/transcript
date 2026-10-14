@@ -73,8 +73,6 @@ object WhatsAppLink {
     private class Fetch(val person: String, val since: Long, val redo: Boolean) {
         val startedAt = System.currentTimeMillis()
         val got = java.util.Collections.synchronizedList(mutableListOf<ChatMessage>())
-        /** All came: WhatsApp didn't stop answering partway. */
-        @Volatile var whole = true
     }
     private val fetches = java.util.concurrent.ConcurrentHashMap<String, Fetch>()
 
@@ -323,7 +321,7 @@ object WhatsAppLink {
     /** A fetch is over (all in, or it failed): summarized, its messages
      *  replacing what was saved if it was to summarize again. */
     private fun fetched(context: Context, f: Fetch) {
-        if (f.redo) Chats.redo(context, f.person, f.since, f.startedAt, f.got.toList(), f.whole)
+        if (f.redo) Chats.redo(context, f.person, f.since, f.startedAt, f.got.toList())
         CatchUp.summarize(context, f.person, f.since)
         Jobs.changes.value++
     }
@@ -413,7 +411,6 @@ object WhatsAppLink {
             // All of a person's history asked for is in: summarized together.
             "history_done" -> fetches.remove(e.optString("chat"))?.let { f ->
                 Log.i(TAG, "history in: ${e.optInt("count")} messages" + if (e.has("error")) " (stopped: ${e.optString("error")})" else "")
-                f.whole = !e.has("error")
                 fetched(context, f)
             }
         }

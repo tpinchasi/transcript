@@ -100,6 +100,20 @@ class SmsTest {
         assert(!Sms.worthReading("נקבע לך תור"))  // no when
     }
 
+    /** As received on 13–14.10.2026: a store's sale (summarized, with "reply הסר" as a reminder), and a clinic's. */
+    @Test
+    fun adsAreNotRead() {
+        val sale = "ישנים טוב. חוסכים כפול עם אולימפיה\nהכפלנו את ההנחה בחיוב ל-10% (במקום 5% ) על מגוון מזרנים ומיטות כולל כפל מבצעים! \n" +
+            "בסניפים באתר\n 13-20.10 בלבד >>\nhttps://w.ems.to/pAqN8b9\n\nהוט מועדון צרכנות\n\nלהסרה, יש להשיב את המילה הסר ל- 0508085610"
+        assert(Sms.isAd(sale) && !Sms.worthReading(sale))
+        assert(Sms.isAd("פרסומת: רק השבוע, כל הקולקציה החדשה בחנות"))
+        val visit = "שלום תומר, נקבע לך תור לאוסטרובסקי ולדימיר ב- 25/10/2026, יום א', בשעה 11:50, במרפאת מרפאת הורוביץ. " +
+            "אם אין באפשרותך להגיע, ביטול או שינוי התור מראש יסייע למטופלים אחרים לקבל טיפול רפואי בזמן: https://digitalflow.clalit.co.il/c/f/?i=E24EB61329680145BF1AA560.\nרק בריאות, כללית"
+        val cancelled = "שלום תומר, בוטל התור לאוסטרובסקי ולדימיר ב- 25/10/2026, יום א', בשעה 11:50.\nרק בריאות, כללית.\nלהסרה: https://bit.ly/3h4uwFM"
+        assert(!Sms.isAd(visit) && Sms.worthReading(visit))
+        assert(!Sms.isAd(cancelled) && Sms.worthReading(cancelled))
+    }
+
     @Test
     fun numericDatesGetTheirDate() {
         val day = java.time.LocalDate.parse("2026-10-12")

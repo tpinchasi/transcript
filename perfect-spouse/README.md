@@ -239,7 +239,11 @@ Each SMS goes one of two ways:
   WhatsApp messages, and is summarized the same way.
 - **From a service** (a clinic, a bank, the city): only an appointment, a
   payment or a deadline that says when is read. One-time codes and ads are
-  not. The app summarizes it a minute after it arrives:
+  not. An ad is one marked "פרסומת", or with a way to unsubscribe and a
+  sales pitch ("הנחה", "10%", "מבצע"): `Sms.isAd`. A way to unsubscribe
+  alone isn't enough, since a clinic's appointments come with "להסרה" too.
+  A followed service's ads aren't read either. The app summarizes it a
+  minute after it arrives:
   - The appointment becomes an event, reminded of that morning, or the
     evening before if it starts before 11:00.
   - A deadline becomes a reminder ("לשלם ארנונה" by 31.10).
@@ -472,7 +476,8 @@ Videos in a chat export are still text only.
 
 **Invitations.** The prompt now says how to handle an invitation:
 - the event, with whose it is and where;
-- what guests are asked to do or bring is mine, each on its own line;
+- what guests are asked to do or bring is mine, each on its own line (in a
+  group, everyone's: see "Whose a reminder is" below);
 - what the hosts will do is theirs;
 - a request for only some guests ("anyone with allergies…") isn't a reminder;
 - each reminder says what it's for.
@@ -496,6 +501,38 @@ invitation (`ChatsTest.writeInvitationPrompt`, `INVITE_PROMPT_OUT`):
 
 E4B doesn't follow the allergies rule. Such a reminder can be removed by
 hand.
+
+## Whose a reminder is, and what goes with an event
+
+From a bug list on 14.10.2026, each traced on the phone's own data
+(`BUGS.md`) and tried with llama.cpp on the Mac on the prompts the app
+writes for it (`PhonePromptsTest`, `PHONE_PROMPTS`):
+- **Whose:** "מי" is whoever will do it. In a call, the owner's lines are
+  labelled "אני", as in messages; someone who says "I'll do it" is
+  themselves, by name; what I asked someone to do is theirs.
+- **What I sent** (a picture of tasks for my wife) isn't a reminder of mine:
+  the prompt says so, and `Chats.withoutSent` drops what the model takes
+  from it anyway: anything whose words come from a picture or document I
+  sent, and my own reminders whose words come from my messages rather than
+  the others'.
+- **In a group,** a reminder is mine only if it was addressed to me; a
+  request to the whole group is "כולם", listed with others' and never rung.
+- **Conditions and options** ("if you can't come, cancel or change the
+  appointment") aren't reminders.
+- **With an event:** a reminder due on an event's day, or one that names it
+  (undated, and not something done before it, like signing up), goes with
+  the event (`Chats.eventFor`, `ChatTask.of`): it's listed in the event's row
+  and notification, has no alarm of its own, and is cancelled with it.
+  Reminders saved before are linked when read.
+- **"אין" in a sentence** ("אין אירועים שנקבעו בשיחה") is nothing, not a
+  reminder or a detail.
+- **Hebrew only:** summaries can't have letters of other scripts: the
+  engine rules out the vocabulary's tokens with them (`nativeSetHebrewOnly`;
+  not for reading pictures). Gemma had put Arabic words in ("מواعד רכבת").
+- **A weekday after its date** ("25/10/2026, יום א'") is that date, not the
+  next such day.
+- **A conversation** is summarized after an hour of quiet (5 minutes
+  before), or 3 hours after its first new message.
 
 ## Cancellations and changes
 

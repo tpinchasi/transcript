@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -33,7 +34,48 @@ struct Model {
     common_chat_templates_ptr templates;
     std::atomic<bool> cancel{false};
     mtmd_context *vision = nullptr;  // see nativeLoadVision
+    bool hebrew_only = false;        // see nativeSetHebrewOnly
+    std::vector<llama_logit_bias> foreign;  // its tokens, worked out once
 };
+
+// A letter of a script other than Hebrew and Latin: Greek, Cyrillic,
+// Armenian, Arabic and its neighbours, the Indic scripts, Thai, CJK, Hangul.
+bool foreign_letter(uint32_t c) {
+    return (c >= 0x0370 && c <= 0x058F) || (c >= 0x0600 && c <= 0x08FF) || (c >= 0x0900 && c <= 0x0DFF) ||
+           (c >= 0x0E00 && c <= 0x0EFF) || (c >= 0x1100 && c <= 0x11FF) || (c >= 0x3040 && c <= 0x30FF) ||
+           (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7AF) || (c >= 0xFB50 && c <= 0xFDFF) ||
+           (c >= 0xFE70 && c <= 0xFEFC);
+}
+
+// The vocabulary's tokens with such a letter, each with a bias that rules it out.
+const std::vector<llama_logit_bias> &foreign_tokens(Model *m) {
+    if (!m->foreign.empty()) return m->foreign;
+    const llama_vocab *vocab = llama_model_get_vocab(m->model);
+    char buf[256];
+    for (llama_token t = 0; t < llama_vocab_n_tokens(vocab); ++t) {
+        const int n = llama_token_to_piece(vocab, t, buf, sizeof buf, 0, false);
+        // A lone byte (byte fallback) that starts such a letter: Greek to
+        // Armenian, Arabic to Thai, CJK to Hangul.
+        if (n == 1) {
+            const auto b = static_cast<unsigned char>(buf[0]);
+            if ((b >= 0xCD && b <= 0xD5) || (b >= 0xD8 && b <= 0xE0) || (b >= 0xE3 && b <= 0xED)) m->foreign.push_back({t, -INFINITY});
+            continue;
+        }
+        for (int i = 0; i < n;) {
+            // UTF-8: a lead byte and its continuation bytes.
+            const auto b = static_cast<unsigned char>(buf[i]);
+            const int len = b < 0x80 ? 1 : (b >> 5) == 0x6 ? 2 : (b >> 4) == 0xE ? 3 : (b >> 3) == 0x1E ? 4 : 1;
+            uint32_t c = len == 1 ? b : b & (0xFF >> (len + 1));
+            for (int k = 1; k < len && i + k < n; ++k) c = (c << 6) | (static_cast<unsigned char>(buf[i + k]) & 0x3F);
+            if (foreign_letter(c)) {
+                m->foreign.push_back({t, -INFINITY});
+                break;
+            }
+            i += len;
+        }
+    }
+    return m->foreign;
+}
 
 std::string to_string(JNIEnv *env, jbyteArray bytes) {
     const jsize n = env->GetArrayLength(bytes);
@@ -88,6 +130,11 @@ Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeFree(JNIEnv *, jcl
 JNIEXPORT void JNICALL
 Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeCancel(JNIEnv *, jclass, jlong handle) {
     reinterpret_cast<Model *>(handle)->cancel = true;
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeSetHebrewOnly(JNIEnv *, jclass, jlong handle, jboolean on) {
+    reinterpret_cast<Model *>(handle)->hebrew_only = on;
 }
 
 JNIEXPORT jint JNICALL
@@ -183,6 +230,13 @@ static jbyteArray chat(JNIEnv *env, Model *m, jbyteArray system, jbyteArray user
     }
 
     llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    // Hebrew (and Latin) only: Gemma slipped Arabic words into Hebrew summaries
+    // ("מواعד רכבת"), however the prompt asked. Not for pictures: they're copied as written.
+    if (m->hebrew_only && !rgb) {
+        const auto &foreign = foreign_tokens(m);
+        llama_sampler_chain_add(sampler, llama_sampler_init_logit_bias(
+            llama_vocab_n_tokens(vocab), static_cast<int32_t>(foreign.size()), foreign.data()));
+    }
     llama_sampler_chain_add(sampler, llama_sampler_init_top_k(40));
     llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.95f, 1));
     llama_sampler_chain_add(sampler, llama_sampler_init_temp(temperature));

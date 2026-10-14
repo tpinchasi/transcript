@@ -180,8 +180,9 @@ fun ReminderRow(
         else -> null
     }
     val origin = if (showPerson) Reminders.origin(item.person, t, item.via) else null
+    val parts = item.parts.filter { !it.done || t.done }
     val label = listOfNotNull(
-        taskText(t, owner), origin, whenText,
+        taskText(t, owner), parts.joinToString(", ") { it.what }.ifEmpty { null }, origin, whenText,
         when {
             t.cancelled -> "לא מתקיים"
             t.event -> null
@@ -219,6 +220,14 @@ fun ReminderRow(
                     textDecoration = if (t.done) TextDecoration.LineThrough else null,
                     color = if (t.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 )
+                // What's for the event ("להביא בגדי ים…"): part of it, not a reminder of its own.
+                parts.forEach { p ->
+                    Text(
+                        "• " + p.what, style = MaterialTheme.typography.bodyMedium,
+                        textDecoration = if (p.done) TextDecoration.LineThrough else null,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 // Cancelled by a later message or call: struck through, and said so.
                 val meta = listOfNotNull(if (t.cancelled) "לא מתקיים" else null, origin, whenText).joinToString("  ·  ")
                 if (meta.isNotEmpty()) {

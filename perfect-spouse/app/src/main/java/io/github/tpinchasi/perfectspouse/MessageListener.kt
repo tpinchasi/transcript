@@ -138,8 +138,8 @@ class MessageListener : NotificationListenerService() {
         Log.i(TAG, "SMS sender: person=${lastSender != null} link=${lastSender?.uri?.substringBefore(':') ?: "none"} service=$service")
         // What was decided, never what the message says.
         val added = when {
-            // Followed: everything; a followed service stays a service.
-            person != null -> Chats.add(this, person, false, messages, service = service)
+            // Followed: everything, but a service's ads; a followed service stays a service.
+            person != null -> Chats.add(this, person, false, if (service) messages.filterNot { Sms.isAd(it.text) } else messages, service = service)
             !service -> {
                 Log.i(TAG, "SMS from a contact not followed: not read")
                 return

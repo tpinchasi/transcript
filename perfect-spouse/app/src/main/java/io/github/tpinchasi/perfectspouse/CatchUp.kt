@@ -62,7 +62,7 @@ object CatchUp {
             }
             val numbers = listOfNotNull(settings.phones[name])
             val findSms = !group && SmsInbox.canFind(name, numbers, service)
-            val sms = if (canReadSms && findSms) SmsInbox.messages(context, name, numbers, since) else emptyList()
+            val sms = if (canReadSms && findSms) SmsInbox.messages(context, name, numbers, since).filterNot { service && Sms.isAd(it.text) } else emptyList()
             val messages = Chats.fresh(chat?.messages.orEmpty(), sms)
             Person(name, group, service, calls, messages, noNumber = !group && !findSms, whatsApp = !service && WhatsAppLink.canFetch(context, name))
         }, since)
