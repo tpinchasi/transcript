@@ -48,62 +48,126 @@ a linked account.
   apps that summarize content people wrote, or productivity apps that use AI
   as a feature. Neither changes here; check again if the app gets a chatbot.
 
-## What you do
+## What's ready
 
-### 1. Developer account
-- Open one at play.google.com/console ($25 once, identity verification).
-- A **personal** account (made after 13.11.2023) must first run a **closed
-  test with at least 12 testers, opted in for 14 days in a row**, and then
-  apply for production access. An **organization** account (needs a D-U-N-S
-  number) doesn't.
+In `~/Desktop/PerfectSpouse-Play/` (made on 14.10.2026; not in the repo):
 
-### 2. Upload key (once)
-Play signs the app it delivers (Play App Signing); you sign what you upload
-with an upload key. Make it, outside the repo, and keep it and its password
-safe (if lost, Play support can reset it):
+| File | For |
+|---|---|
+| `shamti-lev-0.1-1.aab` | the bundle to upload (versionCode 1, versionName 0.1), signed with the upload key |
+| `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
+| `graphics/feature-graphic-1024x500.png` | Feature graphic |
+| `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew) |
+| `privacy.html` | The privacy policy, to host (fill in the contact email first) |
 
-```
-keytool -genkeypair -v -keystore ~/perfect-spouse-upload.jks -alias upload \
-  -keyalg RSA -keysize 4096 -validity 10000
-```
+**The upload key:** `~/.android/perfect-spouse-upload.jks`, alias `upload`;
+its password is in `~/.gradle/gradle.properties` (only on this Mac). Back
+both up somewhere safe. SHA-256 of its certificate:
+`5F:DD:56:1D:43:BA:5E:B6:30:DB:D3:D3:16:4C:0C:0A:3A:23:21:71:AC:08:B7:5B:0A:6F:1F:BD:8B:27:ED:7B`.
 
-Then in `~/.gradle/gradle.properties` (never in the repo):
+**A new version:** raise `versionCode` (and `versionName`) in
+`app/build.gradle.kts`, then `./gradlew bundlePlayRelease`; the bundle is
+`app/build/outputs/bundle/playRelease/app-play-release.aab`.
 
-```
-perfectSpouseUploadStore=/Users/<you>/perfect-spouse-upload.jks
-perfectSpouseUploadAlias=upload
-perfectSpouseUploadPassword=<the password>
-```
+## In the Play Console, field by field
 
-### 3. Build the bundle
-```
-./gradlew bundlePlayRelease
-```
-The file: `app/build/outputs/bundle/playRelease/app-play-release.aab`. Raise
-`versionCode` in `app/build.gradle.kts` for every upload after the first.
+### Create app
+- **App name:** שמתי לב
+- **Default language:** Hebrew – iw-IL
+- **App or game:** App · **Free or paid:** Free
+- Tick the Developer Program Policies and US export laws declarations.
 
-### 4. In the Play Console
-- **Create the app:** name "שמתי לב", default language Hebrew, app (not
-  game), free.
-- **Privacy policy:** required (the app reads messages, calls and
-  notifications). A draft is in `PRIVACY.md`; host it on a public page and
-  give its address.
-- **Data safety:** the app collects and shares nothing, since everything is
-  processed and kept on the phone. Network use: model downloads, and the
-  WhatsApp link (to WhatsApp, for the user). Data can be deleted (Settings →
-  delete everything), and is deleted with the app.
-- **Permissions declarations:**
-  - Foreground service types `dataSync` and `specialUse`: describe them
-    (transcribing and summarizing calls and messages, with a progress
-    notification) and attach a short video of the app doing it.
-  - Nothing to declare for SMS, call log or all-files access: the Play
-    version doesn't ask for them.
-- **App content:** content rating questionnaire; target audience 18+; no ads.
-- **Store listing:** short and full description (Hebrew), icon (512×512),
-  feature graphic (1024×500), at least 2 phone screenshots.
-- **Testing:** upload the bundle to a closed test, add the testers (by email
-  list or Google Group), and keep 12 opted in for 14 days (personal account).
-  Then apply for production.
+### Store settings (Grow → Store presence → Store settings)
+- **App category:** Productivity
+- **Tags:** Productivity, Personal assistant (or the closest offered)
+- **Contact details:** your email (required); website and phone optional.
+
+### Main store listing (Grow → Store presence → Main store listing)
+- **App name:** `listing/title.txt`: שמתי לב: סיכומים ותזכורות (25 of 30)
+- **Short description:** `listing/short-description.txt` (67 of 80)
+- **Full description:** `listing/full-description.txt` (1,307 of 4,000)
+- **App icon:** `graphics/icon-512.png`
+- **Feature graphic:** `graphics/feature-graphic-1024x500.png`
+- **Phone screenshots:** the five in `screenshots/`, in order.
+- Tablet screenshots, video: optional; leave empty.
+
+### App content (Policy → App content)
+- **Privacy policy:** the address where `privacy.html` is hosted.
+- **App access:** All functionality is available without any access
+  restrictions (there's no login).
+- **Ads:** No, my app does not contain ads.
+- **Content rating:** start the questionnaire; email: yours; category: All
+  Other App Types. Answer No to everything: violence, sexuality, language,
+  controlled substances, crude humor, gambling; users interacting or sharing
+  content with each other (the app only reads the user's own messages); sharing
+  location; buying digital goods. Expect Everyone / 3+.
+- **Target audience and content:** 18 and over only. Appeals to children:
+  No.
+- **News apps:** No. **Government apps:** No.
+- **Financial features:** My app doesn't provide any financial features.
+- **Health apps:** My app does not have any health features.
+- **Advertising ID:** No (no ads or analytics SDKs; the manifest has no
+  AD_ID permission).
+- **Data safety:** see the next section.
+- **Foreground service permissions:** see below.
+
+### Data safety
+Everything the app reads (calls, messages, pictures, notes) is processed and
+kept on the phone: Google's form doesn't count that as collected. What leaves
+the phone, only if the user links WhatsApp directly: the phone number,
+sent to WhatsApp to link; messages to and from WhatsApp are end-to-end
+encrypted, which the form doesn't count either. So:
+- **Does your app collect or share any of the required user data types?** Yes.
+- **Is all of the user data collected by your app encrypted in transit?** Yes.
+- **Which of the following methods of account creation does your app
+  support?** My app does not allow users to create an account.
+- **Data deletion:** users can delete their data in the app (Settings →
+  "למחוק את כל המידע"; unlinking WhatsApp); it's all deleted with the app.
+- **Data types:** Personal info → **Phone number** only:
+  - Collected: yes · Shared: no (sent to WhatsApp at the user's own request)
+  - Processed ephemerally: no
+  - Required or optional: Optional (only to link WhatsApp)
+  - Purpose: App functionality
+- Every other type (messages, audio, photos, contacts, calendar, location,
+  app activity, device IDs): not collected.
+
+If you'd rather declare nothing collected, that's defensible too (the number
+goes to WhatsApp, at the user's request), but declaring it is the safer side
+of Google's review.
+
+### Foreground service permissions
+The service that transcribes and summarizes runs in the foreground, with a
+progress notification and a stop button: `specialUse` on Android 14+,
+`dataSync` before.
+- **specialUse:** "Transcribes the user's call recordings and summarizes their
+  chosen contacts' WhatsApp and SMS messages, entirely on the device, with a
+  local AI model. It starts when a call ends or a conversation goes quiet,
+  shows a progress notification with a stop button, and takes a few minutes.
+  It can't be deferred (the user expects the summary and its reminders soon
+  after the call), and interrupted, the work is lost."
+- **dataSync:** "The same work on Android 10–13."
+- **Video:** both ask for one: record your phone's screen after a short call
+  (Samsung: Quick settings → Screen recorder) showing the progress
+  notification ("מסכמים את השיחה…", "מסכמים הודעות…", with its "לעצור"
+  button) and then the summary; upload it to YouTube as Unlisted and give
+  its link.
+
+### Closed testing (Test and release → Testing → Closed testing)
+1. Create a track (or use "Closed testing – Alpha"); countries: Israel.
+2. **Testers:** an email list with at least 12 Gmail accounts (yours too);
+   feedback: your email.
+3. **Create release:** Play App Signing: accept the Google-generated app
+   signing key. Upload `shamti-lev-0.1-1.aab`. Release name: 0.1 (1).
+   Release notes: `listing/release-notes.txt`.
+4. Save → Review release → Start rollout to Closed testing. Google reviews it
+   (a few days for a new app).
+5. Send testers the opt-in link (on the track's Testers tab). Each must opt
+   in and install from Play, and stay opted in **14 days in a row**; then,
+   on the Dashboard, **Apply for production**.
+
+Testers' phones: the app is for arm64 phones with Android 10+, and needs
+about 7 GB free for its models.
 
 ## Tried, and not yet
 
