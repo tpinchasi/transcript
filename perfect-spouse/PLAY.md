@@ -59,7 +59,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14.10.2026; not in the repo):
 | `graphics/feature-graphic-1024x500.png` | Feature graphic |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
 | `listing/*.txt` | App name, short and full description, release notes (Hebrew) |
-| `privacy.html` | The privacy policy, to host (fill in the contact email first) |
+| `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
 **The upload key:** `~/.android/perfect-spouse-upload.jks`, alias `upload`;
 its password is in `~/.gradle/gradle.properties` (only on this Mac). Back
@@ -93,7 +93,7 @@ both up somewhere safe. SHA-256 of its certificate:
 - Tablet screenshots, video: optional; leave empty.
 
 ### App content (Policy → App content)
-- **Privacy policy:** the address where `privacy.html` is hosted.
+- **Privacy policy:** https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md
 - **App access:** All functionality is available without any access
   restrictions (there's no login).
 - **Ads:** No, my app does not contain ads.
