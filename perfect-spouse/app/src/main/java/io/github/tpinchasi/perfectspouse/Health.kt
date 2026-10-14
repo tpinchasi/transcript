@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings as AndroidSettings
 import androidx.core.app.NotificationManagerCompat
@@ -47,7 +46,7 @@ object Health {
         Item.RECORDINGS -> granted(context, AUDIO_PERMISSION)
         Item.CALL_START -> granted(context, Manifest.permission.READ_PHONE_STATE)
         Item.WHATSAPP -> context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
-        Item.FILES -> Environment.isExternalStorageManager()
+        Item.FILES -> WhatsAppFolder.canRead(context)
         Item.BATTERY -> context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
         Item.ALARMS -> Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
         Item.AUTO_RECORD -> prefs(context).getLong(NOT_RECORDED, 0) == 0L
@@ -55,11 +54,14 @@ object Health {
         Item.WHATSAPP_LINK -> WhatsAppLink.problem(context) == null
     }
 
+    /** What this version of the app has: the Google Play one doesn't read the SMS inbox (PLAY.md). */
+    fun applies(item: Item): Boolean = !(BuildConfig.PLAY && item == Item.SMS)
+
     /** What's not working, most important first (the Today banner shows the
      *  first). `banner`: leaving out what the user put off for now. */
     fun problems(context: Context, banner: Boolean = false): List<Item> = listOf(
         Item.NOTIFICATIONS, Item.RECORDINGS, Item.WHATSAPP, Item.WHATSAPP_LINK, Item.AUTO_RECORD, Item.BATTERY, Item.FILES, Item.CALL_START, Item.ALARMS, Item.SMS,
-    ).filter { !ok(context, it) && !(banner && postponed(context, it)) }
+    ).filter { applies(it) && !ok(context, it) && !(banner && postponed(context, it)) }
 
     /** Without these the app can't do its job: their banner can't be put off. */
     fun essential(item: Item) = item == Item.NOTIFICATIONS || item == Item.RECORDINGS
@@ -103,8 +105,11 @@ object Health {
             Item.NOTIFICATIONS -> Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
             Item.WHATSAPP -> Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-            Item.FILES -> Intent(AndroidSettings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkg)
-            Item.BATTERY -> Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
+            // Google Play's version: a folder is picked (Setup), and the
+            // battery's settings are opened rather than asked in a dialog.
+            Item.FILES -> if (BuildConfig.PLAY) null else Intent(AndroidSettings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkg)
+            Item.BATTERY -> if (BuildConfig.PLAY) Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            else Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
             Item.ALARMS -> if (Build.VERSION.SDK_INT >= 31) Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg) else null
             Item.AUTO_RECORD -> callSettingsIntent()
             Item.RECORDINGS, Item.CALL_START, Item.SMS, Item.WHATSAPP_LINK -> null

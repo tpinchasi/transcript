@@ -135,7 +135,15 @@ object WhatsAppLink {
         if (opened) return true
         val app = context.applicationContext
         return try {
-            Wa.open(File(app.filesDir, "whatsapp").path, Events { json -> onEvent(app, json) })
+            // Called from Go: an exception left here would end the app
+            // (JNI), as one saving a message did (Chats.fileName).
+            Wa.open(File(app.filesDir, "whatsapp").path, Events { json ->
+                try {
+                    onEvent(app, json)
+                } catch (e: Exception) {
+                    Log.e(TAG, "couldn't handle an event", e)
+                }
+            })
             opened = true
             Log.i(TAG, "session open, linked: ${Wa.linked()}")
             true

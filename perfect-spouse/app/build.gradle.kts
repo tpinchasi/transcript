@@ -59,6 +59,9 @@ val fetchNativeDeps by tasks.registering {
 // The Hebrew whisper model is built into the APK (~810MB), as in Call
 // Transcripts: it's made on the Mac (deploy.sh), not downloadable as is.
 // The summary and pictures models are downloaded by the app on first start.
+// In the Google Play version it's in an install-time asset pack instead
+// (../whispermodel; a bundle's base is capped at 200MB): Play installs it
+// with the app, and it's read from the assets just the same.
 val bundleModel = (findProperty("bundleModel") as String?)
     ?: "${System.getProperty("user.home")}/.cache/whisper-models/ggml-ivrit-large-v3-turbo-q8enc-q5dec.bin"
 val bundledModelDir = layout.buildDirectory.dir("bundledModel")
@@ -86,30 +89,65 @@ val buildWhatsApp by tasks.registering(Exec::class) {
     environment("JAVA_HOME", System.getProperty("java.home"))
 }
 
+val preparePackedModel by tasks.registering(Sync::class) {
+    from(prepareBundledModel)
+    // Where Models looks for it: assets/models/, as when it's built in.
+    into(rootProject.projectDir.resolve("whispermodel/src/main/assets/models"))
+}
+
 tasks.named("preBuild") { dependsOn(fetchNativeDeps, prepareBundledModel, buildWhatsApp) }
+tasks.matching { it.name.startsWith("assetPack") || it.name.contains("AssetPack") || it.name == "bundlePlayRelease" }
+    .configureEach { dependsOn(preparePackedModel) }
 
 android {
     namespace = "io.github.tpinchasi.perfectspouse"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "io.github.tpinchasi.perfectspouse"
         minSdk = 29
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "0.1"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
-            cmake { arguments += "-DANDROID_STL=c++_shared" }
+            // 16 KB pages (Android 15+ devices may use them; Google Play asks for it).
+            cmake { arguments += listOf("-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON") }
         }
     }
+
+    // Google Play's upload key, if set up (PLAY.md): perfectSpouseUpload* in
+    // ~/.gradle/gradle.properties, never in the repo.
+    val upload = providers.gradleProperty("perfectSpouseUploadStore").orNull?.let { store ->
+        signingConfigs.create("upload") {
+            storeFile = file(store)
+            storePassword = providers.gradleProperty("perfectSpouseUploadPassword").get()
+            keyAlias = providers.gradleProperty("perfectSpouseUploadAlias").get()
+            keyPassword = providers.gradleProperty("perfectSpouseUploadPassword").get()
+        }
+    }
+
+    // full: sideloaded (deploy.sh), everything, signed with the debug key.
+    // play: for Google Play, without what its policies don't allow this app
+    // (reading the SMS inbox, "All files access": a folder is picked instead,
+    // exact alarms without asking), signed with the upload key.
+    flavorDimensions += "store"
+    productFlavors {
+        create("full") {
+            buildConfigField("boolean", "PLAY", "false")
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        create("play") {
+            buildConfigField("boolean", "PLAY", "true")
+            signingConfig = upload ?: signingConfigs.getByName("debug")
+        }
+    }
+    assetPacks += ":whispermodel"
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Sideloaded, not published: sign release builds with the debug key.
-            signingConfig = signingConfigs.getByName("debug")
             // -Pdebuggable: the app's files can be read over USB (run-as), to debug.
             isDebuggable = providers.gradleProperty("debuggable").isPresent
         }
@@ -141,7 +179,7 @@ android {
             pickFirsts += listOf("**/libsherpa-onnx-c-api.so", "**/libonnxruntime.so")
         }
     }
-    sourceSets["main"].assets.srcDir(bundledModelDir)
+    sourceSets["full"].assets.srcDir(bundledModelDir)
 }
 
 dependencies {

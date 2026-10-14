@@ -225,6 +225,17 @@ pictures and documents show what was read in them.
 - storage
 - help
 
+## Two versions: full, and Google Play
+
+`deploy.sh` installs the **full** version (the `full` flavor, signed with the
+debug key). The **Google Play** version (`play`, `./gradlew
+bundlePlayRelease`) is the same code without what Play's policies don't allow
+this app: reading the SMS inbox, "All files access" (WhatsApp's media folder
+is picked instead: `WhatsAppFolder`), exact alarms without asking; and the
+speech model is an install-time asset pack (`whispermodel/`). Both target
+Android 16 (API 36), and their native libraries are aligned for 16 KB pages.
+What's left to do to publish it: `PLAY.md`.
+
 ## SMS: appointments and deadlines
 
 New SMS are read from the messaging app's notifications (`MessageListener`,

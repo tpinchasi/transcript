@@ -67,10 +67,10 @@ ok "Hebrew model ready"
 if [[ $BUILD -eq 1 ]]; then
   command -v go >/dev/null || [[ -x /opt/homebrew/bin/go ]] || die "Go not found (for the WhatsApp link): brew install go"
   info "building (the first build downloads dependencies and compiles the engine: a few minutes)..."
-  ./gradlew assembleRelease --console=plain -q
+  ./gradlew assembleFullRelease --console=plain -q
 fi
 info "installing (the app is ~850MB with the built-in model)..."
-"$ADB" install -r app/build/outputs/apk/release/app-release.apk >/dev/null
+"$ADB" install -r app/build/outputs/apk/full/release/app-full-release.apk >/dev/null
 ok "app installed"
 
 # 4. The summary model and its pictures part, if they're on this Mac.

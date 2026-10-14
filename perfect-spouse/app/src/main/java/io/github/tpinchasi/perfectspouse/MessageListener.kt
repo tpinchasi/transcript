@@ -207,7 +207,7 @@ class MessageListener : NotificationListenerService() {
         if (added.isEmpty()) return
         for (m in added) pictures[Triple(m.time, m.sender, m.text)]?.let { savePicture(name, m, it) }
         Jobs.changes.value++
-        if (added.any { it.voice != null || it.media != null } && !Chats.canReadVoiceFiles()) {
+        if (added.any { it.voice != null || it.media != null } && !WhatsAppFolder.canRead(this)) {
             Health.notifyProblem(
                 this, Health.Item.FILES, "הודעה קולית ממתינה",
                 "כדי לשמוע אותה (ולקרוא תמונות ומסמכים) צריך לאשר גישה לקבצים.",

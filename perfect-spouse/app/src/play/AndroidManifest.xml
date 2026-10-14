@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Google Play version: without the permissions Play allows only to
+     other kinds of apps (see PLAY.md). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Only the phone's default SMS app may read the SMS inbox. New SMS are
+         read from the messaging app's notifications, as before. -->
+    <uses-permission android:name="android.permission.READ_SMS" tools:node="remove" />
+    <!-- For file managers and the like: WhatsApp's media folder is picked
+         instead (Android's folder picker). -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />
+    <!-- For alarm clocks and calendars: exact alarms are asked of the user. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" tools:node="remove" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:remove="android:maxSdkVersion" />
+    <!-- Its system dialog is for a few kinds of apps: the battery settings are opened instead. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
+</manifest>

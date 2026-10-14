@@ -2,7 +2,6 @@ package io.github.tpinchasi.perfectspouse
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
-import android.os.Environment
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -324,7 +323,7 @@ object Chats {
     private const val VOICE_GRACE_MS = 15 * 60_000L
 
     /** Where WhatsApp (and WhatsApp Business) save voice messages, in
-     *  weekly subfolders; readable with "All files access". */
+     *  weekly subfolders (read through WhatsAppFolder). */
     private val VOICE_DIRS = listOf(
         "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Voice Notes",
         "Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Voice Notes",
@@ -348,7 +347,28 @@ object Chats {
     private fun dir(context: Context) = File(context.filesDir, "chats").apply { mkdirs() }
     fun voiceDir(context: Context) = File(dir(context), "voice").apply { mkdirs() }
     fun mediaDir(context: Context) = File(dir(context), "media").apply { mkdirs() }
-    private fun file(context: Context, name: String) = File(dir(context), URLEncoder.encode(name, "UTF-8") + ".json")
+    private fun file(context: Context, name: String) = File(dir(context), fileName(name))
+
+    /** Room left for ".tmp" (write) in a file name's 255 bytes. */
+    private const val MAX_FILE_NAME = 200
+
+    /**
+     * A chat's file name: its name, URL-encoded; when that's too long for a
+     * file name (a Hebrew letter takes 6 bytes), shortened, with a hash of the
+     * name to tell it apart. A group named "הורים | קבוצת מתחילות - יום א |
+     * אוניברסיטת תל אביב | קווין בי" couldn't be saved, and each of its
+     * messages crashed the app (14.10.2026). Chats are read by what's in
+     * them (all), so the name in the file is the chat's.
+     */
+    internal fun fileName(name: String): String {
+        val encoded = URLEncoder.encode(name, "UTF-8")
+        if (encoded.length + 5 <= MAX_FILE_NAME) return "$encoded.json"
+        val hash = java.security.MessageDigest.getInstance("SHA-1").digest(name.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+        var head = encoded.take(MAX_FILE_NAME - hash.length - 6)
+        // Not cut in the middle of a "%D7".
+        head.lastIndexOf('%').takeIf { it > head.length - 3 }?.let { head = head.substring(0, it) }
+        return "$head~$hash.json"
+    }
 
     @Synchronized
     fun load(context: Context, name: String): Chat? = read(file(context, name))
@@ -362,7 +382,7 @@ object Chats {
         return try {
             Chat.fromJson(JSONObject(f.readText()))
         } catch (e: Exception) {
-            Log.w(TAG, "unreadable chat ${URLDecoder.decode(f.name, "UTF-8")}", e)
+            Log.w(TAG, "unreadable chat ${runCatching { URLDecoder.decode(f.name, "UTF-8") }.getOrDefault(f.name)}", e)
             null
         }
     }
@@ -623,7 +643,6 @@ object Chats {
 
     private fun prefs(context: Context) = context.getSharedPreferences(SEEN, Context.MODE_PRIVATE)
 
-    fun canReadVoiceFiles(): Boolean = Environment.isExternalStorageManager()
 
     /**
      * Finds the file of each voice message that doesn't have one yet: a
@@ -636,36 +655,33 @@ object Chats {
      */
     @Synchronized
     fun matchVoiceFiles(context: Context): Int {
-        if (!canReadVoiceFiles()) return 0
+        if (!WhatsAppFolder.canRead(context)) return 0
         val chats = all(context)
         val pending = chats.flatMap { c ->
             c.messages.filter { it.voice != null && it.voice.source == null && it.voice.error == null }.map { c.name to it }
         }.sortedBy { it.second.time }
         if (pending.isEmpty()) return 0
         val used = chats.flatMap { c -> c.messages.mapNotNull { it.voice?.source } }.toHashSet()
-        val root = Environment.getExternalStorageDirectory()
-        val files = VOICE_DIRS.flatMap { d ->
-            File(root, d).walk().maxDepth(2).filter { it.isFile && it.name.endsWith(".opus") }.toList()
-        }
-        val lengths = HashMap<File, Int?>()
-        fun length(f: File) = lengths.getOrPut(f) { durationSeconds(f) }
+        val files = VOICE_DIRS.flatMap { d -> WhatsAppFolder.list(context, d, depth = 2).filter { it.name.endsWith(".opus") } }
+        val lengths = HashMap<String, Int?>()
+        fun length(f: WhatsAppFolder.Saved) = lengths.getOrPut(f.id) { f.seconds(context) }
         val now = System.currentTimeMillis()
         var matched = 0
         for ((name, m) in pending) {
             val want = m.voice!!.seconds
             val f = files
-                .filter { it.path !in used && it.lastModified() in (m.time - VOICE_EARLY_MS)..(m.time + VOICE_WAIT_MS) }
+                .filter { it.id !in used && it.modified in (m.time - VOICE_EARLY_MS)..(m.time + VOICE_WAIT_MS) }
                 .filter { f -> want == null || length(f)?.let { abs(it - want) <= 1 } != false }
-                .minByOrNull { abs(it.lastModified() - m.time) }
+                .minByOrNull { abs(it.modified - m.time) }
             val voice = when {
                 f != null -> try {
                     val copy = "${m.time}-${f.name}"
-                    f.copyTo(File(voiceDir(context), copy), overwrite = true)
-                    used += f.path
+                    f.copyTo(context, File(voiceDir(context), copy))
+                    used += f.id
                     matched++
-                    m.voice.copy(source = f.path, file = copy)
+                    m.voice.copy(source = f.id, file = copy)
                 } catch (e: Exception) {
-                    Log.w(TAG, "couldn't copy ${f.path}", e)
+                    Log.w(TAG, "couldn't copy ${f.name}", e)
                     continue
                 }
                 now - m.time > VOICE_WAIT_MS -> m.voice.copy(error = "ההודעה הקולית לא נמצאה בטלפון")
@@ -758,15 +774,14 @@ object Chats {
      */
     @Synchronized
     fun matchMediaFiles(context: Context): Int {
-        if (!canReadVoiceFiles()) return 0
+        if (!WhatsAppFolder.canRead(context)) return 0
         val chats = all(context)
         val pending = chats.flatMap { c ->
             c.messages.filter { it.media != null && it.media.source == null && it.media.file == null && it.media.error == null }.map { c.name to it }
         }.sortedBy { it.second.time }
         if (pending.isEmpty()) return 0
         val used = chats.flatMap { c -> c.messages.mapNotNull { it.media?.source } }.toHashSet()
-        val root = Environment.getExternalStorageDirectory()
-        fun list(dirs: List<String>) = dirs.flatMap { d -> File(root, d).listFiles { f -> f.isFile }?.toList().orEmpty() }
+        fun list(dirs: List<String>) = dirs.flatMap { d -> WhatsAppFolder.list(context, d) }
         val images = list(IMAGE_DIRS).filter { it.extension.lowercase() in IMAGE_EXTENSIONS }
         val videos = list(VIDEO_DIRS).filter { it.extension.lowercase() in VIDEO_EXTENSIONS }
         val documents = list(DOCUMENT_DIRS)
@@ -780,26 +795,26 @@ object Chats {
             }
             val window = (m.time - VOICE_EARLY_MS)..(m.time + VOICE_WAIT_MS)
             val f = (if (media.isImage) images else if (media.isVideo) videos else documents)
-                .filter { it.path !in used && it.lastModified() in window }
+                .filter { it.id !in used && it.modified in window }
                 .filter { f ->
                     media.kind != "document" || media.name == null ||
                         f.name == media.name || (f.nameWithoutExtension.startsWith(media.name.substringBeforeLast('.')) && f.extension == media.name.substringAfterLast('.'))
                 }
-                .minByOrNull { abs(it.lastModified() - m.time) }
+                .minByOrNull { abs(it.modified - m.time) }
             val note = when {
                 // Only short videos are watched: a longer one isn't copied.
-                f != null && media.isVideo && (durationSeconds(f) ?: 0) > MAX_VIDEO_SECONDS -> {
-                    used += f.path
-                    media.copy(source = f.path, error = VIDEO_TOO_LONG)
+                f != null && media.isVideo && (f.seconds(context) ?: 0) > MAX_VIDEO_SECONDS -> {
+                    used += f.id
+                    media.copy(source = f.id, error = VIDEO_TOO_LONG)
                 }
                 f != null -> try {
                     val copy = "${m.time}-${f.name}"
-                    f.copyTo(File(mediaDir(context), copy), overwrite = true)
-                    used += f.path
+                    f.copyTo(context, File(mediaDir(context), copy))
+                    used += f.id
                     matched++
-                    media.copy(source = f.path, file = copy)
+                    media.copy(source = f.id, file = copy)
                 } catch (e: Exception) {
-                    Log.w(TAG, "couldn't copy ${f.path}", e)
+                    Log.w(TAG, "couldn't copy ${f.name}", e)
                     continue
                 }
                 now - m.time > VOICE_WAIT_MS -> media.copy(

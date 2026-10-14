@@ -18,8 +18,10 @@ import java.time.LocalDate
  * open reminder of the user's own (see [isMine]) and per event, which
  * [ReminderReceiver] turns into a notification with "בוצע" and "בעוד שעה".
  * Others' tasks ("Dana: bring the cake") are listed, never rung. Alarms are
- * exact (USE_EXACT_ALARM, granted to this app at install); they don't survive
- * a restart, so BootReceiver sets them again.
+ * exact (USE_EXACT_ALARM, granted at install; in the Google Play version,
+ * SCHEDULE_EXACT_ALARM, which the user allows: until then, about on time);
+ * they don't survive a restart, so BootReceiver sets them again, as it does
+ * once exact alarms are allowed.
  */
 object Reminders {
     private const val TAG = "Reminders"

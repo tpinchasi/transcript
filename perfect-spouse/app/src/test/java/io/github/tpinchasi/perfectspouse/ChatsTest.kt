@@ -350,3 +350,18 @@ class NothingTest {
             .forEach { assert(!Chats.isNothing(it)) { it } }
     }
 }
+
+/** A chat's file name fits a file system's 255 bytes, however long its name (Chats.fileName). */
+class FileNameTest {
+    @Test
+    fun aLongGroupNameFits() {
+        val group = "הורים | קבוצת מתחילות - יום א | אוניברסיטת תל אביב | קווין בי"
+        val name = Chats.fileName(group)
+        assert(name.toByteArray().size + ".tmp".length <= 255) { name }
+        assert(name.endsWith(".json") && '~' in name)
+        // Another long name: another file.
+        assert(Chats.fileName("$group 2") != name)
+        // A short one is as before.
+        assertEquals("%D7%97%D7%99%D7%99%D7%9D+%D7%A9%D7%9C%D7%99.json", Chats.fileName("חיים שלי"))
+    }
+}

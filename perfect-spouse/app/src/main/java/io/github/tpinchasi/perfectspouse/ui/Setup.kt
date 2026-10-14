@@ -65,6 +65,9 @@ enum class SetupStep(val items: List<Health.Item>) {
     FILES(listOf(Health.Item.FILES)),
     BATTERY(listOf(Health.Item.BATTERY));
 
+    /** In this version of the app (Health.applies). */
+    val available: Boolean get() = items.all { Health.applies(it) }
+
     companion object {
         fun of(item: Health.Item): SetupStep = entries.first { item in it.items }
     }
@@ -76,7 +79,7 @@ val SETUP_GROUPS = listOf(
     "שיחות" to listOf(SetupStep.CALLS, SetupStep.AUTO_RECORD),
     "וואטסאפ ו-SMS" to listOf(SetupStep.WHATSAPP, SetupStep.WHATSAPP_LINK, SetupStep.SMS, SetupStep.FILES),
     "עבודה ברקע" to listOf(SetupStep.BATTERY),
-)
+).map { (title, steps) -> title to steps.filter { it.available } }
 
 /** Whether a step is done: granted, or (auto-record, which can't be checked)
  *  the user said so, or recordings are turning up. Linking WhatsApp is up
@@ -124,6 +127,11 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
         if (step == SetupStep.WHATSAPP) triedListener = true
         // Back from Android's settings without it: say what that means.
         denied = !stepOk(context, step)
+    }
+    // Google Play's version: WhatsApp's media folder, picked (WhatsAppFolder).
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        tick++
+        denied = !io.github.tpinchasi.perfectspouse.WhatsAppFolder.picked(context, r.data?.data)
     }
     fun open(intent: Intent?) {
         intent ?: return
@@ -175,6 +183,9 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
                 if (Build.VERSION.SDK_INT >= 33 && !denied) permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
                 else open(Health.settingsIntent(context, Health.Item.NOTIFICATIONS))
             }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לאפשר התראות") }
+            step == SetupStep.FILES && io.github.tpinchasi.perfectspouse.BuildConfig.PLAY -> Button(onClick = {
+                folder.launch(io.github.tpinchasi.perfectspouse.WhatsAppFolder.pickIntent())
+            }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לבחור את התיקייה") }
             step == SetupStep.SMS -> Button(onClick = {
                 permissions.launch(arrayOf(Manifest.permission.READ_SMS))
             }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לאפשר") }
@@ -262,8 +273,8 @@ private fun copyFor(step: SetupStep, names: String): StepCopy = when (step) {
         Icons.Default.Forum, "סיכומי וואטסאפ ו-SMS",
         "וואטסאפ לא מאפשר לאפליקציות לקרוא צ׳אטים, אז אנחנו שומרים הודעות מההתראות: מהאנשים שבחרת, " +
             "ותורים ומועדים מהודעות SMS של קופת החולים, הבנק או העירייה.",
-        note = "אנדרואיד יזהיר שהאפליקציה תוכל לקרוא את כל ההתראות. מסוכמות רק הודעות מהאנשים שבחרת. הודעות מאחרים נשמרות חודש " +
-            "ונמחקות — כדי שאם תוסיפו מישהו, נוכל להביא גם את מה שכבר כתב. שום דבר לא יוצא מהטלפון. " +
+        note = "אנדרואיד יזהיר שהאפליקציה תוכל לקרוא את כל ההתראות. נשמרות ומסוכמות רק הודעות מהאנשים שבחרת; מאחרים לא נשמר כלום, " +
+            "חוץ מהשם (כדי להציע אותו כשמוסיפים מישהו). שום דבר לא יוצא מהטלפון. " +
             "במסך שייפתח: לבחור ב״שמתי לב״ ולהפעיל.",
         denied = "בלי זה לא נוכל לסכם הודעות מוואטסאפ ומ-SMS.",
     )
@@ -275,7 +286,13 @@ private fun copyFor(step: SetupStep, names: String): StepCopy = when (step) {
         note = "אנדרואיד ישאל על ״שליחה וצפייה בהודעות SMS״. אנחנו רק קוראים, לא שולחים — ורק כשמבקשים להביא הודעות של מישהו.",
         denied = "בלי זה נביא רק הודעות SMS מהחודש האחרון שהגיעו כהתראה.",
     )
-    SetupStep.FILES -> StepCopy(
+    SetupStep.FILES -> if (io.github.tpinchasi.perfectspouse.BuildConfig.PLAY) StepCopy(
+        Icons.Default.Folder, "הודעות קוליות ותמונות",
+        "וואטסאפ שומר הודעות קוליות, תמונות ומסמכים (כמו הזמנה לחתונה) בתיקייה שלו. כדי לשמוע ולקרוא אותם, צריך לבחור את התיקייה הזו פעם אחת. " +
+            "אנחנו קוראים רק את הקבצים של ההודעות שאנחנו מסכמים.",
+        note = "במסך שייפתח, בתיקייה Media של וואטסאפ: ללחוץ ״שימוש בתיקייה הזו״ ואז ״אישור״.",
+        denied = "זו לא התיקייה של וואטסאפ. לבחור את Android ← media ← com.whatsapp ← WhatsApp ← Media.",
+    ) else StepCopy(
         Icons.Default.Folder, "הודעות קוליות ותמונות",
         "וואטסאפ שומר הודעות קוליות, תמונות ומסמכים (כמו הזמנה לחתונה) כקבצים. כדי לשמוע ולקרוא אותם צריך ״גישה לכל הקבצים״. " +
             "אנחנו קוראים רק את הקבצים של וואטסאפ ואת הקלטות השיחות.",
@@ -285,6 +302,7 @@ private fun copyFor(step: SetupStep, names: String): StepCopy = when (step) {
     SetupStep.BATTERY -> StepCopy(
         Icons.Default.BatteryChargingFull, "לעבוד ברקע",
         "כדי שהסיכומים והתזכורות יגיעו לבד, גם כשהאפליקציה סגורה, צריך לאשר שימוש בסוללה ללא הגבלה.",
+        note = if (io.github.tpinchasi.perfectspouse.BuildConfig.PLAY) "במסך שייפתח: לבחור ״כל האפליקציות״, למצוא את ״שמתי לב״ ולבחור ״לא לבצע אופטימיזציה״." else null,
         denied = "בלי זה נשלח לך התראה ״לגעת כדי לסכם״ אחרי כל שיחה.",
     )
 }

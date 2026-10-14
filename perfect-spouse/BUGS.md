@@ -16,6 +16,7 @@ Status: ⬜ open · 🔍 investigating · ✅ fixed
 | 9 | ו2's description changed from זוהר to אריאל, but the line under its name still says זוהר | ✅ |
 | 10 | A store's ad by SMS was summarized, with a reminder to reply "הסר" | ✅ |
 | 11 | After "לסכם מחדש", messages were lost: the תום birthday (חיים שלי), and much of ח3 | ✅ (data restored) |
+| 12 | Found on the way: each message of the "קווין בי" parents' group crashed the app | ✅ |
 | + | Found on the way: an appointment's date taken from its weekday ("25/10/2026, יום א'" → 18.10) | ✅ |
 | + | Found on the way: Android's 16 KB page-size warning | not fixed (see below) |
 
@@ -141,6 +142,18 @@ The MoadonHot summary and its reminder that were already saved stay until remove
 - **ח3:** the 15 messages and the workshop picture. Its events weren't written from them yet: "לסכם מחדש" on ח3 for a week writes them, now without losing anything.
 
 The files from before the restore are kept on the Mac.
+
+## 12. A group with a long name crashed the app
+
+**Seen** in the phone's log: the app crashed at 15:35 and 16:41 on 14.10, as a WhatsApp message came in.
+
+**Cause:** chats are saved as files named after the chat, URL-encoded, and a Hebrew letter takes 6 bytes that way. "הורים | קבוצת מתחילות - יום א | אוניברסיטת תל אביב | קווין בי" came to 292 bytes, over the 255 a file name may have. So the group's file couldn't be written, and none of its messages were saved. The error happened inside the WhatsApp link's callback from Go, where an uncaught exception ends the app.
+
+**Fix:**
+- A name too long for a file is shortened, with a hash of the full name to tell it apart. Chats are read by the name inside the file, and shorter names keep their files.
+- An error while handling a WhatsApp event is logged, not fatal.
+
+The group's messages from before the fix weren't saved; they can be brought in again from WhatsApp: on the group's page, ⋮ → "להביא הודעות קודמות".
 
 ## Found on the way
 
