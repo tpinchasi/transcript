@@ -102,11 +102,13 @@ class NewRecordingJob : JobService() {
 }
 
 /** Content-trigger jobs and reminders' alarms don't survive a reboot or
- *  app update; re-arm. */
+ *  app update; re-arm. An update that replaced the summary model starts
+ *  its download, without waiting for the app to be opened. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         NewRecordingJob.schedule(context)
         Reminders.rescheduleAll(context)
         WhatsAppLink.start(context)
+        if (Models.replacing(context)) runCatching { Models.ensureDownloads(context) }
     }
 }

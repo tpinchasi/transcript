@@ -231,8 +231,9 @@ static jbyteArray chat(JNIEnv *env, Model *m, jbyteArray system, jbyteArray user
 
     llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
     // Hebrew (and Latin) only: Gemma slipped Arabic words into Hebrew summaries
-    // ("מواعד רכבת"), however the prompt asked. Not for pictures: they're copied as written.
-    if (m->hebrew_only && !rgb) {
+    // ("מواعד רכבת"), however the prompt asked, and into Hebrew text it copied
+    // from pictures with the 8-bit vision part.
+    if (m->hebrew_only) {
         const auto &foreign = foreign_tokens(m);
         llama_sampler_chain_add(sampler, llama_sampler_init_logit_bias(
             llama_vocab_n_tokens(vocab), static_cast<int32_t>(foreign.size()), foreign.data()));

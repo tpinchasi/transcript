@@ -22,6 +22,10 @@ import java.util.concurrent.CancellationException
  * Hebrew wedding invitation with llama.cpp, the copy had every date, time,
  * place and phone number right (and a few words wrong); the description
  * got the weekday and the street wrong.
+ *
+ * Hebrew and Latin letters only (LlamaLib.nativeSetHebrewOnly): with the
+ * 8-bit vision part, Gemma put Arabic letters in Hebrew words it copied.
+ * Text in other scripts can't be copied as written.
  */
 class ImageReader(
     private val modelFile: File,
@@ -56,6 +60,7 @@ class ImageReader(
         if (!SummaryModel.loaded) progress("מתכוננים…", 0f)
         val (h, _) = SummaryModel.acquire(modelFile)
         handle = h
+        LlamaLib.nativeSetHebrewOnly(h, true)
         try {
             progress("מתכוננים לקרוא תמונות…", 0f)
             require(LlamaLib.nativeLoadVision(h, visionFile.path, threads)) { "Couldn't load ${visionFile.name} — is the file complete?" }

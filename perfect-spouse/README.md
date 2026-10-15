@@ -77,9 +77,9 @@ and every step can be skipped. Anything skipped shows up as a "לתקן" banner
 on the Today screen and in Settings → "הכול עובד?" (`Health.kt`).
 
 1. **Welcome.** What the app does, and that everything stays on the phone.
-2. **Getting ready.** The app checks free space, then starts the 5.2GB download
-   (Gemma 4 E4B, 4.2GB, plus its pictures part, 0.99GB; see "The summary
-   model"):
+2. **Getting ready.** The app checks free space, then starts the 4.8GB download
+   (Gemma 4 E4B, 4.2GB, plus its pictures part, 0.56GB; see "The summary
+   model and its pictures part"):
    - It uses Android's DownloadManager, which carries on with the app closed
      and resumes after a lost connection.
    - It downloads over Wi-Fi only, unless the user agrees to mobile data.
@@ -540,7 +540,7 @@ writes for it (`PhonePromptsTest`, `PHONE_PROMPTS`):
   reminder or a detail.
 - **Hebrew only:** summaries can't have letters of other scripts: the
   engine rules out the vocabulary's tokens with them (`nativeSetHebrewOnly`;
-  not for reading pictures). Gemma had put Arabic words in ("מواعד רכבת").
+  since 15.10.2026 for reading pictures too). Gemma had put Arabic words in ("מواعד רכבת").
 - **A weekday after its date** ("25/10/2026, יום א'") is that date, not the
   next such day.
 - **A conversation** is summarized after an hour of quiet (5 minutes
@@ -608,7 +608,7 @@ To try prompt changes:
    writes the prompts (`ChatsTest`).
 2. Give them to `llama-server` with `enable_thinking: false`, as the app does.
 
-## The summary model
+## The summary model and its pictures part
 
 Gemma 4 E4B, in Unsloth's 4.2GB build (`gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf`).
 It's made from the same quantization-aware weights as Google's own 5.15GB
@@ -628,12 +628,29 @@ against a reference written from each input.
 - **The 3.2GB build** (Unsloth UD-Q2_K_XL) loops and drops the summary.
 - **Gemma 4 E2B**, with or without thinking, made far more wrong reminders
   and events. Thinking also made each summary about twice as slow.
-- **The 4.2GB build** reads pictures with the same pictures part.
+- **The 4.2GB build** reads pictures as well as Google's file did.
 
-**On a phone that has the earlier file,** the app keeps using it while the
-new one downloads in the background, with no "מכינים…" card. Once the new
-one is in and the right size, the old one is deleted (`Models.replaced`).
-`deploy.sh` copies the new one over USB if it's on the Mac.
+**The pictures part** is llama.cpp's 8-bit build (`ggml-org`,
+`mmproj-gemma-4-E4B-it-Q8_0.gguf`), 560MB instead of Google's 0.99GB, also
+pinned. It was tried on the phone's 8 pictures, 2 runs each:
+- It read the same dates and times: the birthday invitation, the Razi
+  Studio flyer.
+- It got stuck repeating on long Hebrew documents as often as Google's
+  file: 3 of 16 runs each.
+- It put Arabic letters in Hebrew words ("בوعيت"). So reading pictures now
+  rules out letters of other scripts too, as summaries do; with that, the
+  same words came out right in Hebrew.
+- On the S25, it encodes a picture in about 20s instead of 140–160s (with
+  `llama-mtmd-cli`, 6 threads). A picture went from about 3 minutes to
+  under 40 seconds.
+
+**On a phone that has the earlier files** (updated from Google Play):
+- The app keeps using them, with no "מכינים…" card.
+- The new ones download in the background, starting right after the update
+  (`BootReceiver`), over Wi-Fi only even if mobile data was allowed for the
+  first download.
+- Each old file is deleted once its replacement is in and the right size
+  (`Models.replaced`).
 
 ## What's fixed, and why
 
