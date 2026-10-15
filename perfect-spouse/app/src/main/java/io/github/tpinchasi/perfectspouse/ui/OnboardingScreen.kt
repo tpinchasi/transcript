@@ -79,7 +79,7 @@ fun onUnmeteredNetwork(context: Context): Boolean {
 }
 
 /**
- * First-run setup. Starts the 6GB download first, as it takes longest, then
+ * First-run setup. Starts the 5GB download first, as it takes longest, then
  * asks the user's name, the people to follow, and the permissions — grouped
  * by what they're for, each explained before Android's own (scary) wording
  * appears. Nothing blocks: every page can be skipped, and what's missing
@@ -214,7 +214,7 @@ private fun Prepare(status: Models.Status?, onNext: () -> Unit) {
         BigIcon(Icons.Default.Download)
         Text("מכינים את האפליקציה", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "כדי לסכם על הטלפון עצמו צריך להוריד פעם אחת כ-6 ג׳יגה. ההורדה ממשיכה ברקע, אז אפשר להמשיך בינתיים.",
+            "כדי לסכם על הטלפון עצמו צריך להוריד פעם אחת כ-5 ג׳יגה. ההורדה ממשיכה ברקע, אז אפשר להמשיך בינתיים.",
             style = MaterialTheme.typography.bodyLarge,
         )
         status?.let { s ->
@@ -253,7 +253,7 @@ private fun Prepare(status: Models.Status?, onNext: () -> Unit) {
         AlertDialog(
             onDismissRequest = {},
             title = { Text("אין חיבור ל-Wi-Fi") },
-            text = { Text("ההורדה גדולה (כ-6 ג׳יגה). מומלץ לחכות ל-Wi-Fi — נתחיל לבד ברגע שיהיה חיבור.") },
+            text = { Text("ההורדה גדולה (כ-5 ג׳יגה). מומלץ לחכות ל-Wi-Fi — נתחיל לבד ברגע שיהיה חיבור.") },
             confirmButton = {
                 TextButton(onClick = {
                     askMobile = false

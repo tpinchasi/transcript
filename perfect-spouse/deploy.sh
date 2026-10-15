@@ -11,7 +11,7 @@
 # phone-sized Hebrew model once). And Go, for the WhatsApp link (whatsapp/):
 # brew install go.
 #
-# The app downloads its other models (6.1GB) by itself on first start. If
+# The app downloads its other models (5.2GB) by itself on first start. If
 # they're on this Mac already, they're copied over USB instead, which is
 # much faster; the app then finds them and skips the download.
 
@@ -86,7 +86,8 @@ copy_model() {  # <file on this Mac> <name in the app> <label>
     ok "$3 copied"
   fi
 }
-copy_model "$HOME/.cache/slm-models/gemma4-e4b-q4_0.gguf" gemma-4-E4B_q4_0-it.gguf "summary model"
+# (The app deletes the summary model this one replaced, gemma-4-E4B_q4_0-it.gguf, once it sees it.)
+copy_model "$HOME/.cache/slm-models/gemma4-e4b-qat-ud-q4kxl.gguf" gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf "summary model"
 copy_model "$HOME/.cache/slm-models/gemma4-e4b-mmproj.gguf" gemma-4-E4B-it-mmproj.gguf "pictures model"
 
 "$ADB" shell am start -n "$PKG/.MainActivity" >/dev/null

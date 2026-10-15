@@ -7,7 +7,7 @@ import java.io.File
 
 /**
  * The summary model, kept loaded between summaries. Loading it is a big
- * part of a short summary's wait (a 5GB file, whose weights llama.cpp also
+ * part of a short summary's wait (a 4GB file, whose weights llama.cpp also
  * rearranges for the CPU as it loads), so after a summary it stays loaded
  * for Settings.keepModelMs, while TranscribeService waits for more
  * work. It's freed when that time is up, when memory runs low, and before

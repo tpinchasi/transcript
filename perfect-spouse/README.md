@@ -77,8 +77,9 @@ and every step can be skipped. Anything skipped shows up as a "לתקן" banner
 on the Today screen and in Settings → "הכול עובד?" (`Health.kt`).
 
 1. **Welcome.** What the app does, and that everything stays on the phone.
-2. **Getting ready.** The app checks free space, then starts the 6.1GB download
-   (Gemma 4 E4B, 5.15GB, plus its pictures part, 0.99GB):
+2. **Getting ready.** The app checks free space, then starts the 5.2GB download
+   (Gemma 4 E4B, 4.2GB, plus its pictures part, 0.99GB; see "The summary
+   model"):
    - It uses Android's DownloadManager, which carries on with the app closed
      and resumes after a lost connection.
    - It downloads over Wi-Fi only, unless the user agrees to mobile data.
@@ -606,6 +607,33 @@ To try prompt changes:
 1. `CALL_PROMPT_OUT=… PROMPT_OUT=… ./gradlew :app:testReleaseUnitTest`
    writes the prompts (`ChatsTest`).
 2. Give them to `llama-server` with `enable_thinking: false`, as the app does.
+
+## The summary model
+
+Gemma 4 E4B, in Unsloth's 4.2GB build (`gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf`).
+It's made from the same quantization-aware weights as Google's own 5.15GB
+Q4_0 file, which the app used until 15.10.2026. The download is pinned to
+the revision that was tested.
+
+**Tried** on the phone's own data: the prompts the app wrote for 10 chat
+summaries and 8 calls (`PhonePromptsTest`), 3 runs each, scored blind
+against a reference written from each input.
+
+| | Size | Score /10 | Replies with a serious error | S25 reading / writing, tok/s |
+|---|---|---|---|---|
+| Google's Q4_0 (before) | 5.15GB | 5.7 | 23/54 | 77–86 / 14–16 |
+| **Unsloth UD-Q4_K_XL (now)** | 4.2GB | 6.0 | 18/54 | 77 / 16 |
+| Qwen3.5-4B Q4_K_M | 2.7GB | 3.6 | 38/54 | 45 / 16 |
+
+- **The 3.2GB build** (Unsloth UD-Q2_K_XL) loops and drops the summary.
+- **Gemma 4 E2B**, with or without thinking, made far more wrong reminders
+  and events. Thinking also made each summary about twice as slow.
+- **The 4.2GB build** reads pictures with the same pictures part.
+
+**On a phone that has the earlier file,** the app keeps using it while the
+new one downloads in the background, with no "מכינים…" card. Once the new
+one is in and the right size, the old one is deleted (`Models.replaced`).
+`deploy.sh` copies the new one over USB if it's on the Mac.
 
 ## What's fixed, and why
 

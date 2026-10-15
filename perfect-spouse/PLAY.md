@@ -167,7 +167,7 @@ progress notification and a stop button: `specialUse` on Android 14+,
    on the Dashboard, **Apply for production**.
 
 Testers' phones: the app is for arm64 phones with Android 10+, and needs
-about 7 GB free for its models.
+about 6 GB free for its models.
 
 ## Tried, and not yet
 
