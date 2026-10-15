@@ -9,8 +9,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** The three tabs, right to left: היום · תזכורות · אנשים. */
-enum class Tab(val label: String) { TODAY("היום"), REMINDERS("תזכורות"), PEOPLE("אנשים") }
+/** The tabs, right to left: היום · תזכורות · קניות · אנשים. */
+enum class Tab(val label: String) { TODAY("היום"), REMINDERS("תזכורות"), SHOPPING("קניות"), PEOPLE("אנשים") }
 
 /**
  * Where the user is: a tab, and screens opened on top of it (a person, a
@@ -34,6 +34,8 @@ class Nav(
     /** A WhatsApp summary of `name`'s, by its end time (0: the newest). */
     fun messages(name: String, to: Long) = push("messages", name, to.toString())
     fun about(name: String) = push("about", name)
+    /** A family member's page (Family). */
+    fun family(name: String) = push("family", name)
     fun settings() = push("settings")
     fun fix(step: SetupStep) = push("fix", step.name)
 

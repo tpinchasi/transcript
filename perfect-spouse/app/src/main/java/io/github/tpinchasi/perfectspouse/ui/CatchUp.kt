@@ -111,7 +111,7 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
         )
         Text(
             (if (service) "נסכם את ההודעות מהתקופה שבחרת" else "נתמלל ונסכם שיחות והודעות מהתקופה שבחרת") +
-                ", ונוסיף מהן תזכורות. הכול על הטלפון, ברקע.",
+                ", ונוסיף מהן תזכורות. הכול על הטלפון, ברקע, ולאט — כדי שהטלפון לא יתחמם.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -141,11 +141,13 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
                     Icons.Default.Forum,
                     when {
                         f.whatsApp > 0 -> "הודעות וואטסאפ מהתקופה הזו — נבקש אותן מוואטסאפ"
+                        f.whatsAppLater > 0 -> "הודעות וואטסאפ מהתקופה הזו — נבקש אותן מוואטסאפ כשהצ׳אט יגיע"
                         direct -> "לא מצאנו את הצ׳אט בוואטסאפ"
                         else -> "הודעות וואטסאפ קודמות אפשר להביא בייצוא של הצ׳אט"
                     },
                     note = when {
                         f.whatsApp > 0 -> null
+                        f.whatsAppLater > 0 -> "וואטסאפ שולח את הצ׳אטים כמה דקות אחרי החיבור, או כשמגיעה מהם הודעה. אם זה לא קורה, אפשר לייצא את הצ׳אט."
                         direct -> "אפשר להביא אותן בייצוא של הצ׳אט."
                         else -> "או לקרוא את וואטסאפ ישירות (בהגדרות), ואז נבקש אותן מוואטסאפ."
                     },
@@ -180,7 +182,7 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
             onClick = {
                 val what = f ?: return@Button
                 scope.launch { withContext(Dispatchers.IO) { runCatching { CatchUp.run(context, what) } } }
-                onStarted("מביאים " + CatchUp.describe(what) + ". נודיע כשהסיכום מוכן.")
+                onStarted("מביאים " + CatchUp.describe(what) + ". זה ייקח זמן: עובדים לאט, כדי שהטלפון לא יתחמם.")
             },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("להביא ולסכם") }
@@ -210,7 +212,7 @@ fun ExportHelp(name: String?) {
             "1. לפתוח את הצ׳אט" + (name?.let { " עם ${Dates.bidi(it)}" } ?: "") + " בוואטסאפ\n" +
                 "2. ⋮ ← עוד ← ייצוא צ׳אט\n" +
                 "3. ״לצרף מדיה״ — כדי שנשמע גם הודעות קוליות\n" +
-                "4. בחלון השיתוף: ״שמתי לב״",
+                "4. בחלון השיתוף: EasyLife",
             style = MaterialTheme.typography.bodyMedium,
         )
         OutlinedButton(onClick = { openWhatsApp(context, name) }) { Text("לפתוח את וואטסאפ") }

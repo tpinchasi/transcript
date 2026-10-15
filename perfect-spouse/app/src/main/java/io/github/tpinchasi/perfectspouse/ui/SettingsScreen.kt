@@ -1,11 +1,7 @@
 package io.github.tpinchasi.perfectspouse.ui
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.pm.PackageManager
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -64,7 +60,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.sqrt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,11 +105,12 @@ fun SettingsScreen() {
                 ListItem(
                     headlineContent = { Text(item.title) },
                     supportingContent = when {
+                        item == Health.Item.AUTO_RECORD && Health.autoRecord(context) != null && ok -> null
                         item == Health.Item.AUTO_RECORD && ok && Health.recordingsSeenRecently(context) -> ({ Text("נראה שזה פועל") })
                         item == Health.Item.AUTO_RECORD && ok -> ({ Text("סומן כמופעל") })
-                        item == Health.Item.AUTO_RECORD && !Health.ok(context, item) -> ({ Text(item.problem) })
+                        item == Health.Item.AUTO_RECORD && !Health.ok(context, item) -> ({ Text(Health.problem(context, item)) })
                         item == Health.Item.AUTO_RECORD -> ({ Text("אי אפשר לבדוק אוטומטית") })
-                        !ok -> ({ Text(item.problem) })
+                        !ok -> ({ Text(Health.problem(context, item)) })
                         else -> null
                     },
                     trailingContent = {
@@ -158,7 +154,7 @@ fun SettingsScreen() {
             if (linkStatus.isNotEmpty()) SmallNote(linkStatus.joinToString("\n"))
             if (linked) TextButton(onClick = { confirmUnlink = true }) { Text("לנתק את וואטסאפ") }
 
-            SectionTitle("SMS")
+            SectionTitle("SMS ומיילים")
             ListItem(
                 headlineContent = { Text("תזכורות מהודעות SMS") },
                 supportingContent = {
@@ -173,6 +169,21 @@ fun SettingsScreen() {
                     })
                 },
             )
+            ListItem(
+                headlineContent = { Text("תזכורות ממיילים ב-Gmail") },
+                supportingContent = {
+                    Text(
+                        "מהתראות של Gmail: כל המיילים מהאנשים שלך, ומשאר השולחים רק תורים, תשלומים ומועדים. " +
+                            "לא נקראות פרסומות. שולח שלא רוצים — ״לא לקרוא יותר מ…״ בהתראה שלו.",
+                    )
+                },
+                trailingContent = {
+                    Switch(settings.emailReminders, onCheckedChange = { on ->
+                        settings = Settings.update(context) { it.copy(emailReminders = on) }
+                    })
+                },
+            )
+            if (settings.ignoredSenders.isNotEmpty()) Text("לא נקראים", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             settings.ignoredSenders.sorted().forEach { sender ->
                 ListItem(
                     headlineContent = { Text(sender) },
@@ -228,9 +239,9 @@ fun SettingsScreen() {
             )
             Text("למה חלק מההודעות בוואטסאפ חסרות?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
             Text(
-                if (direct) "ההודעות נקראות ישירות מוואטסאפ, אז נשמרות כולן. הודעות מלפני שחיברת אפשר להביא בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← ״שמתי לב״."
+                if (direct) "ההודעות נקראות ישירות מוואטסאפ, אז נשמרות כולן. הודעות מלפני שחיברת אפשר להביא בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← EasyLife."
                 else "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ. " +
-                    "כדי שיישמרו כל ההודעות, אפשר לקרוא אותן ישירות מוואטסאפ (למעלה). את כל הצ׳אט אפשר להביא גם בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← ״שמתי לב״.",
+                    "כדי שיישמרו כל ההודעות, אפשר לקרוא אותן ישירות מוואטסאפ (למעלה). את כל הצ׳אט אפשר להביא גם בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← EasyLife.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             SmallNote("גרסה ${BuildConfig.VERSION_NAME}")
@@ -322,7 +333,7 @@ fun VoiceRecordDialog(onDone: () -> Unit) {
                     val file = File(context.cacheDir, "my-voice.pcm").apply { delete() }
                     try {
                         PcmFile(file).use { pcm ->
-                            record(pcm, onProgress = { s, l -> elapsed = s; level = l }, shouldStop = { stop })
+                            io.github.tpinchasi.perfectspouse.Mic.record(pcm, RECORD_SECONDS, onProgress = { s, l -> elapsed = s; level = l }, shouldStop = { stop })
                             if (cancelled) return@runCatching null
                             if (pcm.seconds < MIN_SECONDS) return@runCatching "ההקלטה קצרה מדי. אפשר לנסות שוב."
                             state = "saving"
@@ -402,27 +413,3 @@ fun VoiceRecordDialog(onDone: () -> Unit) {
     )
 }
 
-/** Records the microphone into `pcm` (16kHz) for up to RECORD_SECONDS, with
- *  the processing the phone applies to calls, so it sounds like a call. */
-@SuppressLint("MissingPermission")  // checked before recording starts
-private fun record(pcm: PcmFile, onProgress: (Float, Float) -> Unit, shouldStop: () -> Boolean) {
-    val rate = PcmFile.RATE
-    val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-    val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate))
-    check(rec.state == AudioRecord.STATE_INITIALIZED) { "microphone not available" }
-    val buf = ShortArray(rate / 10)
-    try {
-        rec.startRecording()
-        while (pcm.size < RECORD_SECONDS * rate && !shouldStop()) {
-            val n = rec.read(buf, 0, buf.size)
-            if (n <= 0) continue
-            val samples = FloatArray(n) { buf[it] / 32768f }
-            pcm.append(samples)
-            val rms = sqrt(samples.sumOf { it.toDouble() * it } / n).toFloat()
-            onProgress(pcm.seconds.toFloat(), (rms * 6).coerceAtMost(1f))
-        }
-    } finally {
-        rec.stop()
-        rec.release()
-    }
-}

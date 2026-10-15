@@ -1,4 +1,8 @@
-# Publishing Perfect Spouse (שמתי לב) on Google Play
+# Publishing Perfect Spouse (EasyLife) on Google Play
+
+The app is called **EasyLife** on the phone and in the store since 15.10.2026
+(it was "שמתי לב"); "Perfect Spouse" is the project's name in this repo. The
+package name, `io.github.tpinchasi.perfectspouse`, stays: Play doesn't let it change.
 
 The Play version is the `play` flavor of the app: the same code as the one
 `deploy.sh` installs (`full`), less what Play's policies don't allow this app.
@@ -44,21 +48,32 @@ a linked account.
   about 66 MB (Play's cap: 200 MB); the speech model, 810 MB, is an
   install-time asset pack (cap: 1.5 GB), installed with the app and read from
   its assets as before. About 820 MB in all.
+- Shrunk and obfuscated with R8 (`app/proguard-rules.pro`), for Play's
+  "DEX code optimisation" check, which asks for at least 25% in each
+  category: about 96% of classes are renamed. Kept are what native code and
+  Android find by name: the engine's bindings and their progress callbacks,
+  the WhatsApp link's classes, and the manifest's components. The WhatsApp
+  link's own rules kept the whole app until `whatsapp/build.sh` narrowed
+  them. R8's mapping file goes into the bundle, so Play deobfuscates crash
+  reports (and its "no deobfuscation file" warning goes). Tried on the
+  emulator: a call transcribed, summarized and notified, and the WhatsApp
+  link's session opened.
 - AI-generated content: Play's policy (and its "report" button) doesn't cover
   apps that summarize content people wrote, or productivity apps that use AI
   as a feature. Neither changes here; check again if the app gets a chatbot.
 
 ## What's ready
 
-In `~/Desktop/PerfectSpouse-Play/` (made on 14.10.2026; not in the repo):
+In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 
 | File | For |
 |---|---|
-| `shamti-lev-0.1-1.aab` | the bundle to upload (versionCode 1, versionName 0.1), signed with the upload key |
+| `easylife-0.3-3.aab` | the bundle to upload now (versionCode 3, versionName 0.3), signed with the upload key: named EasyLife, R8, and 15.10's fixes (BUGS.md 13–17). Code 2 was taken by a 0.2 uploaded before the rename. |
+| `shamti-lev-0.1-1.aab` | the first bundle (versionCode 1), uploaded on 14.10 |
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
-| `graphics/feature-graphic-1024x500.png` | Feature graphic |
+| `graphics/feature-graphic-1024x500.png` | Feature graphic, "EasyLife" (the one before it, "שמתי לב", is kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew) |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is 0.3's, `release-notes-0.1.txt` the first's |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -71,10 +86,71 @@ both up somewhere safe. SHA-256 of its certificate:
 `app/build.gradle.kts`, then `./gradlew bundlePlayRelease`; the bundle is
 `app/build/outputs/bundle/playRelease/app-play-release.aab`.
 
+**Uploading a new version** (0.3 on 15.10.2026): Test and release → Testing
+→ Closed testing → the track → Create new release → upload the `.aab`
+(Play keeps signing it with the same app signing key) → release name "0.3
+(3)" → release notes from `listing/release-notes.txt` → Next → Save →
+Send for review. Testers get it as an update from Play, with their data
+kept. Tried before uploading: installed from the bundle on the emulator as
+Play would (bundletool, upload key, with the speech model's asset pack), a
+call transcribed, summarized and notified.
+
+**Trying a version on your own phone first** (0.4 on 15.10.2026), before
+the closed testers get it: Internal testing. Your phone updates from Play,
+with its data, and the closed testers stay where they are.
+1. Test and release → Testing → Internal testing → Testers → create an
+   email list with only your Gmail → Save. Copy the "Join on the web" link.
+2. Create new release → upload `easylife-0.4-4.aab` → release name "0.4
+   (4)" → release notes from `listing/release-notes.txt` → Next → Save →
+   Start rollout to Internal testing. Usually ready within minutes.
+3. On the phone, signed in with that Gmail: open the link → accept → Play
+   Store → EasyLife → Update. A phone in both tracks gets the higher
+   version, so it gets 0.4.
+4. Once it's good: on the internal release, "Promote release" → Closed
+   testing → Send for review.
+
+**Straight onto your phone, with its data** (0.4 and 0.5, 15.10.2026): the
+phone's copy is signed by Play, so a local build can't update it. After
+uploading, App bundle explorer → the version → Downloads → "Signed,
+universal APK"; installed over USB with `adb install -r -i
+com.android.vending <apk>` (Play stays the installer).
+
+0.5 adds linking a family member to their contact; its release notes cover
+everything since 0.3, for the closed testers, who are still on 0.3.
+
+0.8 brings in the smaller pictures part (560MB instead of 0.99GB, reading a
+picture in under 40 seconds instead of about 3 minutes; branch
+`perfect-spouse-smaller-model`). A phone updated from Play keeps using its
+old files, downloads the new ones over Wi-Fi right after the update, and
+deletes each old file once its replacement is in. And the permissions
+overview no longer looks like a checklist (BUGS.md, bug 21). Tried on the
+emulator from the Play build: 0.7 with Google's old pictures file, updated
+to 0.8; the new file downloaded in under a minute without the app being
+opened, the old one was deleted, and an invitation picture became its event
+and its RSVP reminder. 0.8 has everything in 0.7, so 0.7 needn't be uploaded.
+
+0.7 adds "רק התראה על מה שחשוב לי" (README: "Only what you asked to know"),
+and the cores rule: three quarters of them for new work, a quarter for work
+from before (6 and 2 on the S25 Ultra).
+
+0.6 brings in the smaller summary model (4.2GB instead of 5.15GB; branch
+`perfect-spouse-smaller-model`), which phones with the old one download in
+the background and then switch to; and new calls and chats no longer wait
+behind work from before (BUGS.md, bug 19). Tried on the emulator from the
+Play build: the swap (7.5 minutes to download, the old file deleted), then a
+chat summarized with the new model.
+
+0.4 asks for no new permissions, and the Data safety form stays as it is:
+the voice reminder records on the phone (RECORD_AUDIO was already there);
+Gmail, the shopping list and family members are read and kept on the phone.
+Tried before uploading: the bundle installed on the emulator as Play would
+(bundletool, upload key); setup, the shopping tab (items added, kept after a
+restart), the voice sheet recording, and the family section, with R8 on.
+
 ## In the Play Console, field by field
 
 ### Create app
-- **App name:** שמתי לב
+- **App name:** EasyLife
 - **Default language:** Hebrew – iw-IL
 - **App or game:** App · **Free or paid:** Free
 - Tick the Developer Program Policies and US export laws declarations.
@@ -85,7 +161,7 @@ both up somewhere safe. SHA-256 of its certificate:
 - **Contact details:** your email (required); website and phone optional.
 
 ### Main store listing (Grow → Store presence → Main store listing)
-- **App name:** `listing/title.txt`: שמתי לב: סיכומים ותזכורות (25 of 30)
+- **App name:** `listing/title.txt`: EasyLife
 - **Short description:** `listing/short-description.txt` (67 of 80)
 - **Full description:** `listing/full-description.txt` (1,307 of 4,000)
 - **App icon:** `graphics/icon-512.png`
@@ -167,7 +243,9 @@ progress notification and a stop button: `specialUse` on Android 14+,
    on the Dashboard, **Apply for production**.
 
 Testers' phones: the app is for arm64 phones with Android 10+, and needs
-about 6 GB free for its models.
+about 5.3 GB free for its models (4.8 GB, and room to spare). A phone with
+the earlier models needs the same free beside them while the new ones
+download; then the old ones are deleted, which frees 6.1 GB.
 
 ## Tried, and not yet
 

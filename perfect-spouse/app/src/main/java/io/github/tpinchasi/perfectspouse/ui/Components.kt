@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Sms
@@ -265,16 +266,17 @@ fun FeedCard(entry: People.Entry, showPerson: Boolean, preparing: Boolean, onOpe
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val call = entry is People.Entry.Call
                         val sms = (entry as? People.Entry.Messages)?.sms == true
+                        val email = (entry as? People.Entry.Messages)?.email == true
                         Icon(
-                            when { call -> Icons.Default.Call; sms -> Icons.Default.Sms; else -> Icons.AutoMirrored.Filled.Chat },
-                            when { call -> "שיחה"; sms -> "SMS"; else -> "וואטסאפ" },
+                            when { call -> Icons.Default.Call; sms -> Icons.Default.Sms; email -> Icons.Default.Email; else -> Icons.AutoMirrored.Filled.Chat },
+                            when { call -> "שיחה"; sms -> "SMS"; email -> "מייל"; else -> "וואטסאפ" },
                             Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
                             when (entry) {
                                 is People.Entry.Call -> "שיחה · ${Dates.ago(entry.time)} · ${Dates.length(entry.recording.durationMs / 1000.0)}"
-                                is People.Entry.Messages -> (if (entry.sms) "SMS · " else "וואטסאפ · ") + "${Dates.ago(entry.time)} · " +
+                                is People.Entry.Messages -> (if (entry.sms) "SMS · " else if (entry.email) "מייל · " else "וואטסאפ · ") + "${Dates.ago(entry.time)} · " +
                                     Dates.plural(entry.summary.messages, "הודעה אחת", "2 הודעות", "{n} הודעות")
                             },
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -344,7 +346,7 @@ fun Pending(text: String, error: Boolean = false) {
 }
 
 /** Something isn't working: one line, "לתקן", and (unless the app can't
- *  work without it) "לא עכשיו", which puts it off for a week. */
+ *  work without it) "לא עכשיו", which puts it off for a while (Health.postpone). */
 @Composable
 fun HealthBanner(item: Health.Item, onFix: () -> Unit, onLater: () -> Unit) {
     Card(
@@ -354,7 +356,7 @@ fun HealthBanner(item: Health.Item, onFix: () -> Unit, onLater: () -> Unit) {
         Row(Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.onErrorContainer)
             Spacer(Modifier.width(10.dp))
-            Text(item.problem, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+            Text(Health.problem(LocalContext.current, item), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
             if (!Health.essential(item)) TextButton(onClick = onLater) { Text("לא עכשיו", color = MaterialTheme.colorScheme.onErrorContainer) }
             TextButton(onClick = onFix) { Text("לתקן") }
         }

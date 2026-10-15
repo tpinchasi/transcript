@@ -117,7 +117,7 @@ fun RemindersScreen(padding: PaddingValues) {
     val listState = rememberLazyListState()
     val currentRows by androidx.compose.runtime.rememberUpdatedState(rows)
 
-    LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(bottom = 96.dp)) {  // room for the "תזכורת קולית" button
         item {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = mine, onClick = { mine = true }, label = { Text("שלי") })
@@ -255,7 +255,7 @@ fun ReminderSheet(item: People.Item, onDismiss: () -> Unit) {
                     }
                     onDismiss()
                 }
-                Action(Icons.AutoMirrored.Filled.OpenInNew, "לראות מאיפה זה הגיע") {
+                if (item.person != Reminders.SELF) Action(Icons.AutoMirrored.Filled.OpenInNew, "לראות מאיפה זה הגיע") {
                     onDismiss()
                     when {
                         t.source.startsWith("call:") -> nav.call(t.source.removePrefix("call:"))

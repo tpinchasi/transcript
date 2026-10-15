@@ -145,7 +145,7 @@ class Pipeline(private val context: Context) {
             progress("מזהים מי אמר מה…", 1f)
             val t = SystemClock.elapsedRealtime()
             try {
-                val threads = minOf(DIARIZATION_THREADS, Device.allowedCores())
+                val threads = Device.limit(minOf(DIARIZATION_THREADS, Device.allowedCores()))
                 turns = Diarization.run(context, pcm, settings.speakers, threads)
                 if (turns.isEmpty()) warning = "No speaker labels: no speech detected"
             } catch (e: Exception) {

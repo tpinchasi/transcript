@@ -155,7 +155,7 @@ object ChatImport {
         }
         val added = Chats.addHistory(context, person, export.group, messages)
         dir(context).deleteRecursively()
-        if (added.isNotEmpty()) CatchUp.summarize(context, person, since)
+        if (added.isNotEmpty()) CatchUp.summarize(context, person, since, background = true)
         Jobs.changes.value++
         return added.size
     }

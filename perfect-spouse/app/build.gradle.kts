@@ -108,8 +108,8 @@ android {
         applicationId = "io.github.tpinchasi.perfectspouse"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 8
+        versionName = "0.8"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             // 16 KB pages (Android 15+ devices may use them; Google Play asks for it).
@@ -147,7 +147,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: smaller, and obfuscated, as Google Play asks (app/proguard-rules.pro).
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // -Pdebuggable: the app's files can be read over USB (run-as), to debug.
             isDebuggable = providers.gradleProperty("debuggable").isPresent
         }

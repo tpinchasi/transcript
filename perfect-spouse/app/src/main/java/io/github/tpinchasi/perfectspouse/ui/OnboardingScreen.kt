@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +27,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -50,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -165,7 +170,7 @@ private fun Page(content: @Composable androidx.compose.foundation.layout.ColumnS
 private fun Welcome(onStart: () -> Unit) = Page {
     Spacer(Modifier.height(24.dp))
     BigIcon(Icons.Default.Favorite, tint = MaterialTheme.colorScheme.primary)
-    Text("שמתי לב", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
+    Text("EasyLife", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
     Text("כל מה שביקשו ממך — נזכיר לך בזמן.", style = MaterialTheme.typography.titleLarge)
     listOf(
         "סיכום של כל שיחה עם האנשים החשובים לך: מה נאמר, מה סוכם ומה ביקשו ממך",
@@ -330,26 +335,38 @@ private fun PeoplePage(onNext: () -> Unit) {
     askRelationship?.let { RelationshipSheet(it) { askRelationship = null } }
 }
 
+/** What the permissions are for, and the button that goes through them.
+ *  Each group has its own icon, not an empty circle: testers took the
+ *  circles for checkboxes, tapped them, and didn't see the button
+ *  (15.10.2026). A group tapped starts the same walk-through. */
 @Composable
 private fun PermissionsOverview(onNext: () -> Unit) {
     val context = LocalContext.current
     val refresh = rememberRefresh()
     Page {
         Text("כמה אישורים, ואנחנו מוכנים", style = MaterialTheme.typography.headlineSmall)
-        Text("אנדרואיד מבקש לאשר כל דבר בנפרד. זה לוקח בערך דקה.", style = MaterialTheme.typography.bodyLarge)
+        Text("אנדרואיד מבקש לאשר כל דבר בנפרד. ״להתחיל״ עובר עליהם אחד אחד, עם הסבר לכל אחד — בערך דקה.", style = MaterialTheme.typography.bodyLarge)
         SETUP_GROUPS.forEach { (title, steps) ->
             val ok = remember(refresh) { steps.all { stepOk(context, it) } }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                Icon(
-                    if (ok) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, if (ok) "אושר" else "עוד לא",
-                    tint = if (ok) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline,
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onNext).padding(vertical = 8.dp),
+            ) {
+                Icon(groupIcon(steps), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(12.dp))
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (ok) Icon(Icons.Default.CheckCircle, "אושר", tint = MaterialTheme.colorScheme.tertiary)
             }
         }
         Button(onClick = onNext, Modifier.fillMaxWidth()) { Text("להתחיל") }
     }
+}
+
+private fun groupIcon(steps: List<SetupStep>): ImageVector = when {
+    SetupStep.NOTIFICATIONS in steps || SetupStep.ALARMS in steps -> Icons.Default.Notifications
+    SetupStep.CALLS in steps -> Icons.Default.Call
+    SetupStep.BATTERY in steps -> Icons.Default.BatteryChargingFull
+    else -> Icons.Default.Forum
 }
 
 @Composable

@@ -25,13 +25,20 @@
          WhatsApp (WhatsAppLink), to receive its messages as a linked device
          does, from WhatsApp itself. Nothing of the user's goes anywhere else. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- To tell Wi-Fi from mobile data before the 6GB download. -->
+    <!-- To tell Wi-Fi from mobile data before the 5GB download. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Reminders on time. USE_EXACT_ALARM is granted at install (the app
          is a reminders app; sideloaded, so Play's policy on it doesn't
          apply); SCHEDULE_EXACT_ALARM before Android 13. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+
+    <!-- WhatsApp, to open it where the link's code is typed (LinkWhatsApp):
+         since Android 11, other apps are hidden from an app unless named here. -->
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -42,6 +49,22 @@
         android:largeHeap="true"
         android:localeConfig="@xml/locales_config"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <!-- "לא לקרוא יותר מ…" on a service's notification (BlockSender). -->
+        <receiver android:name=".BlockSender" android:exported="false" />
+
+        <!-- "תזכורת קולית" on the home screen: opens the app, recording. -->
+        <receiver
+            android:name=".VoiceReminderWidget"
+            android:exported="false"
+            android:label="@string/widget_voice_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/voice_reminder_widget" />
+        </receiver>
 
         <activity
             android:name=".MainActivity"

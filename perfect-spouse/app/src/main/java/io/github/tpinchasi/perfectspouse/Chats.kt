@@ -75,6 +75,8 @@ data class ChatMessage(
     /** From WhatsApp as a linked device (WhatsAppLink), not a notification:
      *  every message is there, the user's own too. */
     val linked: Boolean = false,
+    /** An email, from Gmail's notification (Mail.kt): its subject, then its first lines. */
+    val email: Boolean = false,
 )
 
 /** A reminder from a summary of the messages between `from` and `to`
@@ -165,6 +167,7 @@ data class Chat(
                     if (m.sms) put("sms", true)
                     if (m.history) put("history", true)
                     if (m.linked) put("linked", true)
+                    if (m.email) put("email", true)
                     m.voice?.let { v ->
                         put("voice", JSONObject().apply {
                             put("seconds", v.seconds ?: JSONObject.NULL)
@@ -254,6 +257,7 @@ data class Chat(
                         m.optBoolean("sms"),
                         m.optBoolean("history"),
                         m.optBoolean("linked"),
+                        m.optBoolean("email"),
                     )
                 },
                 // One "summary" in chats saved before there were several.
@@ -523,7 +527,9 @@ object Chats {
     }
 
     /** Adds the messages not saved yet (a notification repeats the earlier
-     *  unread ones each time); returns those. */
+     *  unread ones each time); returns those. A list in them, from someone
+     *  the user marked, goes on the shopping list (Shopping.messagesArrived):
+     *  new messages only, not what's brought in from before (addHistory). */
     fun add(context: Context, name: String, group: Boolean, messages: List<ChatMessage>, service: Boolean = false): List<ChatMessage> {
         var added = emptyList<ChatMessage>()
         update(context, name) { chat ->
@@ -532,6 +538,7 @@ object Chats {
             if (added.isEmpty()) chat
             else chat.copy(group = group, service = service || chat.service, messages = (chat.messages + added).sortedBy { it.time })
         }
+        if (!group && !service) Shopping.messagesArrived(context, name, added)
         return added
     }
 
@@ -568,8 +575,10 @@ object Chats {
         if (t.source.startsWith("call:")) return "בשיחה"
         if (t.source == Reminders.MANUAL) return ""
         if (chat == null) return "בהודעות"
-        val sms = chat.service || chat.messages.filter { it.time in t.from..t.to }.let { m -> m.isNotEmpty() && m.all { it.sms } }
-        val mixed = !sms && chat.messages.any { it.sms && it.time in t.from..t.to }
+        val those = chat.messages.filter { it.time in t.from..t.to }
+        if (those.isNotEmpty() && those.all { it.email }) return "במייל"
+        val sms = chat.service && those.none { it.email } || those.isNotEmpty() && those.all { it.sms }
+        val mixed = !sms && those.any { it.sms || it.email }
         return when {
             sms -> "ב-SMS"
             mixed -> "בהודעות"
@@ -877,7 +886,13 @@ object Chats {
     /** `about`: who the contact is, in the user's words (ContactProfile). */
     /** `open`: the reminders and events already saved (openItems), numbered,
      *  so the summary can say which the messages cancel or move. */
-    fun summaryInput(chat: Chat, messages: List<ChatMessage>, hebrew: Boolean, about: String = "", open: List<ChatTask> = emptyList(), owner: String = ""): Pair<String, List<String>> {
+    /** `shopping`: the user marked them (ContactProfile.shopping): a list
+     *  they sent is on the shopping list already, and only said here. */
+    /** `family`: a group's, who of the user's family it's about (Family.describe). */
+    fun summaryInput(
+        chat: Chat, messages: List<ChatMessage>, hebrew: Boolean, about: String = "", open: List<ChatTask> = emptyList(), owner: String = "",
+        shopping: Boolean = false, family: String = "",
+    ): Pair<String, List<String>> {
         val zone = ZoneId.systemDefault()
         fun day(t: Long) = Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
         val locale = if (hebrew) Locale.forLanguageTag("he") else Locale.ENGLISH
@@ -892,14 +907,19 @@ object Chats {
         // What they are: WhatsApp, SMS, or both; from a service (a clinic, a
         // bank) rather than a person.
         val sms = messages.all { it.sms }
+        val emails = messages.all { it.email }
         // Both sides: brought in (the phone's SMS, a WhatsApp export), or from
-        // WhatsApp as a linked device.
-        val whole = messages.all { it.history || it.linked }
+        // WhatsApp as a linked device. An email is whole too: it's a message of its own.
+        val whole = messages.all { it.history || it.linked || it.email }
         val kind = when {
+            hebrew && emails -> "מיילים"
             hebrew && sms -> "הודעות SMS"
+            hebrew && messages.any { it.email } -> "הודעות ומיילים"
             hebrew && messages.any { it.sms } -> "הודעות WhatsApp ו-SMS"
             hebrew -> "הודעות WhatsApp"
+            emails -> "emails"
             sms -> "SMS messages"
+            messages.any { it.email } -> "messages and emails"
             messages.any { it.sms } -> "WhatsApp and SMS messages"
             else -> "WhatsApp messages"
         }
@@ -909,11 +929,13 @@ object Chats {
             hebrew -> "פרטי ההודעות: $kind ${if (chat.group) "בקבוצה" else "עם"} ${chat.name}, מ-$from עד $to. היום $today. " +
                 (if (owner.isBlank()) "" else "\"אני\" (בעל הטלפון) הוא ${owner.trim()}. ") +
                 (if (whole) "" else "נשמרו רק הודעות שהגיעו כהתראה, ולכן רוב התשובות שלי חסרות.") +
-                (if (who.isEmpty()) "" else "\nמי זה ${chat.name}: $who")
+                (if (who.isEmpty()) "" else "\nמי זה ${chat.name}: $who") +
+                (if (family.isEmpty()) "" else "\nהקבוצה קשורה למשפחה שלי: $family.")
             else -> "Message details: $kind ${if (chat.group) "in the group" else "with"} ${chat.name}, from $from to $to. Today is $today. " +
                 (if (owner.isBlank()) "" else "\"Me\" (the phone's owner) is ${owner.trim()}. ") +
                 (if (whole) "" else "Only messages that arrived as notifications were saved, so most of my replies are missing.") +
-                (if (who.isEmpty()) "" else "\nWho ${chat.name} is: $who")
+                (if (who.isEmpty()) "" else "\nWho ${chat.name} is: $who") +
+                (if (family.isEmpty()) "" else "\nThe group is about my family: $family.")
         } + saved(open, hebrew)
         val me = if (hebrew) "אני" else "Me"
         val lines = mutableListOf<String>()
@@ -925,7 +947,14 @@ object Chats {
             val who = m.sender ?: me
             val media = m.media
             val (label, text) = when {
+                // Its subject, then its first lines.
+                m.email -> who to (if (hebrew) "[מייל] " else "[email] ") + m.text.lines().filter { it.isNotBlank() }.joinToString(" — ")
                 media != null -> who to mediaLine(media, hebrew)
+                m.voice == null && shopping && m.sender != null && m.media == null -> who to (
+                    Shopping.readList(m.text)?.let { list ->
+                        (list.rest.lines().filter { it.isNotBlank() } + "[רשימת קניות: ${list.items.size} פריטים — כבר ברשימת הקניות]").joinToString(" ")
+                    } ?: m.text
+                    )
                 m.voice == null -> who to m.text
                 // Marked in the text, not the label: as "<name> (voice message):"
                 // the model skipped what was asked in it (a payment due on
@@ -1183,17 +1212,23 @@ object Chats {
         val after = update(context, name) { chat -> before = chat.tasks; chat.copy(tasks = changed(chat.tasks, changes)) }.tasks
         Reminders.sync(context, name, before, after)
     }
-    /** What a section lists (or that there's none of): "אין אירועים שנקבעו בשיחה". */
-    private const val LISTED = """(?:תזכורות|משימות|אירועים|אירוע|פרטים|בקשות|מידע|פעולות|נושאים|מועדים|תאריכים|ביטולים|שינויים|דברים|תוכניות|תכניות)"""
+    /** What a section lists (or that there's none of): "אין אירועים שנקבעו בשיחה";
+     *  one of them ("אין תזכורת", "לא נדרשת פעולה"); or anything at all ("אין
+     *  צורך לעשות דבר", "אין מה לעשות"). */
+    private const val LISTED = """(?:תי?זכ\S*|משימות|משימה|אירועים|אירוע|פרטים|פרט|בקשות|בקשה|מידע|פעולות|פעולה|נושאים|נושא|""" +
+        """מועדים|מועד|תאריכים|תאריך|ביטולים|ביטול|שינויים|שינוי|דברים|דבר|משהו|צורך|מה|תוכניות|תוכנית|תכניות|תכנית)"""
 
     /** The model saying there's nothing — as asked, "אין", but also quoted
      *  ("\"אין\""), with a word ("אין תזכורות."), for someone ("אני: אין"),
      *  or in a sentence of its own: "אין אירועים שנקבעו בשיחה", "אין פרטים
      *  נוספים על אנשים", "לא נקבעו אירועים" (each saved as a reminder or a
-     *  detail, and notified, until 14.10.2026). */
+     *  detail, and notified, until 14.10.2026), "אין לך שום דבר לעשות", and
+     *  misspelled: "אין תזכירות" (a reminder of its own, 14.10.2026). The
+     *  prompt asks for "0" now, which can't be misspelled; these are for when
+     *  the model writes words anyway. */
     private val NOTHING = Regex(
-        """(?:אין|ללא|none|nothing|n/?a)(?:\s+(?:תזכורות|משימות|אירועים|פרטים|בקשות|כאלה|כאלו|מיוחד\S*|חדש\S*|נוספ\S*|reminders?|tasks?|events?|details?|new|more))*""" +
-            """|(?:אין|ללא)\s+(?:(?:כרגע|עדיין|שום|עוד|כל)\s+)?$LISTED(?:\s.*)?""" +
+        """(?:אין|ללא|none|nothing|n/?a|0)(?:\s+(?:תי?זכ\S*|משימות|אירועים|פרטים|בקשות|כאלה|כאלו|מיוחד\S*|חדש\S*|נוספ\S*|reminders?|tasks?|events?|details?|new|more))*""" +
+            """|(?:אין|ללא)\s+(?:(?:כרגע|עדיין|שום|עוד|כל|לי|לך|לנו|לו|לה|להם)\s+){0,2}$LISTED(?:\s.*)?""" +
             """|לא\s+(?:נקבע\S*|הוזכר\S*|נאמר\S*|על[וה]|הי[וה]|צוינ?\S*|נמצא\S*|התקבל\S*|ניתנ?\S*|נדרש\S*|נקבע)\s+(?:\S+\s+)?$LISTED(?:\s.*)?""" +
             """|no\s+(?:new\s+|other\s+|more\s+)?(?:reminders?|tasks?|events?|details?|information|actions?)(?:\s.*)?""",
         RegexOption.IGNORE_CASE,
@@ -1341,14 +1376,16 @@ object Chats {
     /** Adds a summary and its tasks. Earlier tasks from the messages it
      *  covers are replaced, except ones already ticked off; the rest stay
      *  until ticked off or removed. */
-    fun saveSummary(context: Context, name: String, summary: ChatSummary, tasks: List<ParsedTask>, notes: List<String> = emptyList()) {
+    /** `names`: not to link a reminder to an event by (Family: the child's
+     *  name is in most of what's about them). */
+    fun saveSummary(context: Context, name: String, summary: ChatSummary, tasks: List<ParsedTask>, notes: List<String> = emptyList(), names: Set<String> = emptySet()) {
         var before = emptyList<ChatTask>()
         val after = update(context, name) { chat ->
             before = chat.tasks
             chat.copy(
                 // By time: one of earlier messages (CatchUp) may come after later ones.
                 summaries = (chat.summaries + summary).sortedBy { it.to }.takeLast(MAX_SUMMARIES),
-                tasks = merge(chat.tasks, if (chat.service) forService(tasks) else forEvents(tasks), "", summary.from, summary.to),
+                tasks = merge(chat.tasks, if (chat.service) forService(tasks) else forEvents(tasks), "", summary.from, summary.to, names),
                 // A group's details have no one subject, a service's aren't personal: not kept.
                 notes = if (chat.group || chat.service) chat.notes else mergeNotes(chat.notes, notes, "", summary.to),
             )
@@ -1376,7 +1413,7 @@ object Chats {
     /** `tasks` (from `source`, covering `from`…`to`) added to `old`: open
      *  reminders the new ones replace go; ticked-off ones, and ones from
      *  elsewhere, stay. */
-    internal fun merge(old: List<ChatTask>, tasks: List<ParsedTask>, source: String, from: Long, to: Long): List<ChatTask> {
+    internal fun merge(old: List<ChatTask>, tasks: List<ParsedTask>, source: String, from: Long, to: Long, names: Set<String> = emptySet()): List<ChatTask> {
         fun key(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
         fun day(ms: Long?) = ms?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() }
         // The same one: the same words; an event, also on the same day (two
@@ -1401,7 +1438,7 @@ object Chats {
                 }
             }
         val events = kept + new
-        return kept + new.map { t -> eventFor(t, events)?.let { t.copy(of = it.id) } ?: t }
+        return kept + new.map { t -> eventFor(t, events, ignore = names)?.let { t.copy(of = it.id) } ?: t }
     }
 
     /** Words a reminder and an event can share that don't say which event. */
@@ -1420,14 +1457,15 @@ object Chats {
      * names (not one to do before it): a word of it, said together; two,
      * said later. `cancelledToo`: one already cancelled may be it.
      */
-    fun eventFor(t: ChatTask, events: List<ChatTask>, cancelledToo: Boolean = false): ChatTask? {
+    fun eventFor(t: ChatTask, events: List<ChatTask>, cancelledToo: Boolean = false, ignore: Set<String> = emptySet()): ChatTask? {
         if (t.event || t.done) return null
         val open = events.filter { it.event && (!it.done || cancelledToo && it.cancelled) && it.at != null && it.id != t.id }
         val zone = ZoneId.systemDefault()
         fun day(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
         t.due?.let { due -> return open.firstOrNull { e -> day(e.at!!) == day(due) && due >= (e.due ?: e.at) } }
         if (BEFORE.containsMatchIn(t.what.trim())) return null
-        val words = stems(t.what).filter { w -> ANY_EVENT.none { sameWord(w, it) } }.toSet()
+        val ignored = ignore.flatMap { stems(it) }
+        val words = stems(t.what).filter { w -> ANY_EVENT.none { sameWord(w, it) } && ignored.none { sameWord(w, it) } }.toSet()
         return open.filter { e ->
             shared(words, stems(e.what)) >= (if (e.from == t.from && e.to == t.to && e.source == t.source) 1 else 2)
         }.minByOrNull { e -> (if (e.from == t.from && e.to == t.to) 0L else 1L shl 62) + e.at!! }

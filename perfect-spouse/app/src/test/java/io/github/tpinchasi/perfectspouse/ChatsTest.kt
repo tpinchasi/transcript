@@ -349,6 +349,39 @@ class NothingTest {
         listOf("אין לשכוח להביא חלב", "אין להגיע לפני 10:00", "לא לשכוח את האירוע של דנה", "לבדוק אם יש אירועים בשבוע הבא")
             .forEach { assert(!Chats.isNothing(it)) { it } }
     }
+
+    /** One of them, or nothing at all to do, as the model also puts it. */
+    @Test
+    fun nothingToDo() {
+        listOf(
+            "אין תזכורת", "אין תזכורת חדשה מהשיחה.", "אין משימה", "לא נדרשת פעולה", "לא נדרשת ממני פעולה", "אין פעולה נדרשת",
+            "אין צורך לעשות דבר", "אין צורך בפעולה", "אין שום דבר שדורש את תשומת ליבך", "אין לך משימות", "אין לך שום דבר לעשות",
+            "אין מה לעשות", "אין משהו מיוחד", "לא נקבעה תזכורת",
+        ).forEach { assert(Chats.isNothing(it)) { it } }
+        listOf("אין חלב בבית, לקנות בדרך", "לא לשכוח לקנות מתנה", "אין להשאיר את הדלת פתוחה", "לבדוק אם יש צורך במתורגמן")
+            .forEach { assert(!Chats.isNothing(it)) { it } }
+        // In a reply: the reminder stays, "אין תזכורת" doesn't.
+        val reply = "**בקצרה:** קצר.\n**תזכורות:**\n- אני: אין תזכורת\n- אני: לא נדרשת פעולה\n- אני: לקנות חלב בדרך"
+        assertEquals(listOf("לקנות חלב בדרך"), Chats.parseTasks(reply).second.map { it.what })
+    }
+
+    /** As the prompt asks now, "0"; and misspelled, as saved on the phone on 14.10.2026 ("אין תזכירות"). */
+    @Test
+    fun zeroAndMisspelled() {
+        listOf("0", "\"0\"", "0.", "0 תזכורות", "אין תזכירות", "אין תזכירות.", "אין תיזכורות").forEach { assert(Chats.isNothing(it)) { it } }
+        listOf("0 ש\"ח לשלם עד ראשון", "לשלם 0 ש\"ח").forEach { assert(!Chats.isNothing(it)) { it } }
+        val reply = """
+            **בקצרה:** דיברנו על השבוע.
+            **אירועים:** 0
+            **תזכורות:**
+            0
+            **לזכור:**
+            - 0
+            **ביטולים ושינויים:** 0
+        """.trimIndent()
+        assertEquals(emptyList<String>(), Chats.parseTasks(reply).second.map { it.what })
+        assertEquals(emptyList<String>(), Chats.parseNotes(reply))
+    }
 }
 
 /** A chat's file name fits a file system's 255 bytes, however long its name (Chats.fileName). */

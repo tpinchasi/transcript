@@ -30,12 +30,13 @@ object Backlog {
         // Chats still in their quiet period are left to ChatSummaryJob.
         val now = System.currentTimeMillis()
         val chats = Chats.all(context).filter {
-            (it.name in s.autoContacts || (it.service && s.smsReminders && it.name !in s.ignoredSenders)) &&
+            (it.name in s.autoContacts || (it.service && s.serviceReminders && it.name !in s.ignoredSenders)) &&
                 it.unsummarized.lastOrNull()?.let { m -> now - m.time > ChatSummaryJob.QUIET_MS } == true
         }
         try {
-            if (calls.isNotEmpty()) TranscribeService.summarize(context, calls.map { it.id })
-            chats.forEach { TranscribeService.chat(context, it.name, auto = true) }
+            // All at once after setup (with what was brought in from before): gently.
+            if (calls.isNotEmpty()) TranscribeService.summarize(context, calls.map { it.id }, background = true)
+            chats.forEach { TranscribeService.chat(context, it.name, auto = true, background = true) }
         } catch (e: Exception) {
             // Not allowed from the background (battery not unrestricted): done
             // the next time the app is opened (MainActivity calls this too).

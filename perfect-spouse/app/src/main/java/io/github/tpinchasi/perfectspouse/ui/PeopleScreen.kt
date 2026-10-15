@@ -70,6 +70,10 @@ fun PeopleScreen(padding: PaddingValues) {
         )
     }
     var showUnfollowed by remember { mutableStateOf(false) }
+    // The family, with how many groups each is linked to.
+    val family by loaded(refresh, emptyList<Pair<io.github.tpinchasi.perfectspouse.FamilyMember, Int>>()) {
+        io.github.tpinchasi.perfectspouse.Family.all(context).map { it to io.github.tpinchasi.perfectspouse.Family.groupsOf(context, it.name).size }
+    }
     val suggestions by loaded(refresh, emptyList<Pair<String, Int>>()) { People.frequentCallers(context, Settings.load(context), days = 7).take(3) }
 
     Box(Modifier.fillMaxSize().padding(padding)) {
@@ -89,6 +93,7 @@ fun PeopleScreen(padding: PaddingValues) {
                 }
                 if (showUnfollowed) items(rows.second, key = { "u:" + it.name }) { p -> PersonListRow(p) { nav.person(p.name) } }
             }
+            item { FamilyList(family) }
             item { SectionTitle("שירותים", Modifier.padding(horizontal = 16.dp)) }
             item {
                 Box(Modifier.padding(horizontal = 16.dp)) {

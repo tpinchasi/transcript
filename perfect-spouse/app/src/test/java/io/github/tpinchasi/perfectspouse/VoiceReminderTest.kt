@@ -1,0 +1,100 @@
+package io.github.tpinchasi.perfectspouse
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/** A reminder said aloud, as the model reads it back (VoiceReminder). */
+class VoiceReminderTest {
+    private val zone = ZoneId.systemDefault()
+    private val people = listOf("אמא", "חיים שלי", "הורי כיתה ג׳2")
+    private fun at(s: String) = LocalDateTime.parse(s).atZone(zone).toInstant().toEpochMilli()
+
+    @Test
+    fun theThreeLines() {
+        val d = VoiceReminder.parse("מה: להתקשר לאמא\nמתי: 2026-10-16 08:00\nמי: אמא", people, "תזכיר לי מחר בשמונה להתקשר לאמא", zone)
+        assertEquals("להתקשר לאמא", d.what)
+        assertEquals(at("2026-10-16T08:00"), d.due)
+        assertTrue(d.timed)
+        assertEquals("אמא", d.person)
+    }
+
+    @Test
+    fun aDayWithoutATimeIsAtNine() {
+        val d = VoiceReminder.parse("**מה:** לקנות מתנה\n**מתי:** 2026-10-20\n**מי:** 0", people, "", zone)
+        assertEquals(at("2026-10-20T09:00"), d.due)
+        assertFalse(d.timed)
+        assertNull(d.person)
+    }
+
+    @Test
+    fun nothingUnderstoodKeepsTheWords() {
+        val d = VoiceReminder.parse("לא הבנתי", people, "משהו שנאמר", zone)
+        assertEquals("משהו שנאמר", d.what)
+        assertNull(d.due)
+        assertNull(d.person)
+        assertNull(VoiceReminder.parse("מה: לשלם חשבון\nמתי: 0\nמי: אני", people, "", zone).due)
+    }
+
+    @Test
+    fun whoAsTheModelWritesIt() {
+        assertEquals("אמא", VoiceReminder.personFor("לאמא", people))
+        assertEquals("חיים שלי", VoiceReminder.personFor("חיים שלי (אשתי)", people))
+        assertEquals("הורי כיתה ג׳2", VoiceReminder.personFor("הורי כיתה ג׳2", people))
+        assertNull(VoiceReminder.personFor("0", people))
+        assertNull(VoiceReminder.personFor("אני", people))
+        assertNull(VoiceReminder.personFor("דוד משה", people))
+    }
+
+    @Test
+    fun inAWhileGetsItsTime() {
+        val now = LocalDateTime.parse("2026-10-15T15:20").atZone(zone)
+        assertTrue(VoiceReminder.annotate("תזכיר לי בעוד שעה להוציא את הכביסה", now).contains("בעוד שעה [2026-10-15 16:20]"))
+        assertTrue(VoiceReminder.annotate("בעוד חצי שעה", now).contains("[2026-10-15 15:50]"))
+        assertTrue(VoiceReminder.annotate("בעוד 20 דקות", now).contains("[2026-10-15 15:40]"))
+        assertTrue(VoiceReminder.annotate("בעוד שעתיים", now).contains("[2026-10-15 17:20]"))
+        assertTrue(VoiceReminder.annotate("בעוד 3 שעות", now).contains("[2026-10-15 18:20]"))
+        assertTrue(VoiceReminder.annotate("מחר בבוקר", now).contains("2026-10-16"))
+    }
+
+    /** As the model sometimes answers: no headings, or all on one line (15.10.2026). */
+    @Test
+    fun withoutHeadings() {
+        val a = VoiceReminder.parse("לשים את הבקבוקים בחוץ\n2026-10-15 20:00\n0", people, "", zone)
+        assertEquals("לשים את הבקבוקים בחוץ", a.what)
+        assertEquals(at("2026-10-15T20:00"), a.due)
+        val b = VoiceReminder.parse("לומר לחיים שלי לאסוף את הילדים מהגן / 2026-10-20 16:00 / חיים שלי", people, "", zone)
+        assertEquals("לומר לחיים שלי לאסוף את הילדים מהגן", b.what)
+        assertEquals(at("2026-10-20T16:00"), b.due)
+        assertEquals("חיים שלי", b.person)
+        val c = VoiceReminder.parse("לשים את הבקבוקים בחוץ; 2026-10-15 20:00; 0", people, "", zone)
+        assertEquals(at("2026-10-15T20:00"), c.due)
+        assertEquals("לקנות לחם", VoiceReminder.parse("מה: לקנות לחם\nמתי: 2026-10-16 08:00 [מחר]\nמי: 0", people, "", zone).what)
+    }
+
+    @Test
+    fun dayOfTheMonth() {
+        val now = LocalDateTime.parse("2026-10-15T15:20").atZone(zone)
+        assertTrue(VoiceReminder.annotate("בעשרים לחודש לחדש את הביטוח", now).contains("בעשרים לחודש [2026-10-20]"))
+        assertTrue(VoiceReminder.annotate("ב-20 לחודש", now).contains("[2026-10-20]"))
+        assertTrue(VoiceReminder.annotate("בחמישה עשר לחודש", now).contains("[2026-10-15]"))
+        assertTrue(VoiceReminder.annotate("בעשרים וחמישה לחודש", now).contains("[2026-10-25]"))
+        // Gone this month: next month's.
+        assertTrue(VoiceReminder.annotate("בחמישה לחודש", now).contains("[2026-11-05]"))
+        assertTrue(VoiceReminder.annotate("בשלושים ואחד לחודש", now).contains("[2026-10-31]"))
+    }
+
+    /** "היום בשמונה" said at 15:20, written 08:00 by the model: the evening's. */
+    @Test
+    fun aPastHourTodayIsTheEvening() {
+        val now = LocalDateTime.parse("2026-10-15T15:20").atZone(zone)
+        assertEquals(at("2026-10-15T20:00"), VoiceReminder.parse("מה: לתת לכלב אוכל\nמתי: 2026-10-15 08:00\nמי: 0", people, "", zone, now).due)
+        // Still ahead, or not today: as written.
+        assertEquals(at("2026-10-15T17:00"), VoiceReminder.parse("מה: x\nמתי: 2026-10-15 17:00\nמי: 0", people, "", zone, now).due)
+        assertEquals(at("2026-10-16T08:00"), VoiceReminder.parse("מה: x\nמתי: 2026-10-16 08:00\nמי: 0", people, "", zone, now).due)
+    }
+}

@@ -32,12 +32,18 @@ data class Settings(
     val backfillAsked: Boolean = false,
     /** Appointments and deadlines in services' SMS become reminders (Sms.kt). */
     val smsReminders: Boolean = true,
-    /** Services whose SMS the user doesn't want read. */
+    /** Appointments, payments and deadlines in emails (Gmail's notifications, Mail.kt) become reminders. */
+    val emailReminders: Boolean = true,
+    /** Senders the user doesn't want read, by the name shown: services' SMS,
+     *  and emails ("AliExpress", from a new address each time). */
     val ignoredSenders: Set<String> = emptySet(),
     /** WhatsApp's messages are read directly, with WhatsApp linked
      *  (WhatsAppLink), rather than from its notifications (MessageListener). */
     val whatsAppDirect: Boolean = false,
 ) {
+    /** Whether a service's messages (not followed) are read at all: by SMS or by email. */
+    val serviceReminders: Boolean get() = smsReminders || emailReminders
+
     // Fixed, not settings.
     /** Transcription language: Hebrew (the built-in model is ivrit.ai's). */
     val language: String get() = "he"
@@ -104,6 +110,7 @@ data class Settings(
                 notifySummaries = p.getBoolean("notifySummaries", true),
                 backfillAsked = p.getBoolean("backfillAsked", false),
                 smsReminders = p.getBoolean("smsReminders", true),
+                emailReminders = p.getBoolean("emailReminders", true),
                 ignoredSenders = p.getStringSet("ignoredSenders", emptySet())!!.toSet(),
                 whatsAppDirect = p.getBoolean("whatsAppDirect", false),
             )
@@ -119,6 +126,7 @@ data class Settings(
                 .putBoolean("notifySummaries", s.notifySummaries)
                 .putBoolean("backfillAsked", s.backfillAsked)
                 .putBoolean("smsReminders", s.smsReminders)
+                .putBoolean("emailReminders", s.emailReminders)
                 .putStringSet("ignoredSenders", s.ignoredSenders)
                 .putBoolean("whatsAppDirect", s.whatsAppDirect)
                 .apply()

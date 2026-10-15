@@ -61,6 +61,8 @@ object People {
             val summary: ChatSummary,
             val newTasks: Int,
             val sms: Boolean = false,
+            /** All emails (Mail.kt). */
+            val email: Boolean = false,
             override val forMe: Int = newTasks,
         ) : Entry() {
             override val time: Long get() = summary.to
@@ -115,9 +117,12 @@ object People {
                 val mine = c.tasks.filter {
                     !it.done && it.source.isEmpty() && it.from >= s.from && it.to <= s.to && Reminders.isMine(it, owner)
                 }
+                val those = c.messages.filter { it.time in s.from..s.to }
+                val email = those.isNotEmpty() && those.all { it.email }
                 Entry.Messages(
                     c.name, s, mine.count { !it.event },
-                    sms = c.service || c.messages.filter { it.time in s.from..s.to }.let { m -> m.isNotEmpty() && m.all { it.sms } },
+                    sms = !email && (c.service || those.isNotEmpty() && those.all { it.sms }),
+                    email = email,
                     forMe = mine.size,
                 )
             }
@@ -129,12 +134,22 @@ object People {
     fun news(context: Context, since: Long): List<Entry> {
         val shows = HashMap<String, ContactProfile.Show>()
         return feed(context, null, since).filter { e ->
-            !e.saysNothing && shown(e, shows.getOrPut(e.person) { Profiles.load(context, e.person).show })
+            !e.saysNothing && shown(e, shows.getOrPut(e.person) { Profiles.load(context, e.person).effectiveShow })
         }
     }
 
     /** Whether a summary is shown in "מה חדש" (and notified), for someone shown `show`. */
-    fun shown(e: Entry, show: ContactProfile.Show): Boolean = show != ContactProfile.Show.MINE || e.forMe > 0
+    fun shown(e: Entry, show: ContactProfile.Show): Boolean = when (show) {
+        ContactProfile.Show.MINE -> e.forMe > 0
+        // Only what was asked about (Watch).
+        ContactProfile.Show.ALERT -> Watch.found(
+            when (e) {
+                is Entry.Messages -> e.summary.text
+                is Entry.Call -> e.transcript?.summary?.text.orEmpty()
+            },
+        ).isNotEmpty()
+        else -> true
+    }
 
     /** Calls and WhatsApp summaries together, newest first. */
     fun feed(context: Context, person: String?, since: Long = 0): List<Entry> {
@@ -159,7 +174,7 @@ object People {
 
     /** People with something saved who aren't followed any more. */
     fun unfollowed(context: Context, settings: Settings): List<String> =
-        Chats.all(context).filter { !it.service && it.name !in settings.autoContacts && (it.tasks.isNotEmpty() || it.summaries.isNotEmpty()) }.map { it.name }
+        Chats.all(context).filter { !it.service && it.name != Reminders.SELF && it.name !in settings.autoContacts && (it.tasks.isNotEmpty() || it.summaries.isNotEmpty()) }.map { it.name }
 
     /** Recent callers not followed yet, most calls first (suggestions). */
     fun frequentCallers(context: Context, settings: Settings, days: Int = 14): List<Pair<String, Int>> {

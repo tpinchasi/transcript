@@ -81,7 +81,7 @@ class ChatSummaryJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val chat = params.extras.getString(EXTRA_CHAT) ?: return false
         val s = Settings.load(this)
-        if (chat !in s.autoContacts && !(s.smsReminders && chat !in s.ignoredSenders && Chats.load(this, chat)?.service == true)) return false
+        if (chat !in s.autoContacts && !(s.serviceReminders && chat !in s.ignoredSenders && Chats.load(this, chat)?.service == true)) return false
         try {
             TranscribeService.chat(this, chat, auto = true)
         } catch (e: Exception) {

@@ -1,33 +1,16 @@
 package io.github.tpinchasi.perfectspouse
 
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
+import android.os.PowerManager
 import java.io.File
 
 object Device {
-    private fun maxFreqs(): List<Long> =
-        (0 until Runtime.getRuntime().availableProcessors()).mapNotNull {
-            File("/sys/devices/system/cpu/cpu$it/cpufreq/cpuinfo_max_freq").takeIf { f -> f.canRead() }
-                ?.readText()?.trim()?.toLongOrNull()
-        }
-
-    /**
-     * Threads for whisper.cpp: the size of the largest group of equally
-     * clocked cores among the fast ones (within 70% of the fastest).
-     *
-     * Measured on a Galaxy S25 Ultra (2 × 4.47GHz + 6 × 3.53GHz): once the
-     * phone heats up — within a minute of sustained work — the two fastest
-     * cores throttle hardest (to ~1GHz) while the six others hold 1.5-2GHz,
-     * and since whisper.cpp splits each step evenly across its threads, the
-     * two slow ones hold everyone back. 6 threads on the 6-core group was ~2×
-     * faster than 8 threads on a hot phone. It also matches the 6 cores
-     * Android leaves an app that's off screen.
-     */
-    fun mainCores(): Int {
-        val freqs = maxFreqs()
-        if (freqs.isEmpty()) return (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(2)
-        val fastest = freqs.max()
-        return freqs.filter { it >= fastest * 0.7 }.groupingBy { it }.eachCount().values.max().coerceAtLeast(2)
-    }
+    /** The phone's cores: 8 on the S25 Ultra. */
+    fun cores(): Int = Runtime.getRuntime().availableProcessors()
 
     /** Cores this process may use right now. Android narrows this when the
      *  app isn't on screen (on the S25 Ultra: 8 → 6, without the fastest two). */
@@ -42,9 +25,51 @@ object Device {
         }
     }
 
-    /** whisper.cpp threads for the next piece of work (re-checked per piece,
-     *  since the allowed cores change as the app moves on/off screen). */
-    fun transcriptionThreads(): Int = minOf(mainCores(), allowedCores()).coerceAtLeast(1)
+    /**
+     * Threads for the models (whisper.cpp, the summary model) on new calls
+     * and messages: three quarters of the cores, as many as this process may
+     * use now (re-checked per piece: Android narrows them off screen). 6 on
+     * the S25 Ultra, its six 3.53GHz cores: its two fastest throttle hardest
+     * once it's warm, and since whisper.cpp splits each step evenly, 6 threads
+     * were ~2× faster than 8 on a hot phone; off screen Android leaves it
+     * those six anyway.
+     */
+    fun threads(): Int = minOf((cores() * 3 / 4).coerceAtLeast(1), allowedCores()).coerceAtLeast(1)
+
+    /** [threads], or [gentleThreads] while [gentle]. */
+    fun transcriptionThreads(): Int = limit(threads())
+
+    /**
+     * What was brought in from before someone was added (CatchUp) runs on a
+     * quarter of the cores (2 on the S25 Ultra), with a pause after each call
+     * and while the phone is warm (TranscribeService): 25 calls at full speed
+     * kept an S25 Ultra scorching hot for two hours (14.10.2026). Slower, but
+     * it isn't awaited.
+     */
+    fun gentleThreads(): Int = (cores() / 4).coerceAtLeast(1)
+
+    /** TranscribeService's worker, while it works on something from before;
+     *  null otherwise, or once something new came (it then finishes at full
+     *  speed, so the new one isn't kept waiting). Only that thread is held
+     *  back: a voice reminder meanwhile isn't. */
+    @Volatile var gentleThread: Thread? = null
+
+    /** The work on this thread is from before, to be done gently. */
+    val gentle: Boolean get() = gentleThread.let { it != null && it === Thread.currentThread() }
+
+    /** `threads`, or fewer while [gentle]. */
+    fun limit(threads: Int): Int = if (gentle) minOf(threads, gentleThreads()) else threads
+
+    /** Warm enough to wait before more background work: Android says the
+     *  phone is heating up, or the battery is at 39°C (37.5°C to stop
+     *  waiting, once waiting). The S25 Ultra sits at 34°C, 38°C charging. */
+    fun hot(context: Context, waiting: Boolean): Boolean {
+        val pm = context.getSystemService(PowerManager::class.java)
+        if (pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_LIGHT) return true
+        val tenths = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+        return tenths >= if (waiting) 375 else 390
+    }
 
     fun socName(): String =
         if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE

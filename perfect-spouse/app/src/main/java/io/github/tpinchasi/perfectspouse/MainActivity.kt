@@ -11,10 +11,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import io.github.tpinchasi.perfectspouse.ui.AboutScreen
 import io.github.tpinchasi.perfectspouse.ui.AppTheme
 import io.github.tpinchasi.perfectspouse.ui.CallScreen
+import io.github.tpinchasi.perfectspouse.ui.FamilyScreen
 import io.github.tpinchasi.perfectspouse.ui.FixScreen
 import io.github.tpinchasi.perfectspouse.ui.ImportSheet
 import io.github.tpinchasi.perfectspouse.ui.LocalNav
@@ -49,6 +53,8 @@ import io.github.tpinchasi.perfectspouse.ui.MessagesScreen
 import io.github.tpinchasi.perfectspouse.ui.Nav
 import io.github.tpinchasi.perfectspouse.ui.OnboardingScreen
 import io.github.tpinchasi.perfectspouse.ui.PeopleScreen
+import io.github.tpinchasi.perfectspouse.ui.ShoppingScreen
+import io.github.tpinchasi.perfectspouse.ui.VoiceReminderSheet
 import io.github.tpinchasi.perfectspouse.ui.PersonScreen
 import io.github.tpinchasi.perfectspouse.ui.RemindersScreen
 import io.github.tpinchasi.perfectspouse.ui.SettingsScreen
@@ -72,6 +78,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_REMINDER = "reminder"
         /** Open the fix-it screen for this Health.Item. */
         const val EXTRA_FIX = "fix"
+        /** Record a voice reminder (VoiceReminderWidget). */
+        const val EXTRA_VOICE_REMINDER = "voice_reminder"
 
         /** Whatever's waiting: the downloads (if setup started them), new
          *  calls, and work that waited for the models. Started from the app
@@ -158,11 +166,18 @@ private fun App(pending: MutableState<Intent?>) {
     val nav = remember { Nav(stack, tab, highlight, snackbar, scope) }
     /** A chat exported from WhatsApp, shared into the app (ChatImport). */
     var shared by remember { mutableStateOf<Intent?>(null) }
+    /** Recording a voice reminder (VoiceReminderSheet); `voiceList`: things for the shopping list. */
+    var voice by remember { mutableStateOf(false) }
+    var voiceList by remember { mutableStateOf(false) }
 
     // A notification was tapped, or something was shared.
     pending.value?.let { intent ->
         pending.value = null
         if (ChatImport.isShare(intent)) shared = intent
+        if (intent.getBooleanExtra(MainActivity.EXTRA_VOICE_REMINDER, false)) {
+            voice = true
+            voiceList = false
+        }
         val chat = intent.getStringExtra(MainActivity.EXTRA_CHAT)
         val recording = intent.getLongExtra(MainActivity.EXTRA_RECORDING_ID, -1).takeIf { it >= 0 }?.let { Recordings.get(context, it) }
         val reminder = intent.getLongExtra(MainActivity.EXTRA_REMINDER, -1)
@@ -193,6 +208,7 @@ private fun App(pending: MutableState<Intent?>) {
 
     CompositionLocalProvider(LocalNav provides nav) {
         shared?.let { ImportSheet(it) { shared = null } }
+        if (voice) VoiceReminderSheet(list = voiceList) { voice = false }
         val top = stack.lastOrNull()?.split(Nav.SEP)
         if (top != null) {
             Box(Modifier.fillMaxSize()) {
@@ -201,6 +217,7 @@ private fun App(pending: MutableState<Intent?>) {
                     "call" -> CallScreen(top[1])
                     "messages" -> MessagesScreen(top[1], top[2].toLong())
                     "about" -> AboutScreen(top[1])
+                    "family" -> FamilyScreen(top[1])
                     "settings" -> SettingsScreen()
                     "fix" -> FixScreen(SetupStep.valueOf(top[1]))
                 }
@@ -231,6 +248,7 @@ private fun App(pending: MutableState<Intent?>) {
                                     when (t) {
                                         Tab.TODAY -> Icons.Default.WbSunny
                                         Tab.REMINDERS -> Icons.Default.TaskAlt
+                                        Tab.SHOPPING -> Icons.Default.ShoppingCart
                                         Tab.PEOPLE -> Icons.Default.Groups
                                     },
                                     null,
@@ -242,10 +260,21 @@ private fun App(pending: MutableState<Intent?>) {
                 }
             },
             snackbarHost = { SnackbarHost(snackbar) },
+            floatingActionButton = {
+                if (tab.value != Tab.PEOPLE) ExtendedFloatingActionButton(
+                    onClick = {
+                        voiceList = tab.value == Tab.SHOPPING
+                        voice = true
+                    },
+                    icon = { Icon(Icons.Default.Mic, null) },
+                    text = { Text(if (tab.value == Tab.SHOPPING) "להוסיף בקול" else "תזכורת קולית") },
+                )
+            },
         ) { padding ->
             when (tab.value) {
                 Tab.TODAY -> TodayScreen(padding)
                 Tab.REMINDERS -> RemindersScreen(padding)
+                Tab.SHOPPING -> ShoppingScreen(padding)
                 Tab.PEOPLE -> PeopleScreen(padding)
             }
         }

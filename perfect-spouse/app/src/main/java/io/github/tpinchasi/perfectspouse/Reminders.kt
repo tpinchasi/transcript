@@ -96,10 +96,16 @@ object Reminders {
 
     /** "אשתי · בשיחה היום", "אמא · בוואטסאפ אתמול", "Maccabi · ב-SMS היום";
      *  `via` from Chats.via. */
-    fun origin(chat: String, task: ChatTask, via: String): String =
-        Dates.bidi(chat) + " · " + if (task.source == MANUAL) "תזכורת שלך" else "$via ${Dates.day(task.from)}"
+    fun origin(chat: String, task: ChatTask, via: String): String = when {
+        chat == SELF -> "תזכורת שלך"
+        else -> Dates.bidi(chat) + " · " + if (task.source == MANUAL) "תזכורת שלך" else "$via ${Dates.day(task.from)}"
+    }
 
     const val MANUAL = "manual"
+
+    /** The user's own reminders, about no one followed (VoiceReminder): kept
+     *  as a chat of their own, not shown among the people. */
+    const val SELF = "התזכורות שלי"
 
     private val HE_MONTHS = listOf("ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר")
 

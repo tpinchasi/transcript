@@ -18,8 +18,22 @@ data class ContactProfile(
     val relationship: String = "",
     /** What of theirs to show: a busy group's every summary is noise. */
     val show: Show = Show.ALL,
+    /** What they ask the user to buy goes on the shopping list (Shopping),
+     *  not into reminders: a list they send, "תקנה חלב בדרך". */
+    val shopping: Boolean = false,
+    /** A group's: the family members it's about (Family), by name: "הורי
+     *  כיתה ג׳2" is נועה's class. */
+    val family: List<String> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = about.isBlank() && focus.isBlank() && remind.isBlank() && show == Show.ALL
+    val isEmpty: Boolean get() = about.isBlank() && focus.isBlank() && remind.isBlank() && show == Show.ALL && !shopping && family.isEmpty()
+
+    /** What to show, as the user's own words say too: "מה חשוב לך לדעת"
+     *  asking for an alert ("רק התראה על שיח אלים") is [Show.ALERT]. */
+    val effectiveShow: Show get() = if (show == Show.ALL && focus.isNotBlank() && Watch.asksForAlert(focus)) Show.ALERT else show
+
+    /** No reminders or events from them: chosen ("רק סיכומים", an alert), or
+     *  said in "על מה להזכיר לך" ("בלי התראות", "לא להזכיר כלום"). */
+    val noReminders: Boolean get() = effectiveShow == Show.SUMMARIES || effectiveShow == Show.ALERT || Watch.saysNone(remind)
 
     /** Where a summary of theirs appears: "מה חדש" and its notification (it's
      *  always on their page). */
@@ -30,6 +44,9 @@ data class ContactProfile(
         MINE,
         /** Summaries, without reminders. */
         SUMMARIES,
+        /** Only what "מה חשוב לך לדעת" (focus) asks about, found in the
+         *  messages (Watch), notified when there is some; nothing else. */
+        ALERT,
     }
 }
 
@@ -44,6 +61,8 @@ object Profiles {
                     ContactProfile(
                         o.optString("about"), o.optString("focus"), o.optString("remind"), o.optString("relationship"),
                         runCatching { ContactProfile.Show.valueOf(o.optString("show")) }.getOrDefault(ContactProfile.Show.ALL),
+                        o.optBoolean("shopping"),
+                        (o.optJSONArray("family") ?: org.json.JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } },
                     )
                 }
             }.getOrNull()
@@ -55,7 +74,8 @@ object Profiles {
         else e.putString(
             name,
             JSONObject().put("about", p.about.trim()).put("focus", p.focus.trim()).put("remind", p.remind.trim())
-                .put("relationship", p.relationship.trim()).put("show", p.show.name).toString(),
+                .put("relationship", p.relationship.trim()).put("show", p.show.name).put("shopping", p.shopping)
+                .put("family", org.json.JSONArray(p.family)).toString(),
         )
         e.apply()
     }

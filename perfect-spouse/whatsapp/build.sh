@@ -20,3 +20,12 @@ export PATH="$bin:$PATH"
 # arm64 only, like the rest of the app's native code; minSdk 29.
 gomobile bind -target=android/arm64 -androidapi 29 -javapkg io.github.tpinchasi \
   -trimpath -ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384" -o "$out" .
+
+# gomobile's R8 rules keep every class under -javapkg, which is the app's own
+# package too: the whole app went unobfuscated (Play: "Obfuscation 0%"). Only
+# the binding's classes need keeping: Go finds them by name.
+rules="$(mktemp -d)"
+printf '%s\n' '-keep class go.** { *; }' '-keep class io.github.tpinchasi.wa.** { *; }' > "$rules/proguard.txt"
+aar="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
+(cd "$rules" && zip -q "$aar" proguard.txt)
+rm -r "$rules"

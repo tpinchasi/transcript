@@ -466,7 +466,9 @@ class SentTest {
 /** What's for an event goes with it (Chats.eventFor): one notification, and cancelled with it (13.10.2026). */
 class EventPartsTest {
     private val zone = java.time.ZoneId.systemDefault()
-    private fun at(d: String) = java.time.LocalDateTime.parse(d).atZone(zone).toInstant().toEpochMilli()
+    /** Written on 14.10.2026; moved to today, as merge drops what's due on a day already gone. */
+    private val days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse("2026-10-14"), java.time.LocalDate.now(zone))
+    private fun at(d: String) = java.time.LocalDateTime.parse(d).plusDays(days).atZone(zone).toInstant().toEpochMilli()
 
     @Test
     fun anInvitationsSwimsuitsGoWithTheBirthday() {

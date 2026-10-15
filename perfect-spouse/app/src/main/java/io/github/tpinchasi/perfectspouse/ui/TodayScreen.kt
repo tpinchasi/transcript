@@ -107,7 +107,8 @@ fun TodayScreen(padding: PaddingValues) {
 
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        // At the bottom, room for the "תזכורת קולית" button (MainActivity).
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         data.problem?.let { p ->

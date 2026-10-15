@@ -1,4 +1,6 @@
 <resources>
-    <string name="app_name">שמתי לב</string>
+    <string name="app_name">EasyLife</string>
     <string name="download_description">מורידים את מה שהאפליקציה צריכה כדי לעבוד בלי אינטרנט</string>
+    <string name="widget_voice_label">תזכורת קולית</string>
+    <string name="widget_voice_description">לגעת ולהגיד מה להזכיר לך</string>
 </resources>

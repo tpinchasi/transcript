@@ -102,9 +102,10 @@ fun MessagesScreen(name: String, to: Long) {
             TopAppBar(
                 title = {
                     val c = chat
-                    val sms = c != null && (c.service || c.messages.isNotEmpty() && c.messages.all { it.sms })
-                    val mixed = c != null && !sms && c.messages.any { it.sms }
-                    Text((if (sms) "SMS · " else if (mixed) "הודעות · " else "וואטסאפ · ") + Dates.bidi(name), maxLines = 1)
+                    val email = c != null && c.messages.isNotEmpty() && c.messages.all { it.email }
+                    val sms = c != null && !email && (c.service && c.messages.none { it.email } || c.messages.isNotEmpty() && c.messages.all { it.sms })
+                    val mixed = c != null && !sms && !email && c.messages.any { it.sms || it.email }
+                    Text((if (email) "מייל · " else if (sms) "SMS · " else if (mixed) "הודעות · " else "וואטסאפ · ") + Dates.bidi(name), maxLines = 1)
                 },
                 navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "חזרה") } },
             )

@@ -13,10 +13,14 @@ class CallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.getStringExtra(TelephonyManager.EXTRA_STATE) != TelephonyManager.EXTRA_STATE_OFFHOOK) return
         val s = Settings.load(context)
+        if (!s.anyAuto) return
+        // Samsung's auto-record is off: no recording, no summary. Said now,
+        // while this call can still be recorded.
+        if (Health.autoRecord(context) == false) Health.callStartedNotRecorded(context)
         // Every call while anything is automatic: which contact it is only
         // shows once the recording appears (LiveSession checks then). Not
         // with Battery Saver on: the call is picked up after it ends.
-        if (!s.anyAuto || !s.liveDuringCalls) return
+        if (!s.liveDuringCalls) return
         if (context.getSystemService(android.os.PowerManager::class.java).isPowerSaveMode) return
         try {
             TranscribeService.callStarted(context)

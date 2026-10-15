@@ -77,16 +77,19 @@ enum class SetupStep(val items: List<Health.Item>) {
 val SETUP_GROUPS = listOf(
     "תזכורות" to listOf(SetupStep.NOTIFICATIONS, SetupStep.ALARMS),
     "שיחות" to listOf(SetupStep.CALLS, SetupStep.AUTO_RECORD),
-    "וואטסאפ ו-SMS" to listOf(SetupStep.WHATSAPP, SetupStep.WHATSAPP_LINK, SetupStep.SMS, SetupStep.FILES),
+    "וואטסאפ, SMS ומיילים" to listOf(SetupStep.WHATSAPP, SetupStep.WHATSAPP_LINK, SetupStep.SMS, SetupStep.FILES),
     "עבודה ברקע" to listOf(SetupStep.BATTERY),
 ).map { (title, steps) -> title to steps.filter { it.available } }
 
-/** Whether a step is done: granted, or (auto-record, which can't be checked)
- *  the user said so, or recordings are turning up. Linking WhatsApp is up
- *  to the user: done once linked, or declined. */
+/** Whether a step is done: granted; auto-record, on in Samsung's Phone app
+ *  (Health.autoRecord), or where that can't be read, the user said so or
+ *  recordings are turning up. Linking WhatsApp is up to the user: done once
+ *  linked, or declined. */
 fun stepOk(context: android.content.Context, step: SetupStep): Boolean = when (step) {
-    SetupStep.AUTO_RECORD -> Health.ok(context, Health.Item.AUTO_RECORD) &&
-        (Health.recordingsSeenRecently(context) || context.getSharedPreferences("onboarding", 0).getBoolean("autoRecordConfirmed", false))
+    SetupStep.AUTO_RECORD -> Health.ok(context, Health.Item.AUTO_RECORD) && (
+        Health.autoRecord(context) == true || Health.autoRecord(context) == null &&
+            (Health.recordingsSeenRecently(context) || context.getSharedPreferences("onboarding", 0).getBoolean("autoRecordConfirmed", false))
+        )
     SetupStep.WHATSAPP_LINK -> WhatsAppLink.problem(context) == null && (WhatsAppLink.linked(context) || WhatsAppLink.declined(context))
     else -> step.items.all { Health.ok(context, it) }
 }
@@ -161,7 +164,9 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
             }
         }
         // Recordings turn up, and no call went unrecorded lately: it seems on.
-        if (step == SetupStep.AUTO_RECORD && !ok && Health.ok(context, Health.Item.AUTO_RECORD) && Health.recordingsSeenRecently(context)) {
+        if (step == SetupStep.AUTO_RECORD && !ok && Health.autoRecord(context) == null && Health.ok(context, Health.Item.AUTO_RECORD) &&
+            Health.recordingsSeenRecently(context)
+        ) {
             Text("נראה שזה כבר פועל", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.titleSmall)
         }
         if (ok) {
@@ -176,7 +181,7 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
 
         when {
             deniedForGood -> {
-                Text("כדי לשנות את זה: הגדרות ← אפליקציות ← שמתי לב ← הרשאות", style = MaterialTheme.typography.bodyMedium)
+                Text("כדי לשנות את זה: הגדרות ← אפליקציות ← EasyLife ← הרשאות", style = MaterialTheme.typography.bodyMedium)
                 Button(onClick = { open(Health.appDetailsIntent(context)) }, Modifier.fillMaxWidth()) { Text("לפתוח את ההגדרות") }
             }
             step == SetupStep.NOTIFICATIONS -> Button(onClick = {
@@ -200,7 +205,8 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
                         runCatching { context.startActivity(Intent(Intent.ACTION_DIAL)) }
                     }
                 }, Modifier.fillMaxWidth()) { Text("לפתוח את הגדרות השיחות") }
-                OutlinedButton(onClick = {
+                // Samsung's switch is read on coming back; elsewhere, the user says so.
+                if (Health.autoRecord(context) == null) OutlinedButton(onClick = {
                     context.getSharedPreferences("onboarding", 0).edit().putBoolean("autoRecordConfirmed", true).apply()
                     Health.callRecorded(context)  // the next unrecorded call will say so again
                     tick++
@@ -270,13 +276,13 @@ private fun copyFor(step: SetupStep, names: String): StepCopy = when (step) {
         note = "1. לפתוח את הגדרות השיחות (בכפתור כאן למטה)\n2. ״הקלטת שיחות״\n3. להפעיל ״הקלטה אוטומטית של שיחות״ ולבחור ״כל השיחות״",
     )
     SetupStep.WHATSAPP -> StepCopy(
-        Icons.Default.Forum, "סיכומי וואטסאפ ו-SMS",
+        Icons.Default.Forum, "סיכומי וואטסאפ, SMS ומיילים",
         "וואטסאפ לא מאפשר לאפליקציות לקרוא צ׳אטים, אז אנחנו שומרים הודעות מההתראות: מהאנשים שבחרת, " +
-            "ותורים ומועדים מהודעות SMS של קופת החולים, הבנק או העירייה.",
-        note = "אנדרואיד יזהיר שהאפליקציה תוכל לקרוא את כל ההתראות. נשמרות ומסוכמות רק הודעות מהאנשים שבחרת; מאחרים לא נשמר כלום, " +
+            "ותורים, תשלומים ומועדים מהודעות SMS וממיילים ב-Gmail של קופת החולים, הבנק או העירייה.",
+        note = "אנדרואיד יזהיר שהאפליקציה תוכל לקרוא את כל ההתראות. נשמרות ומסוכמות רק הודעות מהאנשים שבחרת, ותורים ומועדים משירותים; מאחרים לא נשמר כלום, " +
             "חוץ מהשם (כדי להציע אותו כשמוסיפים מישהו). שום דבר לא יוצא מהטלפון. " +
-            "במסך שייפתח: לבחור ב״שמתי לב״ ולהפעיל.",
-        denied = "בלי זה לא נוכל לסכם הודעות מוואטסאפ ומ-SMS.",
+            "במסך שייפתח: לבחור ב-EasyLife ולהפעיל.",
+        denied = "בלי זה לא נוכל לסכם הודעות מוואטסאפ, SMS ו-Gmail.",
     )
     // Its own screen (LinkWhatsAppStep).
     SetupStep.WHATSAPP_LINK -> StepCopy(Icons.Default.Forum, "לחבר את וואטסאפ", "")
@@ -302,7 +308,7 @@ private fun copyFor(step: SetupStep, names: String): StepCopy = when (step) {
     SetupStep.BATTERY -> StepCopy(
         Icons.Default.BatteryChargingFull, "לעבוד ברקע",
         "כדי שהסיכומים והתזכורות יגיעו לבד, גם כשהאפליקציה סגורה, צריך לאשר שימוש בסוללה ללא הגבלה.",
-        note = if (io.github.tpinchasi.perfectspouse.BuildConfig.PLAY) "במסך שייפתח: לבחור ״כל האפליקציות״, למצוא את ״שמתי לב״ ולבחור ״לא לבצע אופטימיזציה״." else null,
+        note = if (io.github.tpinchasi.perfectspouse.BuildConfig.PLAY) "במסך שייפתח: לבחור ״כל האפליקציות״, למצוא את EasyLife ולבחור ״לא לבצע אופטימיזציה״." else null,
         denied = "בלי זה נשלח לך התראה ״לגעת כדי לסכם״ אחרי כל שיחה.",
     )
 }
