@@ -108,8 +108,8 @@ android {
         applicationId = "io.github.tpinchasi.perfectspouse"
         minSdk = 29
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.9"
+        versionCode = 10
+        versionName = "0.9.1"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             // 16 KB pages (Android 15+ devices may use them; Google Play asks for it).

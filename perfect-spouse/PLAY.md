@@ -73,7 +73,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "EasyLife" (the one before it, "שמתי לב", is kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9), each earlier one in `release-notes-<version>.txt` |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.1), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -117,6 +117,21 @@ com.android.vending <apk>` (Play stays the installer).
 
 0.5 adds linking a family member to their contact; its release notes cover
 everything since 0.3, for the closed testers, who are still on 0.3.
+
+0.9.1 (17.10.2026), on top of 0.9: what someone is to the user (אשתי, עמית/ה
+לעבודה, הורי הכיתה…) sets their settings by default, and "מה יגיע אליך"
+says what will come of them, with nothing switched unseen (README:
+"Screens", person); fixed lists that fill themselves by what the user says
+goes on them; following someone by the name their emails come from; what
+the user says on a call kept as background, not their tasks; the name kept
+as it's typed in first start, with the voice offered under it; WhatsApp read
+directly offered on בקרוב; asking again for a permission refused once or
+dismissed (Android's question, not its settings page); one vocabulary
+across the app, the designer's; and short voice reminders transcribed with
+a short window (README: "Voice reminders"). What's been tried: all of it on
+the emulator from the Play build, the lists' question also on the Mac with
+the app's model. Not yet tried: the call change against the model on a real
+call.
 
 0.9 (17.10.2026) brings the designer's screens: first start in 4 screens,
 three tabs (בקרוב, אנשים, משימות), fixed lists, the mic's new flows, a
