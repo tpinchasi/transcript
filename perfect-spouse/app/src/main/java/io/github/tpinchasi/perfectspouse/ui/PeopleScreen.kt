@@ -1,5 +1,12 @@
 package io.github.tpinchasi.perfectspouse.ui
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -38,9 +45,30 @@ import io.github.tpinchasi.perfectspouse.Profiles
 import io.github.tpinchasi.perfectspouse.Reminders
 import io.github.tpinchasi.perfectspouse.Settings
 
-private data class PersonRow(val name: String, val relationship: String, val group: Boolean, val last: Long, val open: Int)
+private data class PersonRow(
+    val name: String, val relationship: String, val group: Boolean, val last: Long,
+    /** "2 משימות · אסיפת הורים מחר": what's open with them, and what's next. */
+    val next: String,
+)
 
-/** The people followed, and suggestions of others to add. */
+/** What's open with `name`, and the next thing with a day. */
+private fun nextWith(name: String, items: List<People.Item>, owner: String): String {
+    val now = System.currentTimeMillis()
+    val mine = items.filter { it.person == name && !it.task.done && Reminders.isMine(it.task, owner) }
+    val open = mine.count { !it.task.event && it.task.due == null }
+    val next = mine.filter { (whenOf(it) ?: 0) >= now }.minByOrNull { whenOf(it)!! }
+    return listOfNotNull(
+        if (open > 0) Dates.plural(open, "משימה אחת", "2 משימות", "{n} משימות") else null,
+        next?.let { taskText(it.task, owner) + " " + Dates.day(whenOf(it)!!) },
+    ).joinToString(" · ")
+}
+
+/**
+ * אנשים (the designer's, 17.10.2026): the people and WhatsApp groups
+ * followed, each with who they are and what's next with them; "+ להוסיף"
+ * at the top. Below: those no longer followed, the family, services that
+ * send appointments by SMS, and callers to perhaps add.
+ */
 @Composable
 fun PeopleScreen(padding: PaddingValues) {
     val context = LocalContext.current
@@ -53,13 +81,10 @@ fun PeopleScreen(padding: PaddingValues) {
         val s = Settings.load(context)
         val owner = MyVoice.load(context).name
         val last = People.lastActivity(context, s)
-        fun row(name: String): PersonRow {
-            val chat = Chats.load(context, name)
-            return PersonRow(
-                name, shownRelationship(Profiles.load(context, name)), Chats.isGroup(context, name), last[name] ?: 0,
-                chat?.tasks?.let { all -> all.count { !it.done && !it.event && Reminders.isMine(it, owner) && Chats.eventOf(it, all) == null } } ?: 0,
-            )
-        }
+        val items = People.items(context)
+        fun row(name: String) = PersonRow(
+            name, shownRelationship(Profiles.load(context, name)), Chats.isGroup(context, name), last[name] ?: 0, nextWith(name, items, owner),
+        )
         // Followed, by when something last happened (a call counts too); the
         // ones no longer followed; services that sent appointments by SMS.
         val services = People.services(context).map { it.name }.toSet()
@@ -76,61 +101,71 @@ fun PeopleScreen(padding: PaddingValues) {
     }
     val suggestions by loaded(refresh, emptyList<Pair<String, Int>>()) { People.frequentCallers(context, Settings.load(context), days = 7).take(3) }
 
-    Box(Modifier.fillMaxSize().padding(padding)) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
-            if (rows.first.isEmpty()) item {
-                EmptyState(
-                    Icons.Default.Groups, "עוד לא בחרת אף אחד",
-                    "להוסיף את האנשים שחשוב לך לא לפספס מה שהם מבקשים.",
+    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp)) {
+        item { TabHeader("אנשים", onSettings = null, extra = { Pill("להוסיף", { adding = true }, Icons.Default.Add) }) }
+        item {
+            Text(
+                "נאסוף רק מהאנשים והקבוצות שכאן.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        }
+        // One block, so the tour can light all of it.
+        item {
+            Column(Modifier.padding(top = 6.dp).tourTarget(TourSpot.PEOPLE_LIST)) {
+                if (rows.first.isEmpty()) Text(
+                    "עוד לא בחרת אף אחד. ״להוסיף״ למעלה: אנשי קשר, או קבוצת וואטסאפ.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                )
+                rows.first.forEach { p -> PersonListRow(p) { nav.person(p.name) } }
+            }
+        }
+        if (rows.second.isNotEmpty()) {
+            item {
+                Text(
+                    (if (showUnfollowed) "להסתיר" else "להציג") + " את מי שכבר לא במעקב (${rows.second.size})",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().clickable { showUnfollowed = !showUnfollowed }.padding(horizontal = 20.dp, vertical = 14.dp),
                 )
             }
-            items(rows.first, key = { it.name }) { p -> PersonListRow(p) { nav.person(p.name) } }
-            if (rows.second.isNotEmpty()) {
-                item {
-                    TextButton(onClick = { showUnfollowed = !showUnfollowed }, Modifier.padding(horizontal = 8.dp)) {
-                        Text((if (showUnfollowed) "להסתיר" else "להציג") + " את מי שכבר לא במעקב (${rows.second.size})")
-                    }
-                }
-                if (showUnfollowed) items(rows.second, key = { "u:" + it.name }) { p -> PersonListRow(p) { nav.person(p.name) } }
+            if (showUnfollowed) items(rows.second, key = { "u:" + it.name }) { p -> PersonListRow(p) { nav.person(p.name) } }
+        }
+        item { FamilyList(family) }
+        item { Caption("שירותים", Modifier.padding(horizontal = 20.dp)) }
+        item {
+            Box(Modifier.padding(horizontal = 20.dp)) {
+                SmallNote(
+                    if (rows.third.isNotEmpty()) "קופת חולים, בנק, עירייה: תורים, תשלומים ומשלוחים מהודעות ה-SMS שלהם."
+                    else if (!remember(refresh) { Settings.load(context).smsReminders }) "תזכורות מהודעות SMS כבויות (בהגדרות)."
+                    else "כשתגיע הודעת SMS עם תור, תשלום או משלוח (מקופת החולים, מהבנק, מהעירייה), היא תופיע כאן ותהפוך לתזכורת.",
+                )
             }
-            item { FamilyList(family) }
-            item { SectionTitle("שירותים", Modifier.padding(horizontal = 16.dp)) }
-            item {
-                Box(Modifier.padding(horizontal = 16.dp)) {
-                    SmallNote(
-                        if (rows.third.isNotEmpty()) "קופת חולים, בנק, עירייה: תורים ומועדים מהודעות ה-SMS שלהם."
-                        else if (!remember(refresh) { Settings.load(context).smsReminders }) "תזכורות מהודעות SMS כבויות (בהגדרות)."
-                        else "כשתגיע הודעת SMS עם תור, בדיקה או תשלום (מקופת החולים, מהבנק, מהעירייה), היא תופיע כאן ותהפוך לתזכורת. " +
-                            "שולח SMS שאינו איש קשר אפשר גם להוסיף מ״להוסיף״ — ואז נשמרות כל ההודעות שלו.",
-                    )
-                }
-            }
-            items(rows.third, key = { "svc:" + it.name }) { p -> PersonListRow(p) { nav.person(p.name) } }
-            if (suggestions.isNotEmpty()) {
-                item { SectionTitle("אולי גם…", Modifier.padding(horizontal = 16.dp)) }
-                items(suggestions, key = { "s:" + it.first }) { (name, n) ->
-                    ListItem(
-                        headlineContent = { Text(name) },
-                        supportingContent = { Text(Dates.plural(n, "שיחה אחת השבוע", "2 שיחות השבוע", "{n} שיחות השבוע")) },
-                        leadingContent = { Avatar(name) },
-                        trailingContent = {
-                            TextButton(onClick = {
+        }
+        items(rows.third, key = { "svc:" + it.name }) { p -> PersonListRow(p) { nav.person(p.name) } }
+        if (suggestions.isNotEmpty()) {
+            item { Caption("אולי גם…", Modifier.padding(horizontal = 20.dp)) }
+            items(suggestions, key = { "s:" + it.first }) { (name, n) ->
+                Column(Modifier.padding(horizontal = 20.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(name, size = 40)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(name, style = MaterialTheme.typography.bodyLarge)
+                            Text(Dates.plural(n, "שיחה אחת השבוע", "2 שיחות השבוע", "{n} שיחות השבוע"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            "להוסיף", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable {
                                 follow(context, name)
                                 added = name
                                 io.github.tpinchasi.perfectspouse.Jobs.changes.value++
-                            }) { Text("להוסיף") }
-                        },
-                    )
+                            }.padding(8.dp),
+                        )
+                    }
+                    Hairline()
                 }
             }
-            item { Spacer(Modifier.height(24.dp)) }
         }
-        ExtendedFloatingActionButton(
-            onClick = { adding = true },
-            icon = { Icon(Icons.Default.Add, null) },
-            text = { Text("להוסיף") },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-        )
     }
     if (adding || added != null) AddPersonFlow(added) {
         adding = false
@@ -139,26 +174,29 @@ fun PeopleScreen(padding: PaddingValues) {
     }
 }
 
-/** A person in the list: who they are to the user, when something last
- *  happened, and how many of the user's reminders are open. */
+/** A person in the list: who they are to the user, and what's next with them. */
 @Composable
 private fun PersonListRow(p: PersonRow, onOpen: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = {
-            val parts = listOfNotNull(p.relationship.ifEmpty { null }, if (p.last > 0) Dates.ago(p.last) else null)
-            if (parts.isNotEmpty()) Text(parts.joinToString(" · "))
-        },
-        leadingContent = { Avatar(p.name, group = p.group) },
-        trailingContent = if (p.open > 0) {
-            {
-                Badge(Modifier.semantics { contentDescription = Dates.plural(p.open, "תזכורת פתוחה", "2 תזכורות פתוחות", "{n} תזכורות פתוחות") }) {
-                    Text("${p.open}")
+    Column(Modifier.padding(horizontal = 20.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Avatar(p.name, group = p.group)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(p.name, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    val who = if (p.group) "קבוצת וואטסאפ" else p.relationship
+                    if (who.isNotEmpty()) Text(" · $who", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
+                val sub = p.next.ifEmpty { if (p.last > 0) Dates.ago(p.last) else "" }
+                if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        } else null,
-        modifier = Modifier.clickableRow(onOpen),
-    )
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, tint = MaterialTheme.colorScheme.outline)
+        }
+        Hairline()
+    }
 }
 
 @Composable

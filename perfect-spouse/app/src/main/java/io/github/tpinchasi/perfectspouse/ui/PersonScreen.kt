@@ -1,5 +1,21 @@
 package io.github.tpinchasi.perfectspouse.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +55,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -70,7 +87,7 @@ import io.github.tpinchasi.perfectspouse.Reminders
 import io.github.tpinchasi.perfectspouse.Settings
 import io.github.tpinchasi.perfectspouse.TranscribeService
 
-private data class PersonData(
+internal data class PersonData(
     val chat: Chat? = null,
     val profile: ContactProfile = ContactProfile(),
     val feed: List<People.Entry> = emptyList(),
@@ -79,9 +96,14 @@ private data class PersonData(
     val following: Boolean = true,
 )
 
-/** One person: what to do for them, what's coming up, what's worth
- *  remembering about them, and everything that happened, calls and
- *  WhatsApp together. */
+/**
+ * One person (the designer's, 17.10.2026): the page is about them — what to
+ * do for them, what's coming up, what happened (calls and messages
+ * together), and in one row what's worth remembering. How the app treats
+ * them (who they are, what to show, the shopping list, family, earlier
+ * messages, summarizing again, following) is in one sheet, behind the
+ * settings button (PersonSettingsSheet).
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PersonScreen(name: String) {
@@ -94,14 +116,11 @@ fun PersonScreen(name: String) {
             Chats.isGroup(context, name), name in Settings.load(context).autoContacts,
         )
     }
-    var menu by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf<String?>(null) }
     var showOthers by rememberSaveable { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<People.Item?>(null) }
+    var settings by rememberSaveable { mutableStateOf(false) }
+    var notesOpen by remember { mutableStateOf(false) }
     var addReminder by remember { mutableStateOf(false) }
-    var addNote by remember { mutableStateOf(false) }
-    var catchUp by remember { mutableStateOf(false) }
-    var redo by remember { mutableStateOf(false) }
     val preparing = remember(refresh) { Models.summaryModelFile(context) == null }
     val tasks = d.chat?.tasks.orEmpty()
     // What's for an event is in the event's row.
@@ -113,113 +132,61 @@ fun PersonScreen(name: String) {
     /** A clinic, a bank: what it sent, without what's about people. */
     val service = d.chat?.service == true
     val ignored = remember(refresh) { name in Settings.load(context).ignoredSenders }
-    // In the family, by this contact (Family): a way to their family page.
-    val inFamily = remember(refresh) { io.github.tpinchasi.perfectspouse.Family.withContact(context, name) }
+    val callsOk = remember(refresh) { Health.ok(context, Health.Item.RECORDINGS) }
+    val notes = d.chat?.notes.orEmpty().asReversed()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(name, maxLines = 1) },
-                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "חזרה") } },
-                actions = {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "עוד") }
-                    DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("להוסיף תזכורת") }, onClick = { menu = false; addReminder = true })
-                        if (!d.group && !service) DropdownMenuItem(text = { Text("להוסיף פרט ששווה לזכור") }, onClick = { menu = false; addNote = true })
-                        DropdownMenuItem(
-                            text = { Text(if (service || d.group) "להביא הודעות קודמות" else "להביא שיחות והודעות קודמות") },
-                            onClick = { menu = false; catchUp = true },
-                        )
-                        if (d.chat?.summaries?.isNotEmpty() == true && !preparing) DropdownMenuItem(
-                            text = { Text("לסכם מחדש") },
-                            onClick = { menu = false; redo = true },
-                        )
-                        if (unsummarized.isNotEmpty() && !preparing) DropdownMenuItem(
-                            text = { Text("לסכם עכשיו את ההודעות החדשות") },
-                            onClick = {
-                                menu = false
-                                runCatching { TranscribeService.chat(context, name, auto = true) }
-                                nav.tell("מסכמים את ההודעות…")
-                            },
-                        )
-                        if (service) DropdownMenuItem(
-                            text = { Text(if (d.following) "לשמור רק תורים ומועדים" else "לשמור ולסכם את כל ההודעות שלהם") },
-                            onClick = {
-                                menu = false
-                                if (d.following) People.unfollow(context, name) else follow(context, name)
-                                Jobs.changes.value++
-                            },
-                        )
-                        if (service) DropdownMenuItem(
-                            text = { Text(if (ignored) "לקרוא שוב SMS ומיילים מהם" else "לא לקרוא יותר SMS ומיילים מהם") },
-                            onClick = {
-                                menu = false
-                                Settings.update(context) { s -> s.copy(ignoredSenders = if (ignored) s.ignoredSenders - name else s.ignoredSenders + name) }
-                                Jobs.changes.value++
-                            },
-                        )
-                        else if (d.following) DropdownMenuItem(text = { Text("להפסיק לעקוב") }, onClick = { menu = false; confirm = "unfollow" })
-                        else DropdownMenuItem(text = { Text("לעקוב שוב") }, onClick = {
-                            menu = false
-                            follow(context, name)
-                            Jobs.changes.value++
-                        })
-                        DropdownMenuItem(text = { Text("למחוק את כל המידע על ${Dates.bidi(name)}") }, onClick = { menu = false; confirm = "delete" })
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+    BackScreen(null, actions = {
+        IconButton(onClick = { settings = true }) { Icon(Icons.Default.Tune, "ההגדרות של ${Dates.bidi(name)}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(name, 64, group = d.group)
-                    Spacer(Modifier.width(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)) {
+                    Avatar(name, 56, group = d.group)
+                    Spacer(Modifier.width(14.dp))
                     Column {
-                        Text(name, style = MaterialTheme.typography.headlineSmall)
-                        if (service) SmallNote(if (d.following) "כל הודעות ה-SMS שלהם נשמרות ומסוכמות" else "הודעות SMS עם תורים ומועדים")
-                        else shownRelationship(d.profile).takeIf { it.isNotEmpty() }?.let { SmallNote(it) }
+                        Text(name, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold))
+                        // Who they are, and what's read from them; calls not coming in, as a link to fix.
+                        val who = when {
+                            service -> if (d.following) "כל הודעות ה-SMS שלהם נשמרות" else "תורים ומועדים מ-SMS"
+                            d.group -> "קבוצת וואטסאפ"
+                            else -> shownRelationship(d.profile)
+                        }
+                        val sources = channelsOf(d.chat).joinToString(", ")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(listOf(who, sources).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (!callsOk && !d.group && !service) Text(
+                                " · שיחות לא מחוברות", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable { nav.fix(SetupStep.CALLS) },
+                            )
+                        }
                     }
                 }
             }
-            if (service) {
-                if (ignored) item { Pending("הודעות חדשות מ-${Dates.bidi(name)} לא נקראות.") }
-            } else {
-                item { Channels(d.group) }
-                if (!d.following) item { Pending("לא עוקבים יותר אחרי ${Dates.bidi(name)}: שיחות והודעות חדשות לא נשמרות.") }
-            }
-            if (d.group) item { QuietRow(name) }
-            if (d.group) item { GroupFamilyRow(name) }
-            inFamily?.let { m ->
-                item { TextButton(onClick = { nav.family(m.name) }) { Text("במשפחה: ${Dates.bidi(m.name)}" + (m.about.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")) } }
-            }
-            if (!d.group && !service) item { ShoppingRow(name) }
-            if (d.profile.about.isBlank() && !service) item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("כמה מילים על ${Dates.bidi(name)} יעזרו לנו לסכם טוב יותר ולהזכיר את הדברים הנכונים.", style = MaterialTheme.typography.bodyMedium)
-                        Button(onClick = { nav.about(name) }) { Text("לספר") }
-                    }
-                }
-            }
+            if (!d.following && !service) item { Pending("לא עוקבים יותר אחרי ${Dates.bidi(name)}: שיחות והודעות חדשות לא נשמרות.") }
+            if (service && ignored) item { Pending("הודעות חדשות מ-${Dates.bidi(name)} לא נקראות.") }
 
-            item { SectionTitle("לעשות") }
+            item {
+                SectionTitle("לעשות") {
+                    Text("+ להוסיף", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clickable { addReminder = true }.padding(8.dp))
+                }
+            }
             if (mine.isEmpty()) item { Pending("אין משהו פתוח.") }
             items(mine, key = { "m${it.id}" }) { t ->
-                ReminderRow(People.Item(name, t, Chats.via(d.chat, t)), d.owner, { on -> markDone(context, nav, name, t, on) }, { sheet = People.Item(name, t, Chats.via(d.chat, t)) }, showPerson = false)
+                val item = People.Item(name, t, Chats.via(d.chat, t))
+                TodoRow(item, d.owner, { on -> markDone(context, nav, name, t, on) }) { sheet = item }
             }
             if (others.isNotEmpty()) {
                 item {
-                    TextButton(onClick = { showOthers = !showOthers }) {
-                        Text(if (showOthers) "להסתיר את המשימות של אחרים" else "להציג גם משימות של אחרים (${others.size})")
-                    }
+                    Text(
+                        if (showOthers) "להסתיר את המשימות של אחרים" else "גם משימות של אחרים (${others.size})",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clickable { showOthers = !showOthers }.padding(vertical = 10.dp),
+                    )
                 }
                 if (showOthers) items(others, key = { "o${it.id}" }) { t ->
-                    ReminderRow(People.Item(name, t, Chats.via(d.chat, t)), d.owner, { on -> markDone(context, nav, name, t, on) }, { sheet = People.Item(name, t, Chats.via(d.chat, t)) }, showPerson = false)
+                    val item = People.Item(name, t, Chats.via(d.chat, t))
+                    TodoRow(item, d.owner, { on -> markDone(context, nav, name, t, on) }) { sheet = item }
                 }
             }
 
@@ -227,85 +194,268 @@ fun PersonScreen(name: String) {
                 item { SectionTitle("בקרוב") }
                 items(events, key = { "e${it.id}" }) { t ->
                     val item = People.Item(name, t, Chats.via(d.chat, t), Chats.parts(t, tasks))
-                    ReminderRow(item, d.owner, {}, { sheet = item }, showPerson = false)
+                    EventRow(item, d.owner) { sheet = item }
                 }
-            }
-
-            val notes = d.chat?.notes.orEmpty().asReversed()
-            if (notes.isNotEmpty()) {
-                item { SectionTitle("כדאי לזכור") }
-                item { NotesCard(name, notes) }
             }
 
             item { SectionTitle("מה היה") }
             if (d.feed.isEmpty()) item { Pending("עוד אין סיכומים. אחרי השיחה או ההודעה הבאה עם ${Dates.bidi(name)}, הם יופיעו כאן.") }
             items(d.feed, key = { it.key }) { e ->
-                FeedCard(e, showPerson = false, preparing = preparing) { openEntry(nav, e) }
+                Box(Modifier.padding(bottom = 8.dp)) { FeedCard(e, showPerson = false, preparing = preparing) { openEntry(nav, e) } }
             }
             if (unsummarized.isNotEmpty() && !service) item {
-                SmallNote(
-                    Dates.plural(unsummarized.size, "הודעה חדשה אחת", "2 הודעות חדשות", "{n} הודעות חדשות") +
-                        " מחכות לסיכום — " + (if (preparing) "נסכם כשההכנה תסתיים." else "נסכם כמה דקות אחרי ההודעה האחרונה."),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        Dates.plural(unsummarized.size, "הודעה חדשה אחת", "2 הודעות חדשות", "{n} הודעות חדשות") + " מחכות לסיכום",
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!preparing) Text(
+                        "לסכם עכשיו", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable {
+                            runCatching { TranscribeService.chat(context, name, auto = true) }
+                            nav.tell("מסכמים את ההודעות…")
+                        }.padding(8.dp),
+                    )
+                }
             }
             if (d.chat?.messages?.isNotEmpty() == true) item {
-                TextButton(onClick = { nav.messages(name, 0) }) { Text("כל ההודעות השמורות") }
+                Text(
+                    "כל ההודעות השמורות", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().clickable { nav.messages(name, 0) }.padding(vertical = 12.dp),
+                )
             }
-
-            if (!service) {
-                item {
-                    SectionTitle("על ${Dates.bidi(name)}") { TextButton(onClick = { nav.about(name) }) { Text("לערוך") } }
+            if (!d.group && !service) item {
+                Column {
+                    Hairline()
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { notesOpen = true }.padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.Lightbulb, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (notes.isEmpty()) "דברים לזכור על ${Dates.bidi(name)}" else Dates.plural(notes.size, "דבר אחד לזכור", "2 דברים לזכור", "{n} דברים לזכור"),
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, tint = MaterialTheme.colorScheme.outline)
+                    }
                 }
-                item { AboutView(name, d.profile) }
             }
         }
     }
 
     sheet?.let { ReminderSheet(it) { sheet = null } }
     if (addReminder) AddReminderDialog(name) { addReminder = false }
-    if (addNote) AddNoteDialog(name) { addNote = false }
-    if (catchUp) CatchUpSheet(name) { catchUp = false }
-    if (redo) {
-        // Read again (from WhatsApp itself when it's read directly: a video
-        // saved before videos were watched comes back too), then summarized.
-        fun start(period: io.github.tpinchasi.perfectspouse.CatchUp.Period) {
-            redo = false
-            val app = context.applicationContext
-            val direct = io.github.tpinchasi.perfectspouse.WhatsAppLink.active(context)
-            val main = android.os.Handler(android.os.Looper.getMainLooper())
-            Thread {
-                val asked = runCatching { io.github.tpinchasi.perfectspouse.CatchUp.redo(app, name, period.since()) }.getOrDefault(false)
-                main.post {
-                    nav.tell(
-                        when {
-                            asked -> "מבקשים את ההודעות מוואטסאפ ומסכמים מחדש — נודיע כשהסיכום מוכן."
-                            // Read directly, but this chat had no message since linking to ask from.
-                            direct -> "מוואטסאפ אפשר לבקש רק מצ׳אט שהגיעה ממנו הודעה מאז החיבור. מסכמים מחדש את מה שנשמר."
-                            else -> "מסכמים מחדש — נודיע כשהסיכום מוכן."
-                        },
-                    )
-                }
-            }.start()
-        }
-        AlertDialog(
-            onDismissRequest = { redo = false },
-            title = { Text("לסכם מחדש") },
-            text = {
+    if (notesOpen) NotesSheet(name, notes) { notesOpen = false }
+    if (settings) PersonSettingsSheet(name, d, service, ignored) { settings = false }
+}
+
+/** "וואטסאפ, SMS": where what's kept from them came from. */
+private fun channelsOf(chat: Chat?): List<String> {
+    val m = chat?.messages.orEmpty()
+    return listOfNotNull(
+        if (m.any { !it.sms && !it.email }) "וואטסאפ" else null,
+        if (m.any { it.sms }) "SMS" else null,
+        if (m.any { it.email }) "מייל" else null,
+    )
+}
+
+/** Something to do, on a person's page: its tick box, what, and when on the side. */
+@Composable
+private fun TodoRow(item: People.Item, owner: String, onDone: (Boolean) -> Unit, onOpen: () -> Unit) {
+    val t = item.task
+    val late = t.due != null && t.due < System.currentTimeMillis()
+    Column(Modifier.clickable(onClickLabel = "לפתוח", onClick = onOpen).semantics(mergeDescendants = true) {
+        contentDescription = listOfNotNull(taskText(t, owner), t.due?.let { Dates.dayAndTime(it) }, if (late) "באיחור" else null).joinToString(". ")
+    }) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            TickBox(t.done, Modifier.clickable(onClickLabel = "לסמן כבוצע") { onDone(!t.done) })
+            Spacer(Modifier.width(12.dp))
+            Text(taskText(t, owner), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
+            t.due?.let {
                 Text(
-                    "נקרא שוב את ההודעות" +
-                        (if (io.github.tpinchasi.perfectspouse.WhatsAppLink.active(context)) ", ישירות מוואטסאפ," else "") +
-                        " עם התמונות, הסרטונים וההודעות הקוליות, ונכתוב את הסיכום מחדש. מאיזה זמן?",
+                    shortWhen(it), style = MaterialTheme.typography.bodyMedium,
+                    color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp),
                 )
-            },
-            confirmButton = {
-                Row {
-                    TextButton(onClick = { start(io.github.tpinchasi.perfectspouse.CatchUp.Period.TODAY) }) { Text("היום") }
-                    TextButton(onClick = { start(io.github.tpinchasi.perfectspouse.CatchUp.Period.WEEK) }) { Text("השבוע") }
-                }
-            },
-            dismissButton = { TextButton(onClick = { redo = false }) { Text("ביטול") } },
-        )
+            }
+        }
+        Hairline()
     }
+}
+
+/** An event on a person's page: its day's block, what, what goes with it, the time. */
+@Composable
+private fun EventRow(item: People.Item, owner: String, onOpen: () -> Unit) {
+    val t = item.task
+    val at = t.at ?: return
+    Column(Modifier.clickable(onClickLabel = "לפתוח", onClick = onOpen).semantics(mergeDescendants = true) {
+        contentDescription = listOfNotNull(taskText(t, owner), if (t.timed) Dates.dayAndTime(at) else Dates.day(at)).joinToString(". ")
+    }) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            DateBlock(at)
+            Column(Modifier.weight(1f)) {
+                Text(taskText(t, owner), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
+                val parts = item.parts.filter { !it.done }
+                if (parts.isNotEmpty()) Text(parts.joinToString(", ") { it.what }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (t.timed) Text(Dates.time(at), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Hairline()
+    }
+}
+
+/** "היום 19:00", "מחר 9:00", "א׳ 9:00", "12.11". */
+private fun shortWhen(ms: Long): String {
+    val d = Dates.zoned(ms).toLocalDate()
+    val today = java.time.LocalDate.now()
+    val day = when {
+        d == today -> "היום"
+        d == today.plusDays(1) -> "מחר"
+        d.isAfter(today) && d.isBefore(today.plusDays(7)) -> weekdayLetter(d)
+        else -> "${d.dayOfMonth}.${d.monthValue}"
+    }
+    return "$day ${Dates.time(ms)}"
+}
+
+/** What's worth remembering about them, in a sheet; one can be added. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NotesSheet(name: String, notes: List<PersonNote>, onDismiss: () -> Unit) {
+    var adding by remember { mutableStateOf(false) }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp).verticalScroll(rememberScrollState())) {
+            Text("דברים לזכור על ${Dates.bidi(name)}", style = MaterialTheme.typography.titleLarge)
+            if (notes.isEmpty()) Text(
+                "מה שעולה בשיחות ובהודעות ושווה לזכור (מה הם אוהבים, מה מעסיק אותם) יופיע כאן.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp),
+            ) else NotesCard(name, notes)
+            Text(
+                "+ להוסיף", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable { adding = true }.padding(vertical = 12.dp),
+            )
+        }
+    }
+    if (adding) AddNoteDialog(name) { adding = false }
+}
+
+/**
+ * How the app treats one person, in one sheet (the designer's
+ * PersonSettings): who they are, what to show, what matters to the user;
+ * the shopping list, family, earlier messages, summarizing again; and, at
+ * the end, to stop following.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun PersonSettingsSheet(name: String, d: PersonData, service: Boolean, ignored: Boolean, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    val p = remember(name) { Profiles.load(context, name) }
+    var about by rememberSaveable { mutableStateOf(p.about) }
+    var focus by rememberSaveable { mutableStateOf(p.focus) }
+    var show by rememberSaveable { mutableStateOf(p.effectiveShow) }
+    var catchUp by remember { mutableStateOf(false) }
+    var redo by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<String?>(null) }
+    val preparing = remember { Models.summaryModelFile(context) == null }
+    val inFamily = remember { io.github.tpinchasi.perfectspouse.Family.withContact(context, name) }
+    fun save() {
+        val now = Profiles.load(context, name)
+        if (now.about != about || now.focus != focus || now.show != show) {
+            Profiles.save(context, name, now.copy(about = about, focus = focus, show = show))
+            Jobs.changes.value++
+        }
+    }
+    fun close() { save(); onDismiss() }
+    ModalBottomSheet(onDismissRequest = ::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.background) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp).verticalScroll(rememberScrollState()).imePadding()) {
+            Text("ההגדרות של ${Dates.bidi(name)}", style = MaterialTheme.typography.titleLarge)
+            if (!service) {
+                OutlinedTextField(
+                    about, { about = it }, Modifier.fillMaxWidth().padding(top = 16.dp),
+                    label = { Text(if (d.group) "על מה הקבוצה" else "מי ${Dates.bidi(name)} בשבילך") },
+                    placeholder = { Text(if (d.group) "קבוצת ההורים של כיתה ג׳2" else "אשתי") },
+                )
+                Text("מה להראות לך", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 18.dp))
+                val choices = listOf(
+                    ContactProfile.Show.ALL to "הכול",
+                    ContactProfile.Show.MINE to "רק מה שקשור אליי",
+                    ContactProfile.Show.SUMMARIES to "רק סיכומים",
+                    ContactProfile.Show.ALERT to "רק התראה על מה שביקשתי",
+                )
+                choices.chunked(2).forEach { row ->
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (v, label) ->
+                            val on = show == v
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+                                border = androidx.compose.foundation.BorderStroke(if (on) 1.5.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.weight(1f).heightIn(min = 44.dp).selectable(on, role = Role.RadioButton) { show = v },
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(10.dp)) {
+                                    Text(label, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                }
+                            }
+                        }
+                    }
+                }
+                Text(
+                    when (show) {
+                        ContactProfile.Show.ALL -> "כל סיכום, עם התזכורות."
+                        ContactProfile.Show.MINE -> "רק כשיש תזכורת או אירוע בשבילך. טוב לקבוצה עמוסה."
+                        ContactProfile.Show.SUMMARIES -> "סיכומים, בלי תזכורות."
+                        ContactProfile.Show.ALERT -> if (focus.isBlank()) "קודם לכתוב למטה מה חשוב לך לדעת." else "התראה רק על מה שכתבת למטה, בלי סיכומים ותזכורות."
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
+                )
+                OutlinedTextField(
+                    focus,
+                    {
+                        focus = it
+                        if (show == ContactProfile.Show.ALL && io.github.tpinchasi.perfectspouse.Watch.asksForAlert(it)) show = ContactProfile.Show.ALERT
+                    },
+                    Modifier.fillMaxWidth().padding(top = 14.dp),
+                    label = { Text("מה חשוב לך לדעת (לא חובה)") },
+                    placeholder = { Text("למשל: כל מה שקשור לילדים") },
+                )
+                if (!d.group) SettingSwitch("רשימת קניות", "מה שיבקשו ממך לקנות ייכנס לרשימה", remember { mutableStateOf(p.shopping) }) { v ->
+                    Profiles.save(context, name, Profiles.load(context, name).copy(shopping = v))
+                    Jobs.changes.value++
+                }
+                if (d.group) SettingSwitch(
+                    "להסתיר את ההתראות של הקבוצה", "ההודעות עדיין יישמרו ויסוכמו כאן",
+                    remember { mutableStateOf(name in Settings.load(context).quietChats) },
+                ) { on -> Settings.update(context) { it.copy(quietChats = if (on) it.quietChats + name else it.quietChats - name) } }
+                if (d.group) Box(Modifier.padding(top = 8.dp)) { GroupFamilyRow(name) }
+                inFamily?.let { m -> SettingLink("במשפחה", m.name + (m.about.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")) { close(); nav.family(m.name) } }
+                SettingLink("עוד על ${Dates.bidi(name)}", "על מה להזכיר לך, ועוד") { close(); nav.about(name) }
+            } else {
+                SettingSwitch(
+                    "לשמור ולסכם את כל ההודעות שלהם", "בלי זה נשמרים רק תורים, תשלומים ומשלוחים",
+                    remember { mutableStateOf(d.following) },
+                ) { on ->
+                    if (on) follow(context, name) else People.unfollow(context, name)
+                    Jobs.changes.value++
+                }
+            }
+            SettingLink(if (service || d.group) "להביא הודעות קודמות" else "להביא שיחות והודעות קודמות", null) { catchUp = true }
+            if (d.chat?.summaries?.isNotEmpty() == true && !preparing) SettingLink("לסכם מחדש", null) { redo = true }
+            Spacer(Modifier.height(10.dp))
+            when {
+                service -> if (!ignored) DangerLink("להפסיק לקרוא ולמחוק") { confirm = "stopReading" }
+                d.following -> DangerLink("להפסיק לעקוב אחרי ${Dates.bidi(name)}") { confirm = "unfollow" }
+                else -> DangerLink("לעקוב שוב") {
+                    follow(context, name)
+                    Jobs.changes.value++
+                    close()
+                }
+            }
+            if (!service) DangerLink("למחוק את כל המידע על ${Dates.bidi(name)}") { confirm = "delete" }
+        }
+    }
+    if (catchUp) CatchUpSheet(name) { catchUp = false }
+    if (redo) RedoDialog(name) { redo = false }
     when (confirm) {
         "unfollow" -> ConfirmDialog(
             "להפסיק לעקוב אחרי ${Dates.bidi(name)}?", "לא נסכם יותר שיחות והודעות חדשות. מה שכבר נשמר יישאר.", "להפסיק",
@@ -313,6 +463,18 @@ fun PersonScreen(name: String) {
         ) {
             People.unfollow(context, name)
             Jobs.changes.value++
+            close()
+        }
+        "stopReading" -> ConfirmDialog(
+            "להפסיק לקרוא את ${Dates.bidi(name)}?",
+            "SMS ומיילים מהם לא ייקראו יותר, ומה שנשמר מהם יימחק. אפשר לחזור לקרוא אותם בהגדרות.",
+            "להפסיק ולמחוק", onDismiss = { confirm = null },
+        ) {
+            People.stopReading(context, name)
+            Jobs.changes.value++
+            onDismiss()
+            nav.back()
+            nav.tell("לא נקרא יותר מ-${Dates.bidi(name)}, ומה שנשמר נמחק")
         }
         "delete" -> ConfirmDialog(
             "למחוק את כל המידע על ${Dates.bidi(name)}?",
@@ -321,9 +483,93 @@ fun PersonScreen(name: String) {
         ) {
             People.delete(context, name)
             Jobs.changes.value++
+            onDismiss()
             nav.back()
         }
     }
+}
+
+@Composable
+private fun SettingSwitch(title: String, sub: String, state: androidx.compose.runtime.MutableState<Boolean>, onChange: (Boolean) -> Unit) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(state.value, role = Role.Switch) { state.value = it; onChange(it) }.padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = state.value, onCheckedChange = null)
+        }
+        Hairline()
+    }
+}
+
+@Composable
+private fun SettingLink(title: String, sub: String?, onClick: () -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
+                sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, tint = MaterialTheme.colorScheme.outline)
+        }
+        Hairline()
+    }
+}
+
+@Composable
+private fun DangerLink(text: String, onClick: () -> Unit) {
+    Text(
+        text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
+    )
+}
+
+/** "לסכם מחדש": read again (from WhatsApp itself when linked), then summarized, from when. */
+@Composable
+private fun RedoDialog(name: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    fun start(period: io.github.tpinchasi.perfectspouse.CatchUp.Period) {
+        onDismiss()
+        val app = context.applicationContext
+        val direct = io.github.tpinchasi.perfectspouse.WhatsAppLink.active(context)
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread {
+            val asked = runCatching { io.github.tpinchasi.perfectspouse.CatchUp.redo(app, name, period.since()) }.getOrDefault(false)
+            main.post {
+                nav.tell(
+                    when {
+                        asked -> "מבקשים את ההודעות מוואטסאפ ומסכמים מחדש. נודיע כשהסיכום מוכן."
+                        // Read directly, but this chat had no message since linking to ask from.
+                        direct -> "מוואטסאפ אפשר לבקש רק מצ׳אט שהגיעה ממנו הודעה מאז החיבור. מסכמים מחדש את מה שנשמר."
+                        else -> "מסכמים מחדש. נודיע כשהסיכום מוכן."
+                    },
+                )
+            }
+        }.start()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("לסכם מחדש") },
+        text = {
+            Text(
+                "נקרא שוב את ההודעות" +
+                    (if (io.github.tpinchasi.perfectspouse.WhatsAppLink.active(context)) ", ישירות מוואטסאפ," else "") +
+                    " עם התמונות, הסרטונים וההודעות הקוליות, ונכתוב את הסיכום מחדש. מאיזה זמן?",
+            )
+        },
+        confirmButton = {
+            Row {
+                TextButton(onClick = { start(io.github.tpinchasi.perfectspouse.CatchUp.Period.TODAY) }) { Text("היום") }
+                TextButton(onClick = { start(io.github.tpinchasi.perfectspouse.CatchUp.Period.WEEK) }) { Text("השבוע") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
+    )
 }
 
 /** Whether calls and WhatsApp messages are getting through. */

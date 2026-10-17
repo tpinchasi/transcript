@@ -85,7 +85,7 @@ object People {
         val recordings = runCatching { Recordings.list(context) }.getOrDefault(emptyList())
         val have = recordings.map { it.fileName }.toHashSet()
         val gone = Store.names(context).filter { it !in have }.mapNotNull { name ->
-            Store.load(context, name)?.let { recordingFromName(name, (it.duration * 1000).toLong(), Store.savedAt(context, name)) }
+            Store.load(context, name)?.let { recordingFromName(name, (it.duration * 1000).toLong(), Store.savedAt(context, name), PhoneCalls.matched(context, name)) }
         }
         return recordings + gone
     }
@@ -233,6 +233,16 @@ object People {
         Chats.delete(context, person)
         Profiles.delete(context, person)
         unfollow(context, person)
+    }
+
+    /** A service ("להפסיק לקרוא ולמחוק"): its SMS and emails aren't read any
+     *  more (Settings.ignoredSenders, undone in Settings), and what was kept
+     *  from it is deleted, with what's queued for it. One button, asked for
+     *  (16.10.2026), in place of two. */
+    fun stopReading(context: Context, sender: String) {
+        Settings.update(context) { it.copy(ignoredSenders = it.ignoredSenders + sender) }
+        synchronized(Jobs) { Jobs.chats.value = Jobs.chats.value.filter { it.chat != sender } }
+        delete(context, sender)
     }
 
     /** Everything, for everyone ("למחוק את כל המידע"); the models stay. */

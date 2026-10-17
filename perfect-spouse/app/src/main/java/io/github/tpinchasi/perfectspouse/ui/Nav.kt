@@ -10,7 +10,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** The tabs, right to left: היום · תזכורות · קניות · אנשים. */
-enum class Tab(val label: String) { TODAY("היום"), REMINDERS("תזכורות"), SHOPPING("קניות"), PEOPLE("אנשים") }
+/** The three tabs (the designer's, 17.10.2026): what has a day and a time,
+ *  by day; the people followed; what has none, with the fixed lists. All
+ *  reminders, and the shopping list, open from them. */
+enum class Tab(val label: String) { SOON("בקרוב"), PEOPLE("אנשים"), TASKS("משימות") }
 
 /**
  * Where the user is: a tab, and screens opened on top of it (a person, a
@@ -24,6 +27,15 @@ class Nav(
     private val snackbar: SnackbarHostState,
     private val scope: CoroutineScope,
 ) {
+    /** The short tour, at its step (Tour); null when it's not on. */
+    val tour: MutableState<Int?> = androidx.compose.runtime.mutableStateOf(null)
+
+    /** Starts the short tour, from בקרוב. */
+    fun startTour() {
+        home(Tab.SOON)
+        tour.value = 0
+    }
+
     private fun push(kind: String, vararg args: String) {
         stack += (listOf(kind) + args).joinToString(SEP)
     }
@@ -38,6 +50,18 @@ class Nav(
     fun family(name: String) = push("family", name)
     fun settings() = push("settings")
     fun fix(step: SetupStep) = push("fix", step.name)
+    /** "מה קורה עכשיו": the job being done and the queue (WorkScreen). */
+    fun work() = push("work")
+    /** Every reminder and event, past ones too (RemindersScreen). */
+    fun reminders() = push("reminders")
+    /** The shopping list (ShoppingScreen). */
+    fun shopping() = push("shopping")
+    /** A fixed list of the user's own (Lists). */
+    fun list(id: Long) = push("list", id.toString())
+    /** Tasks ticked off. */
+    fun doneTasks() = push("done")
+    /** Choosing the people to follow (from first start's "להגדיר עכשיו"). */
+    fun choosePeople() = push("choose")
 
     fun back(): Boolean {
         if (stack.isEmpty()) return false

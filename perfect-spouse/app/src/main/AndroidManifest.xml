@@ -76,12 +76,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- A chat exported from WhatsApp (⋮ → More → Export chat): its
-                 text file, a .zip, or the text with its media (ChatImport). -->
+                 text file, a .zip, or the text with its media (ChatImport);
+                 or a call recording, shared from the Phone app (SharedCalls). -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="application/zip" />
+                <data android:mimeType="audio/*" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND_MULTIPLE" />

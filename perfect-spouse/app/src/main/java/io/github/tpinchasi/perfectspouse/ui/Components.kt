@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.tpinchasi.perfectspouse.ChatTask
 import io.github.tpinchasi.perfectspouse.Dates
@@ -93,12 +94,14 @@ fun rememberRefresh(): Int {
 fun <T> loaded(key: Any?, initial: T, load: suspend () -> T): State<T> =
     produceState(initial, key) { value = withContext(Dispatchers.IO) { load() } }
 
+/** A section's title: small and grey (the designer's, 17.10.2026), with an action beside it. */
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f).semantics { heading() },
+            text, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).padding(vertical = 6.dp).semantics { heading() },
         )
         action?.invoke()
     }
@@ -175,11 +178,17 @@ fun ReminderRow(
     val t = item.task
     val now = System.currentTimeMillis()
     val late = !t.done && t.due != null && t.due < now && t.at == null
+    val repeatText = when {
+        t.event -> null
+        t.repeat != null -> io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeat)?.text
+        t.repeatSuggested != null -> io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeatSuggested)?.let { "חוזר " + it.text + "?" }
+        else -> null
+    }
     val whenText = when {
         t.at != null -> if (t.timed) Dates.dayAndTime(t.at) else Dates.day(t.at)
         t.due != null -> (if (late) "באיחור · " else "") + Dates.dayAndTime(t.due)
         else -> null
-    }
+    }?.let { w -> repeatText?.let { "$w · $it" } ?: w } ?: repeatText
     val origin = if (showPerson) Reminders.origin(item.person, t, item.via) else null
     val parts = item.parts.filter { !it.done || t.done }
     val label = listOfNotNull(
@@ -250,12 +259,15 @@ fun ReminderRow(
 /** A call or a WhatsApp summary in a feed: who, when, its first lines. */
 @Composable
 fun FeedCard(entry: People.Entry, showPerson: Boolean, preparing: Boolean, onOpen: () -> Unit) {
+    // White with a hairline, its source and when in small grey (the designer's "מה היה").
     Card(
         onClick = onOpen,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (showPerson) {
                     Avatar(entry.person, 36)
@@ -295,15 +307,10 @@ fun FeedCard(entry: People.Entry, showPerson: Boolean, preparing: Boolean, onOpe
                 is People.Entry.Call -> entry.newTasks
                 is People.Entry.Messages -> entry.newTasks
             }
-            if (n > 0) {
-                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape) {
-                    Text(
-                        Dates.plural(n, "תזכורת חדשה", "2 תזכורות חדשות", "{n} תזכורות חדשות"),
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
-            }
+            if (n > 0) Text(
+                Dates.plural(n, "תזכורת חדשה", "2 תזכורות חדשות", "{n} תזכורות חדשות"),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }
@@ -329,10 +336,17 @@ fun callState(t: io.github.tpinchasi.perfectspouse.Transcript?, error: String?, 
 
 /** Ticks a reminder off (or back on), with "לבטל". */
 fun markDone(context: Context, nav: Nav, person: String, task: ChatTask, on: Boolean) {
-    io.github.tpinchasi.perfectspouse.Chats.setTask(context, person, task, on)
+    val chats = io.github.tpinchasi.perfectspouse.Chats
+    chats.setTask(context, person, task, on)
     Jobs.changes.value++
-    if (on) nav.tell("התזכורת סומנה כבוצעה") {
-        io.github.tpinchasi.perfectspouse.Chats.setTask(context, person, task, false)
+    if (on && task.repeat != null && !task.event) {
+        val next = chats.load(context, person)?.tasks?.firstOrNull { it.id == task.id }?.due
+        nav.tell("בוצע" + (next?.let { " · הפעם הבאה: " + Dates.dayAndTime(it) } ?: "")) {
+            chats.restoreTask(context, person, task)
+            Jobs.changes.value++
+        }
+    } else if (on) nav.tell("התזכורת סומנה כבוצעה") {
+        chats.setTask(context, person, task, false)
         Jobs.changes.value++
     }
 }
@@ -393,17 +407,21 @@ fun gb(bytes: Long): String = "%.1f".format(bytes / 1e9)
 
 /** What the app is busy with, in people's terms. */
 @Composable
-fun WorkCard(job: Jobs.Running, more: Int) {
-    val text = when {
-        job.recordingId == Jobs.LIVE_CALL -> return  // nothing to show during a call
-        job.recordingId == Jobs.CHAT -> job.work.text + (if (job.title.isNotEmpty()) " · " + Dates.bidi(job.title) else "") + "…"
-        else -> "מסכמים את השיחה עם " + Dates.bidi(job.title) + "…"
-    }
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
+fun WorkCard(job: Jobs.Running, more: Int, onOpen: () -> Unit) {
+    if (job.recordingId == Jobs.LIVE_CALL) return  // nothing to show during a call
+    Card(
+        onClick = onOpen,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text, style = MaterialTheme.typography.bodyMedium)
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (more > 0) Text("ואחר כך עוד $more", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(Jobs.title(job) + "…", style = MaterialTheme.typography.bodyMedium)
+            if (job.fraction > 0f) LinearProgressIndicator(progress = { job.fraction }, Modifier.fillMaxWidth())
+            else LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(
+                (if (more > 0) "ואחר כך עוד $more · " else "") + "לפרטים ולעצירה",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

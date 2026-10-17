@@ -20,7 +20,10 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.AlertDialog
@@ -212,7 +215,10 @@ fun ReminderSheet(item: People.Item, onDismiss: () -> Unit) {
     val nav = LocalNav.current
     val t = item.task
     var snoozing by remember { mutableStateOf(false) }
+    var repeating by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
+    val rule = io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeat)
+    val suggested = io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeatSuggested)
     fun changed() {
         Jobs.changes.value++
         onDismiss()
@@ -230,20 +236,42 @@ fun ReminderSheet(item: People.Item, onDismiss: () -> Unit) {
                 if (t.cancelled) Text("לא מתקיים", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
                 Text(Reminders.origin(item.person, t, item.via), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 (t.at ?: t.due)?.let { Text(if (t.at != null && !t.timed) Dates.day(it) else Dates.dayAndTime(it), style = MaterialTheme.typography.bodyMedium) }
+                rule?.takeIf { !t.event }?.let { Text(it.text, style = MaterialTheme.typography.bodyMedium) }
             }
-            if (!snoozing) {
+            if (repeating) {
+                // "חוזר": how often, or not.
+                Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+                    RepeatChips(rule, said = rule ?: suggested) { r ->
+                        Chats.setRepeat(context, item.person, t, r)
+                        nav.tell(r?.let { "התזכורת תחזור " + it.text } ?: "התזכורת לא חוזרת")
+                        changed()
+                    }
+                }
+            } else if (!snoozing) {
+                // From the messages: "כל יום שלישי". Repeats only once the user says so.
+                if (!t.event && rule == null && suggested != null) {
+                    Action(Icons.Default.Repeat, "להפוך לתזכורת חוזרת: " + suggested.text) {
+                        Chats.setRepeat(context, item.person, t, suggested)
+                        nav.tell("התזכורת תחזור " + suggested.text)
+                        changed()
+                    }
+                    Action(Icons.Default.Close, "לא חוזרת") {
+                        Chats.setRepeat(context, item.person, t, null)
+                        changed()
+                    }
+                }
                 // Taken for cancelled by mistake: back.
                 if (t.cancelled) Action(Icons.Default.Restore, "מתקיים בכל זאת") {
                     Chats.setTask(context, item.person, t, false)
                     changed()
                 }
                 if (!t.event && !t.cancelled) Action(Icons.Default.Check, if (t.done) "לסמן כלא בוצע" else "לסמן כבוצע") {
-                    Chats.setTask(context, item.person, t, !t.done)
-                    if (!t.done) nav.tell("התזכורת סומנה כבוצעה") { Chats.setTask(context, item.person, t, false); Jobs.changes.value++ }
+                    markDone(context, nav, item.person, t, !t.done)
                     changed()
                 }
                 if (!t.event && !t.done) Action(Icons.Default.Snooze, "להזכיר לי מאוחר יותר") { snoozing = true }
                 Action(Icons.Default.EditCalendar, "לשנות מועד") { picking = true }
+                if (!t.event && !t.done) Action(Icons.Default.Repeat, rule?.let { "חוזר " + it.text + " · לשנות" } ?: "לחזור על התזכורת") { repeating = true }
                 if (t.event && t.at != null) Action(Icons.Default.CalendarMonth, "להוסיף ליומן") {
                     runCatching {
                         context.startActivity(
@@ -263,7 +291,12 @@ fun ReminderSheet(item: People.Item, onDismiss: () -> Unit) {
                         else -> nav.messages(item.person, t.to)
                     }
                 }
-                Action(Icons.Default.Delete, "למחוק") {
+                // A repeating one: this time only, or all of them.
+                if (rule != null && !t.event && !t.done) Action(Icons.Default.SkipNext, "לדלג על הפעם הזו") {
+                    markDone(context, nav, item.person, t, true)
+                    changed()
+                }
+                Action(Icons.Default.Delete, if (rule != null && !t.event) "למחוק את כל הפעמים" else "למחוק") {
                     Chats.setTask(context, item.person, t, null)
                     nav.tell("התזכורת נמחקה") { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
                     changed()

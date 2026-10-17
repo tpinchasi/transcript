@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import io.github.tpinchasi.perfectspouse.Health
+import io.github.tpinchasi.perfectspouse.Recorders
 import io.github.tpinchasi.perfectspouse.Settings
 import io.github.tpinchasi.perfectspouse.WhatsAppLink
 import kotlinx.coroutines.delay
@@ -153,7 +154,8 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
     }
 
     val names = people.take(2).joinToString(" ועם ") { io.github.tpinchasi.perfectspouse.Dates.bidi(it) }
-    val c = copyFor(step, names)
+    val recorder = remember { Recorders.kind(context) }
+    val c = copyFor(step, names, recorder)
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         BigIcon(c.icon)
         Text(c.title, style = MaterialTheme.typography.headlineSmall)
@@ -195,7 +197,11 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
                 permissions.launch(arrayOf(Manifest.permission.READ_SMS))
             }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לאפשר") }
             step == SetupStep.CALLS -> Button(onClick = {
-                permissions.launch(arrayOf(Health.AUDIO_PERMISSION, Manifest.permission.READ_PHONE_STATE))
+                // Google's Phone app: recordings come shared, not from the phone's audio.
+                permissions.launch(
+                    if (recorder == Recorders.Kind.GOOGLE) arrayOf(Manifest.permission.READ_PHONE_STATE)
+                    else arrayOf(Health.AUDIO_PERMISSION, Manifest.permission.READ_PHONE_STATE),
+                )
             }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לאפשר") }
             step == SetupStep.AUTO_RECORD -> {
                 Button(onClick = {
@@ -210,7 +216,7 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
                     context.getSharedPreferences("onboarding", 0).edit().putBoolean("autoRecordConfirmed", true).apply()
                     Health.callRecorded(context)  // the next unrecorded call will say so again
                     tick++
-                }, Modifier.fillMaxWidth()) { Text("הפעלתי") }
+                }, Modifier.fillMaxWidth()) { Text(if (recorder == Recorders.Kind.GOOGLE) "הבנתי" else "הפעלתי") }
             }
             step == SetupStep.WHATSAPP -> {
                 Button(onClick = { open(Health.settingsIntent(context, Health.Item.WHATSAPP)) }, Modifier.fillMaxWidth()) {
@@ -249,9 +255,9 @@ private fun RestrictedHelp(onOpenApp: () -> Unit) {
     }
 }
 
-private data class StepCopy(val icon: ImageVector, val title: String, val body: String, val note: String? = null, val denied: String? = null)
+internal data class StepCopy(val icon: ImageVector, val title: String, val body: String, val note: String? = null, val denied: String? = null)
 
-private fun copyFor(step: SetupStep, names: String): StepCopy = when (step) {
+internal fun copyFor(step: SetupStep, names: String, recorder: Recorders.Kind = Recorders.Kind.SAMSUNG): StepCopy = when (step) {
     SetupStep.NOTIFICATIONS -> StepCopy(
         Icons.Default.NotificationsActive, "תזכורות בזמן",
         "כדי שנוכל להזכיר לך מה שביקשו ממך, צריך לאפשר התראות.",
@@ -262,7 +268,14 @@ private fun copyFor(step: SetupStep, names: String): StepCopy = when (step) {
         "בלי זה תזכורות עלולות להגיע באיחור של כמה דקות. במסך שייפתח: להפעיל את המתג ולחזור לכאן.",
         denied = "התזכורות עלולות להגיע באיחור של כמה דקות.",
     )
-    SetupStep.CALLS -> StepCopy(
+    SetupStep.CALLS -> if (recorder == Recorders.Kind.GOOGLE) StepCopy(
+        Icons.Default.Call, "סיכומי שיחות",
+        "כששולחים לנו הקלטה של שיחה" + (if (names.isNotEmpty()) " עם $names" else "") +
+            ", נוכל לדעת בלי לשאול מתי הייתה השיחה ועם מי — אם נדע מתי שיחות מתחילות ונגמרות.",
+        note = "אנדרואיד ישאל על ״ביצוע וניהול של שיחות טלפון״ — אנחנו רק יודעים מתי שיחה מתחילה ונגמרת; לא מתקשרים, לא מנתקים " +
+            "ולא רואים מספרים.",
+        denied = "בלי זה נשאל על כל הקלטה מתי הייתה השיחה.",
+    ) else StepCopy(
         Icons.Default.Call, "סיכומי שיחות",
         "כדי לסכם את השיחות" + (if (names.isNotEmpty()) " עם $names" else "") +
             ", צריך גישה להקלטות השיחות ולדעת מתי שיחה מתחילה — כך הסיכום מוכן כדקה אחרי שמנתקים.",
@@ -270,17 +283,35 @@ private fun copyFor(step: SetupStep, names: String): StepCopy = when (step) {
             "ולא רואים מספרים. ועל ״מוזיקה ואודיו״ — שם נשמרות הקלטות השיחות.",
         denied = "בלי זה לא נוכל לסכם שיחות.",
     )
-    SetupStep.AUTO_RECORD -> StepCopy(
-        Icons.Default.FiberManualRecord, "להפעיל הקלטה אוטומטית של שיחות",
-        "את ההקלטה עושה אפליקציית הטלפון של סמסונג. צריך להפעיל את זה פעם אחת:",
-        note = "1. לפתוח את הגדרות השיחות (בכפתור כאן למטה)\n2. ״הקלטת שיחות״\n3. להפעיל ״הקלטה אוטומטית של שיחות״ ולבחור ״כל השיחות״",
-    )
+    // Which Phone app records (Recorders): Samsung's and other makers' own
+    // save into a folder the app reads; Google's keeps them to itself.
+    SetupStep.AUTO_RECORD -> when (recorder) {
+        Recorders.Kind.SAMSUNG -> StepCopy(
+            Icons.Default.FiberManualRecord, "להפעיל הקלטה אוטומטית של שיחות",
+            "את ההקלטה עושה אפליקציית הטלפון של סמסונג. צריך להפעיל את זה פעם אחת:",
+            note = "1. לפתוח את הגדרות השיחות (בכפתור כאן למטה)\n2. ״הקלטת שיחות״\n3. להפעיל ״הקלטה אוטומטית של שיחות״ ולבחור ״כל השיחות״",
+        )
+        Recorders.Kind.OWN -> StepCopy(
+            Icons.Default.FiberManualRecord, "להפעיל הקלטה אוטומטית של שיחות",
+            "את ההקלטה עושה אפליקציית הטלפון של ${Recorders.maker()}. צריך להפעיל את זה פעם אחת:",
+            note = Recorders.howTo(),
+        )
+        Recorders.Kind.GOOGLE -> StepCopy(
+            Icons.Default.FiberManualRecord, "לשלוח לנו הקלטות של שיחות",
+            "בטלפון הזה מקליטה אפליקציית הטלפון של Google, והיא שומרת את ההקלטות אצלה: אף אפליקציה אחרת לא יכולה לקרוא אותן. " +
+                "אז שיחה שרוצים לסכם — שולחים לנו אותה, בכמה נגיעות.",
+            note = "פעם אחת: בהגדרות השיחות (בכפתור כאן למטה) ← ״הקלטת שיחות״ ← ״להקליט תמיד״, ולבחור את האנשים. " +
+                "(אם אין שם הקלטת שיחות, היא לא זמינה בטלפון הזה. כשמקליטים, שני הצדדים שומעים הודעה על כך.)\n\n" +
+                "אחרי שיחה: באפליקציית הטלפון, לפתוח את השיחה ← ▶ ← שיתוף ← EasyLife.",
+        )
+    }
     SetupStep.WHATSAPP -> StepCopy(
         Icons.Default.Forum, "סיכומי וואטסאפ, SMS ומיילים",
         "וואטסאפ לא מאפשר לאפליקציות לקרוא צ׳אטים, אז אנחנו שומרים הודעות מההתראות: מהאנשים שבחרת, " +
             "ותורים, תשלומים ומועדים מהודעות SMS וממיילים ב-Gmail של קופת החולים, הבנק או העירייה.",
         note = "אנדרואיד יזהיר שהאפליקציה תוכל לקרוא את כל ההתראות. נשמרות ומסוכמות רק הודעות מהאנשים שבחרת, ותורים ומועדים משירותים; מאחרים לא נשמר כלום, " +
-            "חוץ מהשם (כדי להציע אותו כשמוסיפים מישהו). שום דבר לא יוצא מהטלפון. " +
+            "חוץ מהשם (כדי להציע אותו כשמוסיפים מישהו). מהתראה של שיחת טלפון נשמר רק עם מי השיחה, אם זה מישהו שבחרת. " +
+            "שום דבר לא יוצא מהטלפון. " +
             "במסך שייפתח: לבחור ב-EasyLife ולהפעיל.",
         denied = "בלי זה לא נוכל לסכם הודעות מוואטסאפ, SMS ו-Gmail.",
     )

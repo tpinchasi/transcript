@@ -56,10 +56,6 @@ data class Settings(
     /** Calls of people followed are transcribed while they go on. */
     val liveDuringCalls: Boolean get() = true
     val whatsAppAutoSummary: Boolean get() = true
-    /** The summary model stays loaded this long after a summary (SummaryModel):
-     *  long enough for the next job in the queue, not to wait around for
-     *  one (that would keep 3GB of memory and a notification). */
-    val keepModelMs: Long get() = 30_000
 
     /** Whether anything is transcribed automatically. */
     val anyAuto: Boolean get() = autoContacts.isNotEmpty()

@@ -86,6 +86,11 @@ class MessageListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        // The Phone app's call going on (not WhatsApp's): who it's with (PhoneCalls).
+        if (sbn.notification.category == Notification.CATEGORY_CALL && sbn.packageName !in PACKAGES) {
+            runCatching { PhoneCalls.saw(this, sbn) }
+            return
+        }
         if (sbn.packageName !in PACKAGES && sbn.packageName !in Sms.PACKAGES && sbn.packageName !in Mail.PACKAGES) return
         try {
             when (sbn.packageName) {

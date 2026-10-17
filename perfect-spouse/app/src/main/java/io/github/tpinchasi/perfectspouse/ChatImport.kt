@@ -42,7 +42,7 @@ object ChatImport {
     fun isShare(intent: Intent?): Boolean = intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE
 
     @Suppress("DEPRECATION")
-    private fun streams(intent: Intent): List<Uri> = when (intent.action) {
+    fun streams(intent: Intent): List<Uri> = when (intent.action) {
         Intent.ACTION_SEND_MULTIPLE ->
             if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             else intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
@@ -52,7 +52,7 @@ object ChatImport {
         )
     }
 
-    private fun displayName(context: Context, uri: Uri): String =
+    fun displayName(context: Context, uri: Uri): String =
         runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) c.getString(0) else null

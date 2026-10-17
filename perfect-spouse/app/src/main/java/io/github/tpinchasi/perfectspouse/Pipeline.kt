@@ -74,6 +74,12 @@ class Pipeline(private val context: Context) {
     }
 
     fun openWhisper(model: ModelRef): Long {
+        // Not both models at once where memory is tight: the summary model,
+        // kept loaded between jobs, holds ~2.9GB, and the speech model ~1GB
+        // more. On an 8GB S24 Android then killed the home screen
+        // (wallpaper gone, a black screen, 16.10.2026). Live calls freed it
+        // already; calls, voice messages and voice reminders now do too.
+        if (Device.memoryTight(context)) SummaryModel.freeIfIdle()
         val handle = Models.openWhisper(context, model)
         require(handle != 0L) { "Couldn't load ${model.name} — is the file complete?" }
         whisperHandle = handle

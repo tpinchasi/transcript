@@ -22,7 +22,8 @@ object VoiceReminder {
     const val MIN_SECONDS = 1
 
     /** What was understood: `person` is one of the people followed, or null (the user's own). */
-    data class Draft(val what: String, val due: Long?, val timed: Boolean, val person: String?, val heard: String)
+    /** `repeat`: said to repeat ("כל יום ראשון"), read from the words themselves (Repeat.parse). */
+    data class Draft(val what: String, val due: Long?, val timed: Boolean, val person: String?, val heard: String, val repeat: Repeat? = null)
 
     /** The recording, written down (the built-in Hebrew speech model). */
     fun transcribe(context: Context, pcm: PcmFile): String {
@@ -40,11 +41,10 @@ object VoiceReminder {
     /** What was said, read for a reminder by the summary model; without
      *  it (still downloading), the words as they are, to fix by hand. */
     fun understand(context: Context, heard: String, now: ZonedDateTime = ZonedDateTime.now()): Draft {
-        val settings = Settings.load(context)
         val people = people(context)
         val file = Models.summaryModelFile(context) ?: return Draft(heard, null, false, null, heard)
         val (system, user) = prompt(heard, now, people)
-        val reply = Summarizer(file, Device.threads(), settings.keepModelMs).ask(system, user)
+        val reply = Summarizer(context, file, Device.summaryThreads()).ask(system, user)
         return parse(reply, people.map { it.first }, heard, now.zone, now)
     }
 
@@ -68,7 +68,7 @@ object VoiceReminder {
     fun shoppingItems(context: Context, heard: String): List<String> {
         val file = Models.summaryModelFile(context) ?: return Shopping.itemsIn(heard)
         val (system, user) = listPrompt(heard)
-        val reply = Summarizer(file, Device.threads(), Settings.load(context).keepModelMs).ask(system, user)
+        val reply = Summarizer(context, file, Device.summaryThreads()).ask(system, user)
         return parseList(reply).ifEmpty { Shopping.itemsIn(heard) }
     }
 
@@ -94,9 +94,12 @@ object VoiceReminder {
         reply.lines().map { it.replace("**", "").trim().replace(Regex("""^(?:[-*•]|\d{1,2}[.)])\s*"""), "").trim() }
             .filter { it.isNotEmpty() && !Chats.isNothing(it) }.distinct()
 
-    fun save(context: Context, d: Draft) {
-        Chats.addTask(context, d.person ?: Reminders.SELF, d.what, d.due)
+    /** Saves it (a task, without `due`); returns where, and what, for "לבטל". */
+    fun save(context: Context, d: Draft): Pair<String, ChatTask> {
+        val where = d.person ?: Reminders.SELF
+        val t = Chats.addTask(context, where, d.what, d.due, d.repeat)
         Jobs.changes.value++
+        return where to t
     }
 
     private val DAY = DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd", Locale.forLanguageTag("he"))
@@ -219,13 +222,18 @@ object VoiceReminder {
         val m = DUE.find(whenText)
         val date = m?.let { runCatching { LocalDate.parse(it.groupValues[1]) }.getOrNull() }
         val time = m?.groupValues?.get(2)?.takeIf { it.isNotEmpty() }?.let { runCatching { LocalTime.parse(it.padStart(5, '0')) }.getOrNull() }
-        // "היום בשמונה" at 15:20 is 20:00, not 08:00 (the model wrote 08:00, 3 of 3 times).
-        val evening = time != null && date == now.toLocalDate() && time.isBefore(now.toLocalTime()) && time.hour in 1..11 &&
+        // "כל יום ראשון בשמונה": from the words, not the model (Repeat.parse).
+        val repeat = Repeat.parse(heard)
+        // "היום בשמונה" at 15:20 is 20:00, not 08:00 (the model wrote 08:00, 3 of 3 times);
+        // not a repeating one, whose day the model wrote as today.
+        val evening = repeat == null && time != null && date == now.toLocalDate() && time.isBefore(now.toLocalTime()) && time.hour in 1..11 &&
             time.plusHours(12).isAfter(now.toLocalTime())
         val at = if (evening) time!!.plusHours(12) else time
         val due = date?.let { d -> d.atTime(at ?: LocalTime.of(Chats.DEFAULT_HOUR, 0)).atZone(zone).toInstant().toEpochMilli() }
         val person = field("מי", 2)?.let { personFor(it, people) }
-        return Draft(what, due, due != null && time != null, person, heard)
+        // A repeating one's first time is the model's if that's ahead and on one of its days, else the next.
+        val first = repeat?.first(due ?: Repeat.defaultFrom(now.toInstant().toEpochMilli(), zone), now.toInstant().toEpochMilli(), zone) ?: due
+        return Draft(what, first, first != null && time != null, person, heard, repeat)
     }
 
     /** One of `people`, as the model wrote them ("אמא", "לאמא", "חיים שלי (אשתי)"); null for "0", "אני" or no one known. */
@@ -238,4 +246,5 @@ object VoiceReminder {
 
     /** "מחר ב-8:00", "יום ראשון 18.10": for the confirmation. */
     fun whenText(d: Draft): String? = d.due?.let { if (d.timed) Dates.dayAndTime(it) else Dates.day(it) }
+        ?.let { w -> d.repeat?.let { "$w, ${it.text}" } ?: w }
 }

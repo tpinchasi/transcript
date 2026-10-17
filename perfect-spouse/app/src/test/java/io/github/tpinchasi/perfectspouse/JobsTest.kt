@@ -48,4 +48,26 @@ class JobsTest {
         Jobs.queue.value = listOf(Jobs.LIVE_CALL, 4L)
         assertEquals(Jobs.LIVE_CALL, Jobs.next { false })
     }
+
+    /** "מה קורה עכשיו" (WorkScreen): how much longer, and why it's slow. */
+    @Test
+    fun whatsBeingDone() {
+        // A quarter done in 2 minutes: 6 more.
+        assertEquals(360_000L, Jobs.remainingMs(120_000, 0.25f))
+        assertNull(Jobs.remainingMs(120_000, 0.05f))  // too early to tell
+        assertNull(Jobs.remainingMs(5_000, 0.5f))
+        assertEquals("מסכמים את השיחה עם \u2068מיכל\u2069", Jobs.title(Jobs.Running(7, "מיכל", "", 0.5f, summarizing = true)))
+        assertEquals(
+            "מסכמים הודעות · \u2068הורי כיתה ג׳2\u2069",
+            Jobs.title(Jobs.Running(Jobs.CHAT, "הורי כיתה ג׳2", "", 0f, chat = "הורי כיתה ג׳2", work = Jobs.Work.MESSAGES)),
+        )
+        // Cooling says so before power saving; power saving before work from before.
+        assertEquals(true, Jobs.whySlow(Jobs.Work.COOLING, gentle = true, powerSaving = true)!!.contains("חם"))
+        assertEquals(true, Jobs.whySlow(Jobs.Work.MESSAGES, gentle = true, powerSaving = true)!!.contains("חיסכון"))
+        assertNull(Jobs.whySlow(Jobs.Work.CALL, gentle = false, powerSaving = false))
+        // Two jobs for the same chat (its new messages, and its earlier ones) are taken off apart.
+        val earlier = Jobs.ChatJob("חיים שלי", since = 5, background = true)
+        val now = Jobs.ChatJob("חיים שלי", auto = true)
+        assertEquals(false, earlier.key == now.key)
+    }
 }

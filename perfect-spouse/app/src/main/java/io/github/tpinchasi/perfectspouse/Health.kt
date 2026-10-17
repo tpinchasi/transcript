@@ -29,7 +29,7 @@ object Health {
         FILES("הודעות קוליות ותמונות", "הודעות קוליות ותמונות לא נקראות"),
         BATTERY("עבודה ברקע", "הסיכומים לא קורים לבד"),
         ALARMS("תזכורות בדקה המדויקת", "תזכורות עלולות להגיע באיחור"),
-        AUTO_RECORD("הקלטה אוטומטית בסמסונג", "השיחה האחרונה לא הוקלטה"),
+        AUTO_RECORD("הקלטה אוטומטית של שיחות", "השיחה האחרונה לא הוקלטה"),
         SMS("הודעות SMS קודמות", "לא נוכל להביא הודעות SMS ישנות כשמוסיפים מישהו"),
         /** Only a problem once linked and then dropped (WhatsAppLink): linking is up to the user. */
         WHATSAPP_LINK("וואטסאפ מקושר", "וואטסאפ ניתק את האפליקציה — ההודעות נשמרות רק מההתראות"),
@@ -43,7 +43,8 @@ object Health {
 
     fun ok(context: Context, item: Item): Boolean = when (item) {
         Item.NOTIFICATIONS -> NotificationManagerCompat.from(context).areNotificationsEnabled()
-        Item.RECORDINGS -> granted(context, AUDIO_PERMISSION)
+        // Google's Phone app keeps its recordings to itself: they come shared (SharedCalls).
+        Item.RECORDINGS -> granted(context, AUDIO_PERMISSION) || Recorders.kind(context) == Recorders.Kind.GOOGLE
         Item.CALL_START -> granted(context, Manifest.permission.READ_PHONE_STATE)
         Item.WHATSAPP -> context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
         Item.FILES -> WhatsAppFolder.canRead(context)
@@ -128,7 +129,7 @@ object Health {
     fun appDetailsIntent(context: Context) =
         Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
 
-    /** Samsung's Phone app settings, where auto-record is (the dialer if that isn't there). */
+    /** The Phone app's call settings, where its call recording is (the dialer if that isn't there). */
     fun callSettingsIntent() = Intent(android.telecom.TelecomManager.ACTION_SHOW_CALL_SETTINGS)
 
     fun batteryIntent(context: Context): PendingIntent = PendingIntent.getActivity(
@@ -138,9 +139,10 @@ object Health {
     /**
      * Samsung's own "record calls automatically" switch (Phone → Settings →
      * Record calls), as the Phone app keeps it: on, off, or null where it
-     * isn't there (another phone) or can't be read.
+     * isn't there or can't be read, or where another Phone app records
+     * (Recorders: even on a Samsung, if Google's is the one used).
      */
-    fun autoRecord(context: Context): Boolean? = runCatching {
+    fun autoRecord(context: Context): Boolean? = if (Recorders.kind(context) != Recorders.Kind.SAMSUNG) null else runCatching {
         AndroidSettings.System.getString(context.contentResolver, "record_calls_automatically_on_off")
     }.getOrNull()?.let { it == "1" }
 

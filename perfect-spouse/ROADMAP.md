@@ -309,6 +309,173 @@ about that child comes to the user, even in a busy group set to "רק מה
   - A group links to one family member or more, from the group's page.
   - Their page sits beside the groups' pages and doesn't replace them.
 
+## 8. Phones with 8GB
+
+A summary holds about 2.9GB: llama.cpp copies Gemma's 42 layers (about
+53MB each) into memory of its own, which Android can't drop, only swap.
+On an 8GB phone that leaves too little for the rest: a tester's S24 lost
+its wallpaper and home screen (BUGS.md, bug 24).
+
+**Decided (17.10.2026), from the S24 over USB:**
+
+| Layers copied | Reading / writing, tok/s | Can't be freed | Lowest available | Killed |
+|---|---|---|---|---|
+| All 42 (0.8) | 10.6 / 2.5 | 2.5GB | 1.0GB | 731 processes: the live wallpaper (it didn't come back), the home screen 8 times, the keyboard 18 times |
+| None | 11.5 / 3.5 | 0.2GB | 3.1GB | none |
+| 14 | 15.6 / 3.4 | 0.86GB | 3.0GB | 29 background apps, in the first second of loading |
+| **28** | **21.5 / 3.2** | 1.56GB | 2.2GB | 25 background apps, 24 of them while loading |
+| **28, 5 threads** | **27.2 / 6.7** | 1.62GB | 2.5GB | 17 background apps |
+
+Measured with `llama-bench`, the 4.2GB model and 7 threads, as the app does
+on 10 cores. The S24 is an SM-S921B (Exynos 2400), which reports about
+7.5GB of memory, about 2.4GB of it available at idle.
+- **Copying all 42 is the slowest:** with no room for the copy, Android
+  keeps swapping it out and killing apps to make some.
+- **What's not copied stays in the file:** Android keeps as much of it in
+  memory as there's room for, and drops it rather than kill apps.
+- **Background apps killed while loading:** the file is read in (2.5GB in
+  3 seconds) while the copy is made, and free memory falls to about 50MB
+  before Android can drop file pages. These are apps Android keeps in the
+  background in case they're opened again; nothing on screen.
+- **Copying cuts reading time, not writing:** writing a summary is bound
+  by reading memory, copied or not.
+- **5 threads (half the cores) beat 7:** reading 27% faster, writing twice
+  as fast; both runs started at 36.6°C. The Exynos 2400 has 6 fast cores
+  and 4 slow ones (1.96GHz). llama.cpp splits each step evenly and waits
+  for the slowest thread, so with 7 threads at least one of them is on a
+  slow core. The S25 Ultra has no slow cores: on it (all 42 copied), 4
+  threads read 62.9 and wrote 14.1 tok/s, against 69.3 and 14.8 with 6.
+  The 4-thread run started 2.6°C warmer (36.4°C); about 6 seconds more per
+  summary.
+- **Copying only 28 on the S25 Ultra halves reading:** 36.7 / 11.9 tok/s
+  with 6 threads, 31.7 / 11.3 with 4. These runs started at 37.4–37.8°C,
+  3.6°C warmer than the 42-layer runs, which accounts for part of the drop.
+  It has room for all 42, with nothing on screen killed.
+- **A whole summary's net time, on the S25 Ultra** (4 threads, batches of
+  512 as the app; a 3,000-token prompt, then 400 tokens written after it;
+  load not included): all 42 copied, 79s reading + 46s writing = 2m05s;
+  28 copied, 131s + 40s = 2m50s. The 28-layer run started 1.3°C warmer
+  (39.3°C). Writing is the whole job's time less the prompt's, measured
+  apart, so it's approximate. In a real context both are slower than
+  `llama-bench`'s defaults measure (pp512, tg128 from empty).
+- **Loading, on the S25 Ultra** (to the first token, 4 threads), read from
+  storage, and again with the file still cached: all 42 copied 11.9s /
+  7.4s; 28 copied 4.8s / 3.0s; none copied 3.5s / 2.0s. Whisper loads in
+  1.0–1.8s. Not measured on the S24.
+- **Background apps killed while loading on the S25 Ultra too:** with
+  about 3.3GB available at idle, copying all 42 killed 116 of them in 3
+  seconds, all in the background.
+
+**Decided and built (17.10.2026). Unit-tested; not yet tried in the app on a phone:**
+- **The summary model's threads: half the cores, on every phone** (from
+  three quarters): 5 on the S24 (from 7), 4 on the S25 Ultra (from 6).
+- **Whisper's stay at three quarters** (`Device.threads`; the summary
+  model's are `Device.summaryThreads`):
+  on the S25 Ultra, with whisper.cpp's own benchmark, the app's Hebrew
+  model and libraries (CPU only), 4 threads took 9.2s to encode 30 seconds
+  of audio against 6.5s with 6, and 9.4ms per decoded token against 4.75.
+  Both runs started at 39.3°C, and a second 6-thread run gave 6.1s and
+  5.0ms. A 10-minute call would take about a minute longer to transcribe.
+  Not measured on the S24.
+- **Layers, by total memory:**
+  - **Under 9GB as Android reports it** (8GB phones such as the S24; the
+    same line as `Device.memoryTight`): as many layers as free memory
+    allows when the model loads, up to 28. The rest stays in the file
+    (`Device.layersToCopy`). 28 from 2.7GB free, none at 1.8GB, in
+    proportion between: the 28-layer run started with 2.7GB free and never
+    fell below 2.15GB. The S24 at idle (2.3GB) gets 15.
+  - **Above that** (the S25 Ultra reports 11.4GB): all 42, as now.
+  - In the engine: `LlamaLib.nativeLoadCopying`, using llama.cpp's
+    per-tensor placement (`tensor_buft_overrides`, into the CPU's first
+    extra buffer type, `CPU_KLEIDIAI` here, with `use_extra_bufts` off).
+    `nativeLoad`, which Call Transcripts uses too, is unchanged.
+    `llama-bench` can't name that memory type without a patch.
+- **Kept loaded until memory is needed, on every phone** (in place of
+  `Settings.keepModelMs`'s 30 seconds):
+  - After a job, the summary model stays loaded with no time limit.
+  - While it's loaded and idle, the app checks available memory every few
+    seconds (`ActivityManager.getMemoryInfo`) and frees it below 1.5GB, the
+    line `Device.memoryTight` already uses.
+  - In the runs above, available memory didn't fall below 2.5GB on the S25
+    Ultra, or 2.2GB on the S24 with 28 layers copied. So it would stay
+    loaded on both until another app needs the room.
+  - Why: loading takes 12s on the S25 Ultra with all 42 copied, and 5s
+    with 28.
+  - Why the app has to check itself: since Android 14 (API 34), apps
+    aren't told that memory is running low ("Apps are not notified of this
+    level since API level 34"). So `TranscribeService.onTrimMemory`'s
+    `TRIM_MEMORY_RUNNING_LOW` never comes on these phones (both on Android
+    16), and until now only the 30 seconds freed it.
+  - What it can't prevent: a check every few seconds is slower than
+    Android's killer, so opening a heavy app (the camera) can still close a
+    few background apps before the model is freed.
+  - **Whisper is freed right after each use,** since it loads in 1.0–1.8s.
+    The code already does this wherever whisper is loaded: calls, live
+    calls, voice messages and voice reminders (`Pipeline.closeWhisper`).
+    Keep it that way. The S25 Ultra's app once held about 760MB while idle;
+    when looked at again it held 110MB (6MB native heap), so what that was
+    is unknown.
+- **On phones under 9GB, also: never next to the speech model.** That's in
+  the code (bug 24), not tried on the S24.
+- Then set the Play device rules (RAM) to match.
+
+## 9. Phones other than Samsung
+
+Done (17.10.2026; README "Other phones"): recordings from any maker's
+folder, who and when from many name shapes, a nameless recording matched
+to its call, and recordings shared by hand from Google's Phone app. Setup
+asks and explains per Phone app. Tried on the emulator only: no one had a
+phone of another maker, and Android's emulator runs only Google's software.
+
+What's known (research, 17.10.2026):
+- **Google's Phone app** (Pixels, and many Xiaomi, OnePlus, Motorola and
+  Nothing phones outside China): recordings stay inside it; no other app
+  can read them. It announces the recording to both sides; "Always record"
+  works for chosen numbers. Each recording has a Share button: that's the
+  way in.
+- **Makers' own dialers**, where they're on (mostly Chinese and Indian
+  models): shared folders other apps can read with the audio permission.
+  - OPPO/OnePlus/Realme: `Music/Recordings/Call Recordings/` (older:
+    `Recordings/Call Recordings/`), "name or number-yyMMddHHmm" (seen in
+    bcr-gui's issue 100), MP3.
+  - Huawei/Honor: `Sounds/CallRecord/`, "name@number_yyyyMMddHHmmss", AMR.
+  - Xiaomi: `MIUI/sound_recorder/call_rec/`, MP3; vivo: `Record/Call/`
+    ("number-date-time"); Asus: `Recordings/callrecordings/` ("Call
+    recording N" since Android 13). Their exact names: not confirmed.
+  - Whether any of them record on Israeli phones: unknown.
+
+Left:
+- One real recording from each maker's phone, to confirm the names (the
+  parser takes any time at the end; a nameless file falls back to the call).
+- An AMR recording (Huawei's) decoded on a phone: Android has the decoder,
+  but the Mac had no AMR encoder to make a test file.
+- Each maker's auto-record steps (`Recorders.howTo`) checked on its phone:
+  they're from web guides, in English; the Hebrew menu names are guessed.
+- Transcribing during the call on other recorders, if any writes AAC as
+  it goes.
+
+## 10. The look, and first start
+
+Done (17.10.2026), from the designer's screens (the "EasyLife UX and
+onboarding" canvas; README "First start" and "Screens"): the calmer look,
+three tabs (בקרוב, אנשים, משימות), fixed lists, the mic's new flows, a
+person's page with its settings in one sheet, first start in 4 screens with
+"לא עכשיו" sheets, בקרוב's first-time state, and the tour. Tried on the
+emulator, screen by screen.
+
+Left, or done differently:
+- **"לערוך" on a reminder saved by voice:** the message has only "לבטל"
+  (Android's message bar has one action); it's edited from בקרוב.
+- **A task said by voice** is confirmed in the sheet, not in a dark toast.
+- **The font:** Rubik, bundled (the canvas has Noto Sans Hebrew); the
+  name in the welcome text: EasyLife (the canvas says "focus").
+- **"כתובות מייל" as something to follow:** not possible; email comes from
+  the people followed.
+- **The rest of the screens** (all reminders, a call, a WhatsApp summary,
+  Settings) only took the new colours and section titles.
+- **Not tried on the emulator:** the mic's flows past listening (the
+  emulator has no microphone).
+
 ## Smaller ideas
 
 - **A smaller Play download:** the Hebrew speech model (810 MB) is now in an

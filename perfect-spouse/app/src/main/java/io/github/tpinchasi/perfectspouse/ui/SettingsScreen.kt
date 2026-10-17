@@ -99,7 +99,7 @@ fun SettingsScreen() {
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            SectionTitle("הכול עובד?")
+            SectionTitle("הרשאות")
             Health.Item.entries.filter { Health.applies(it) && (it != Health.Item.WHATSAPP_LINK || !Health.ok(context, it)) }.forEach { item ->
                 val ok = remember(refresh, item) { if (item == Health.Item.AUTO_RECORD) stepOk(context, SetupStep.AUTO_RECORD) else Health.ok(context, item) }
                 ListItem(
@@ -114,8 +114,8 @@ fun SettingsScreen() {
                         else -> null
                     },
                     trailingContent = {
-                        if (ok) Row { Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.tertiary); Text(" פועל") }
-                        else TextButton(onClick = { nav.fix(SetupStep.of(item)) }) { Text("לתקן") }
+                        if (ok) Text("פעיל", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else TextButton(onClick = { nav.fix(SetupStep.of(item)) }) { Text("לאפשר") }
                     },
                 )
             }
@@ -174,7 +174,7 @@ fun SettingsScreen() {
                 supportingContent = {
                     Text(
                         "מהתראות של Gmail: כל המיילים מהאנשים שלך, ומשאר השולחים רק תורים, תשלומים ומועדים. " +
-                            "לא נקראות פרסומות. שולח שלא רוצים — ״לא לקרוא יותר מ…״ בהתראה שלו.",
+                            "לא נקראות פרסומות. שולח שלא רוצים — ״להפסיק לקרוא ולמחוק״ בהתראה שלו או בדף שלו.",
                     )
                 },
                 trailingContent = {
@@ -230,6 +230,7 @@ fun SettingsScreen() {
             )
 
             SectionTitle("עזרה")
+            TextButton(onClick = { nav.startTour() }) { Text("סיור קצר באפליקציה") }
             Text("איך זה עובד", style = MaterialTheme.typography.titleSmall)
             Text(
                 "אחרי כל שיחה עם מישהו מהאנשים שבחרת, האפליקציה כותבת את השיחה ומסכמת אותה — על הטלפון עצמו. " +
@@ -284,6 +285,20 @@ fun SettingsScreen() {
 fun FixScreen(step: SetupStep) {
     val context = LocalContext.current
     val nav = LocalNav.current
+    // The three first start asks, and auto-record: the same pages (the designer's).
+    if (step in setOf(SetupStep.WHATSAPP, SetupStep.CALLS, SetupStep.AUTO_RECORD, SetupStep.NOTIFICATIONS)) {
+        BackScreen(null) { padding ->
+            androidx.compose.foundation.layout.Box(Modifier.padding(padding)) {
+                when (step) {
+                    SetupStep.WHATSAPP -> MessagesAccess(null, onDone = { nav.back() }, onSkip = { nav.back() }, inFlow = false)
+                    SetupStep.CALLS -> CallsAccess(null, onDone = { if (stepOk(context, SetupStep.AUTO_RECORD)) nav.back() else { nav.back(); nav.fix(SetupStep.AUTO_RECORD) } }, onSkip = { nav.back() }, inFlow = false)
+                    SetupStep.AUTO_RECORD -> AutoRecord(null, onDone = { nav.back() }, inFlow = false)
+                    else -> NotifyAccess(null, onDone = { nav.back() }, onSkip = { nav.back() }, inFlow = false)
+                }
+            }
+        }
+        return
+    }
     Scaffold(
         topBar = {
             TopAppBar(

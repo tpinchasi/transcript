@@ -6,9 +6,10 @@ package io.github.tpinchasi.perfectspouse
  * someone was added, are read from the phone's SMS: SmsInbox.)
  *
  * From the people the user follows: every message, into their timeline.
- * From services — a clinic, a bank, the city — only what's worth a reminder:
- * an appointment or a deadline, with a date or a time ("נקבע לך תור לד״ר
- * כהן ביום שלישי 20/10 בשעה 10:30"), never one-time codes.
+ * From services — a clinic, a bank, the city, a courier — only what's worth
+ * a reminder: an appointment, a deadline or a delivery, with a date or a time
+ * ("נקבע לך תור לד״ר כהן ביום שלישי 20/10 בשעה 10:30", "המשלוח יגיע היום"),
+ * or a parcel waiting to be picked up; never one-time codes.
  *
  * A service is a sender that isn't in the phone's contacts: a sender name
  * ("Maccabi", "מכבי"), a short code, or a number. The messaging app says
@@ -73,12 +74,23 @@ object Sms {
     private val CANCEL = Regex("""(?i)בוטל|מבוטל|ביטול|לבטל|נדחה|נדחתה|שונה\s+ה?מועד|cancel|postpone|reschedul""")
     private val DATE = Regex("""(?<![\d/.])\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?(?![\d])|(?<!\p{L})[ובלמה]?(?:מחר|היום|מחרתיים|יום\s+(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|[אבגדהו]['׳])|שבת)(?!\p{L})|(?i)\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""")
 
+    /** A delivery: "המשלוח שלך יגיע היום בין 14:00-18:00", a parcel at a
+     *  pickup point. One due that day was left out (15.10.2026). */
+    private val DELIVERY = Regex("""(?i)משלוח|חביל[הות]|שליח|דבר\s+דואר|לוקר|נקודת\s+ה?איסוף|delivery|deliver|package|parcel|courier|shipment""")
+    /** Waiting to be picked up: something to do, even with no date. */
+    private val PICKUP = Regex("""(?i)ממתי(?:ן|נה|נים|נות)|מחכ(?:ה|ים|ות)\s+לך|לאיסוף|ready\s+for\s+pickup|awaiting\s+(?:pickup|collection)""")
+
     /** Whether a service's SMS is worth a reminder: it speaks of an
-     *  appointment, a payment or a deadline, and says when — or that one
-     *  is cancelled or moved — and isn't an ad. */
-    fun worthReading(text: String): Boolean =
-        !CODE.containsMatchIn(text) && !isAd(text) && CUE.containsMatchIn(text) &&
-            (DATE.containsMatchIn(text) || TIME.containsMatchIn(text) || CANCEL.containsMatchIn(text))
+     *  appointment, a payment, a deadline or a delivery, and says when — or
+     *  that one is cancelled or moved — or of a parcel waiting to be picked
+     *  up; and isn't an ad. */
+    fun worthReading(text: String): Boolean {
+        if (CODE.containsMatchIn(text) || isAd(text)) return false
+        val delivery = DELIVERY.containsMatchIn(text)
+        return (CUE.containsMatchIn(text) || delivery) &&
+            (DATE.containsMatchIn(text) || TIME.containsMatchIn(text) || CANCEL.containsMatchIn(text)) ||
+            delivery && PICKUP.containsMatchIn(text)
+    }
 
     private val AD_MARK = Regex("""(?i)(?<!\p{L})פרסומת(?!\p{L})|\badvertisement\b""")
     private val UNSUBSCRIBE = Regex("""(?i)להסרה|להסרת|(?<!\p{L})הסר(?!\p{L})|unsubscribe|\bstop\b""")

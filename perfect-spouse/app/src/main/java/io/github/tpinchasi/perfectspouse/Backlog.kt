@@ -17,8 +17,9 @@ object Backlog {
     /** Transcribed calls of the people followed that have no summary yet. */
     private fun unsummarizedCalls(context: Context): List<Recording> {
         val s = Settings.load(context)
+        val skipped = Jobs.skipped(context)
         return Recordings.list(context).filter { r ->
-            r.contact?.let(s::contactFor) != null && Store.has(context, r) && Store.load(context, r)?.summary == null
+            r.contact?.let(s::contactFor) != null && r.id !in skipped && Store.has(context, r) && Store.load(context, r)?.summary == null
         }
     }
 

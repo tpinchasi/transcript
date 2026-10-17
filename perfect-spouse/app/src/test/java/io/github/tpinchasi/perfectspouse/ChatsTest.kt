@@ -37,6 +37,44 @@ class ChatsTest {
         assertEquals(listOf(ParsedTask("Me", "pay the invoice", null), ParsedTask("Dana", "call", at("2026-10-15T09:00:00Z"))), tasks)
     }
 
+    /** "00:00" is a day without a time: the model wrote it for a courier's "עד 13:00" (16.10.2026). */
+    @Test
+    fun midnightIsNoTime() {
+        val (_, tasks) = Chats.parseTasks("**אירועים:**\n- משלוח מ-HFD מגיע | 2026-10-16 00:00\n- מסיבה | 2026-10-17 0:00", utc)
+        assertEquals(
+            listOf(
+                ParsedTask("", "משלוח מ-HFD מגיע", at("2026-10-16T09:00:00Z"), event = true),
+                ParsedTask("", "מסיבה", at("2026-10-17T09:00:00Z"), event = true),
+            ),
+            tasks,
+        )
+    }
+
+    /** "| חוזר: כל יום שלישי": a suggestion on the reminder, not a date. */
+    @Test
+    fun saidToRepeat() {
+        val (_, tasks) = Chats.parseTasks("**תזכורות:**\n- אני: לאסוף את נועה מהחוג | 2026-10-20 17:00 | חוזר: כל יום שלישי\n- אני: לקנות חלב", utc)
+        assertEquals("week:2", tasks[0].repeat)
+        assertEquals(at("2026-10-20T17:00:00Z"), tasks[0].due)
+        assertEquals("לאסוף את נועה מהחוג", tasks[0].what)
+        assertNull(tasks[1].repeat)
+        // No day, an hour (as the model wrote it, 17.10.2026): today at that hour.
+        val (_, pills) = Chats.parseTasks("**תזכורות:**\n- אני: להזכיר לאמא לקחת את הכדור כל ערב | חוזר: כל ערב ב-21:00", utc)
+        assertEquals("day", pills[0].repeat)
+        assertEquals(java.time.LocalDate.now(utc).atTime(21, 0).toInstant(utc).toEpochMilli(), pills[0].due)
+        assertEquals(true, pills[0].timed)
+    }
+
+    /** Taken off the queue (TranscribeService.remove): not new any more, also once saved and read back. */
+    @Test
+    fun skippedMessagesArentNew() {
+        val chat = Chat("מיכל", messages = listOf(ChatMessage(10, "מיכל", "א"), ChatMessage(20, "מיכל", "ב"), ChatMessage(30, "מיכל", "ג")))
+        assertEquals(3, chat.unsummarized.size)
+        val skipped = Chat.fromJson(chat.copy(skippedTo = 20).toJson())
+        assertEquals(listOf(30L), skipped.unsummarized.map { it.time })
+        assertEquals(0L, Chat.fromJson(chat.toJson()).skippedTo)
+    }
+
     @Test
     fun noTasks() {
         assertEquals(emptyList<ParsedTask>(), Chats.parseTasks("**In short:** Hi.\n**Reminders:** None").second)

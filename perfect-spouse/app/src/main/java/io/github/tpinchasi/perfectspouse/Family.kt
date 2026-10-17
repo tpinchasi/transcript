@@ -173,7 +173,7 @@ ${lines.joinToString("\n")}
         val (_, lines) = Chats.summaryInput(group, asked, true)
         val today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd", java.util.Locale.forLanguageTag("he")))
         val (system, user) = prompt(members, group.name, today, lines.filterNot { it.startsWith("---") })
-        val reply = Summarizer(file, Device.threads(), Settings.load(context).keepModelMs).ask(system, user, maxTokens = 300)
+        val reply = Summarizer(context, file, Device.summaryThreads()).ask(system, user, maxTokens = 300)
         return parseAnswer(reply, members, lines.joinToString("\n"))
     }
 

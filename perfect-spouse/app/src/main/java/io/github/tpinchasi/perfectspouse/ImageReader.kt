@@ -1,5 +1,6 @@
 package io.github.tpinchasi.perfectspouse
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -28,11 +29,11 @@ import java.util.concurrent.CancellationException
  * Text in other scripts can't be copied as written.
  */
 class ImageReader(
+    private val context: Context,
     private val modelFile: File,
     private val visionFile: File,
-    /** At most (Device.threads); fewer while the work is gentle (Device.limit). */
+    /** At most (Device.summaryThreads); fewer while the work is gentle (Device.limit). */
     private val threads: Int,
-    private val keepMs: Long,
 ) {
     companion object {
         private const val TAG = "ImageReader"
@@ -59,7 +60,7 @@ class ImageReader(
      *  the vision part once for all of them. */
     fun read(files: List<File>, progress: (stage: String, fraction: Float) -> Unit): List<Result<String>> {
         if (!SummaryModel.loaded) progress("מתכוננים…", 0f)
-        val (h, _) = SummaryModel.acquire(modelFile)
+        val (h, _) = SummaryModel.acquire(context, modelFile)
         handle = h
         LlamaLib.nativeSetHebrewOnly(h, true)
         try {
@@ -87,7 +88,7 @@ class ImageReader(
             // The vision part is ~1GB: don't keep it with the model.
             LlamaLib.nativeFreeVision(h)
             handle = 0L
-            SummaryModel.release(keepMs)
+            SummaryModel.release(context)
         }
     }
 

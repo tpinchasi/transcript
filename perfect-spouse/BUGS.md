@@ -270,6 +270,33 @@ The group's messages from before the fix weren't saved; they can be brought in a
 
 **Fix:** each group has its own icon (a bell, a phone, chats, a battery), and a ✓ only once it's approved. Tapping a line starts the walk-through, as the button does, and the text says that "להתחיל" goes through them one by one.
 
+## 22. A tap beside the voice reminder sheet threw away the recording
+
+**Seen:** recording a voice reminder (0.7, 16.10), a tap anywhere on the screen closed the sheet, and what was said, being written down, was gone.
+
+**Cause:** the sheet closed on any tap beside it, or a swipe down, like any sheet, and closing it cancels the work.
+
+**Fix:** while it records, writes down, reads or shows what it understood, only its own buttons close it ("ביטול", "לשמור"). Writing down has a "ביטול" too now. With nothing to lose (it failed, or there's no microphone access) a tap beside it still closes it.
+
+## 23. A delivery SMS was dropped
+
+**Seen:** an SMS that a delivery arrives today wasn't listed, nor reminded of (16.10). The spam around it wasn't either, as it should be.
+
+**Cause:** a service's SMS was read only if it spoke of an appointment, a payment or a deadline (`Sms.worthReading`); deliveries weren't among them. And once read, the prompt counted no delivery as an event: tried, it was summarized, with nothing in Today.
+
+**Fix:** deliveries are read too: "משלוח", "חבילה", "שליח", "דבר דואר", a locker or a pickup point, with a day or a time; a parcel waiting to be picked up, even without one. The prompt makes a delivery coming that day an event at the start of its hours, and a parcel waiting a reminder to pick it up by its last day. A time of "00:00" from the model is now no time (it wrote that for "עד 13:00"). Tests: `SettingsTest.deliveries`. The SMS itself wasn't seen: the rule was tried on made-up ones (README).
+
+## 24. An 8GB phone lost its home screen during summaries
+
+**Seen:** on a tester's S24 (8GB, 0.8, 16.10), the wallpaper disappeared and the screen went black at times, around summaries. Reproduced on it over USB on 17.10.
+
+**Cause (confirmed 17.10.2026):** llama.cpp copies the summary model's layers into memory of its own: 2.5GB that Android can't drop, on a phone with about 2.4GB available at idle. Loading the model alone, with `llama-bench`, killed 731 processes in 5 minutes. They included the live wallpaper (`com.samsung.android.wallpaper.live`, a process of its own, which didn't come back), the home screen 8 times and the keyboard 18 times. The summary model also stayed loaded 30 seconds after a job, and calls, WhatsApp voice messages and voice reminders loaded the speech model (about 1GB) next to it, which made it worse.
+
+**Fix:**
+- On a phone with under 9GB, or under 1.5GB free, the summary model is freed before the speech model loads, in every path (`Pipeline.openWhisper`, `Device.memoryTight`).
+- Built 17.10.2026, not yet tried in the app on a phone (ROADMAP.md §8): on such phones, copy only as many layers as fit, up to 28 of the 42 (`Device.layersToCopy`, `LlamaLib.nativeLoadCopying`). With 28 copied, the S24 killed no visible app and read chats twice as fast as with all 42. On every phone, the model stays loaded until available memory falls below 1.5GB, which the app checks itself every 5 seconds (`SummaryModel`).
+- Found on the way: "free it when memory runs low" (`TranscribeService.onTrimMemory`, `TRIM_MEMORY_RUNNING_LOW`) never fires on Android 14 and later. Android stopped sending that level, so only the 30-second timer frees the model.
+
 ## Found on the way
 
 - **A weekday after its date** ("25/10/2026, יום א'"): see bug 3.

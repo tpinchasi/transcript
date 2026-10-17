@@ -1,5 +1,11 @@
 package io.github.tpinchasi.perfectspouse.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Mic
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,12 +60,13 @@ import io.github.tpinchasi.perfectspouse.Shopping
 import io.github.tpinchasi.perfectspouse.ShoppingItem
 
 /**
- * "קניות": the shopping list (Shopping), by the headlines it came with, to
- * tick off in the store. Added to by hand (a pasted list too), by voice
- * (the button), and from the people marked for it.
+ * The shopping list (Shopping), a fixed list on משימות (the designer's,
+ * 17.10.2026): by the headlines it came with, to tick off in the store; who
+ * asked, on the side. Added to by hand (a pasted list too), by voice, and
+ * from the people marked for it; what's ticked goes after a day.
  */
 @Composable
-fun ShoppingScreen(padding: PaddingValues) {
+fun ShoppingScreen(onVoice: () -> Unit) {
     val context = LocalContext.current
     val nav = LocalNav.current
     val refresh = rememberRefresh()
@@ -76,63 +83,65 @@ fun ShoppingScreen(padding: PaddingValues) {
     }
     val bought = items.count { it.bought != null }
 
-    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 96.dp)) {  // room for the voice button
-        item {
-            OutlinedTextField(
-                typed,
-                { v ->
-                    // Enter after a line typed adds it (the field takes several
-                    // lines, for a pasted list: Enter is a new line there).
-                    if (v == typed + "\n" && '\n' !in typed) add() else typed = v
-                },
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = { Text("להוסיף לרשימה") },
-                maxLines = 4,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { add() }),
-                trailingIcon = { if (typed.isNotBlank()) IconButton(onClick = ::add) { Icon(Icons.Default.Add, "להוסיף") } },
-            )
-        }
-        if (items.isEmpty()) {
+    BackScreen("רשימת קניות", actions = {
+        IconButton(onClick = onVoice) { Icon(Icons.Default.Mic, "להוסיף בקול") }
+        IconButton(onClick = {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Shopping.text(items))
+            runCatching { context.startActivity(Intent.createChooser(send, "לשלוח את הרשימה")) }
+        }, enabled = items.any { it.bought == null }) { Icon(Icons.AutoMirrored.Filled.Send, "לשלוח את הרשימה") }
+    }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
-                EmptyState(
-                    Icons.Default.ShoppingCart, "הרשימה ריקה",
-                    (
-                        if (marked.isEmpty()) "בדף של אדם (למשל בן או בת הזוג) אפשר להפעיל ״רשימת קניות״: מה שיבקשו ממך לקנות יגיע לכאן — רשימה שלמה בהודעה, או ״תקנה חלב בדרך״."
-                        else "מה ש" + marked.joinToString(" ו") { Dates.bidi(it) } + " יבקשו ממך לקנות יגיע לכאן — רשימה שלמה בהודעה, או ״תקנה חלב בדרך״."
-                        ) + " אפשר גם להוסיף כאן, בכתב או בקול.",
-                    if (marked.isEmpty()) "לבחור מישהו" to { nav.home(Tab.PEOPLE) } else null,
+                Text(
+                    "רשימה קבועה. מתמלאת לבד מבקשות כמו ״תקנה חלב בדרך״" +
+                        (if (marked.isNotEmpty()) " (מ" + marked.joinToString(" ומ") { Dates.bidi(it) } + ")" else "") +
+                        ", ומה שסימנת יורד ממנה אחרי יום.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
                 )
             }
-            return@LazyColumn
-        }
-        item {
-            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = {
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Shopping.text(items))
-                    runCatching { context.startActivity(Intent.createChooser(send, "לשלוח את הרשימה")) }
-                }, enabled = items.any { it.bought == null }) {
-                    Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.padding(end = 6.dp))
-                    Text("לשלוח")
+            if (items.isEmpty()) item {
+                Text(
+                    if (marked.isEmpty()) "הרשימה ריקה. בהגדרות של אדם (למשל בן או בת הזוג) אפשר להפעיל ״רשימת קניות״, ומה שיבקשו ממך לקנות יגיע לכאן."
+                    else "הרשימה ריקה.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                )
+            }
+            for ((section, list) in Shopping.sections(items)) {
+                if (section.isNotEmpty()) item(key = "s$section") { Caption(section, Modifier.padding(horizontal = 20.dp)) }
+                items(list, key = { it.id }) { item ->
+                    SwipeableItem(item, showFrom = section.isEmpty()) { changed() }
                 }
-                if (bought > 0) TextButton(onClick = {
+            }
+            item {
+                OutlinedTextField(
+                    typed,
+                    { v ->
+                        // Enter after a line typed adds it (the field takes several
+                        // lines, for a pasted list: Enter is a new line there).
+                        if (v == typed + "\n" && '\n' !in typed) add() else typed = v
+                    },
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                    placeholder = { Text("להוסיף פריט") },
+                    leadingIcon = { Icon(Icons.Default.Add, null) },
+                    maxLines = 4,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { add() }),
+                    trailingIcon = { if (typed.isNotBlank()) IconButton(onClick = ::add) { Icon(Icons.Default.Check, "להוסיף") } },
+                )
+            }
+            if (bought > 0) item {
+                OutlineButton("להסיר את מה שסומן ($bought)", {
                     val gone = Shopping.clearBought(context)
                     changed()
                     nav.tell(Dates.plural(gone.size, "הוסר פריט אחד", "הוסרו 2 פריטים", "הוסרו {n} פריטים")) {
                         Shopping.restore(context, gone)
                         changed()
                     }
-                }) { Text("להסיר את מה שנקנה ($bought)") }
+                }, Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             }
-        }
-        for ((section, list) in Shopping.sections(items)) {
-            if (section.isNotEmpty()) item(key = "s$section") { SectionTitle(section, Modifier.padding(horizontal = 16.dp)) }
-            items(list, key = { it.id }) { item ->
-                SwipeableItem(item, showFrom = section.isEmpty()) { changed() }
-            }
-        }
-        item {
-            SmallNoteRow("מה שסומן נעלם מהרשימה אחרי יום. החלקה הצידה מוחקת.")
+            if (items.isNotEmpty()) item { SmallNoteRow("החלקה הצידה מוחקת פריט.") }
         }
     }
 }
@@ -178,19 +187,24 @@ private fun SwipeableItem(item: ShoppingItem, showFrom: Boolean, changed: () -> 
 @Composable
 private fun ItemRow(item: ShoppingItem, showFrom: Boolean, onBought: (Boolean) -> Unit) {
     val done = item.bought != null
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).clickable { onBought(!done) }.padding(horizontal = 8.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked = done, onCheckedChange = onBought)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.background(MaterialTheme.colorScheme.background).padding(horizontal = 20.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = if (done) "לבטל את הסימון" else "לסמן") { onBought(!done) }.padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TickBox(done)
+            Spacer(Modifier.width(12.dp))
             Text(
-                styled(item.text),
-                style = MaterialTheme.typography.bodyLarge.copy(textDecoration = if (done) TextDecoration.LineThrough else null),
+                styled(item.text), Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, textDecoration = if (done) TextDecoration.LineThrough else null),
                 color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             )
-            if (showFrom && item.from.isNotEmpty() && !done) SmallNote(Dates.bidi(item.from) + " · " + Dates.ago(item.time))
+            if (showFrom && item.from.isNotEmpty() && !done) Text(
+                Dates.bidi(item.from), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp),
+            )
         }
+        Hairline()
     }
 }
 

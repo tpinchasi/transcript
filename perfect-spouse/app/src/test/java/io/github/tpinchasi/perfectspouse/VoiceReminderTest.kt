@@ -16,9 +16,10 @@ class VoiceReminderTest {
 
     @Test
     fun theThreeLines() {
-        val d = VoiceReminder.parse("מה: להתקשר לאמא\nמתי: 2026-10-16 08:00\nמי: אמא", people, "תזכיר לי מחר בשמונה להתקשר לאמא", zone)
+        // Not today's date: a morning hour already past today is the evening's (aPastHourTodayIsTheEvening).
+        val d = VoiceReminder.parse("מה: להתקשר לאמא\nמתי: 2027-03-16 08:00\nמי: אמא", people, "תזכיר לי ב-16 במרץ בשמונה להתקשר לאמא", zone)
         assertEquals("להתקשר לאמא", d.what)
-        assertEquals(at("2026-10-16T08:00"), d.due)
+        assertEquals(at("2027-03-16T08:00"), d.due)
         assertTrue(d.timed)
         assertEquals("אמא", d.person)
     }
@@ -96,5 +97,16 @@ class VoiceReminderTest {
         // Still ahead, or not today: as written.
         assertEquals(at("2026-10-15T17:00"), VoiceReminder.parse("מה: x\nמתי: 2026-10-15 17:00\nמי: 0", people, "", zone, now).due)
         assertEquals(at("2026-10-16T08:00"), VoiceReminder.parse("מה: x\nמתי: 2026-10-16 08:00\nמי: 0", people, "", zone, now).due)
+    }
+
+    /** "כל יום ראשון בשמונה", said on a Friday, the model writing today's date: the coming Sunday, repeating. */
+    @Test
+    fun saidToRepeat() {
+        val now = LocalDateTime.parse("2026-10-16T10:00").atZone(zone)
+        val d = VoiceReminder.parse("מה: להוציא את הפח\nמתי: 2026-10-16 08:00\nמי: 0", people, "תזכיר לי כל יום ראשון בשמונה להוציא את הפח", zone, now)
+        assertEquals(Repeat(Repeat.Every.WEEK, setOf(java.time.DayOfWeek.SUNDAY)), d.repeat)
+        assertEquals(at("2026-10-18T08:00"), d.due)
+        assertTrue(d.timed)
+        assertNull(VoiceReminder.parse("מה: לקנות לחם\nמתי: 0\nמי: 0", people, "תזכיר לי לקנות לחם", zone, now).repeat)
     }
 }

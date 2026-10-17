@@ -38,14 +38,28 @@ class NewRecordingJob : JobService() {
             context.getSystemService(JobScheduler::class.java).schedule(job)
         }
 
+        /** After a call (CallReceiver): a look again in 20 seconds. A recording
+         *  whose name doesn't say whose it is may have been listed before
+         *  the call was over, when it couldn't yet be told which call it is
+         *  (PhoneCalls); nothing else would bring it up again. */
+        fun afterCall(context: Context) {
+            val job = JobInfo.Builder(AFTER_CALL_ID, ComponentName(context, NewRecordingJob::class.java))
+                .setMinimumLatency(20_000)
+                .setOverrideDeadline(60_000)
+                .build()
+            context.getSystemService(JobScheduler::class.java).schedule(job)
+        }
+        const val AFTER_CALL_ID = 3
+
         /** Queue new call recordings; returns how many. */
         fun enqueuePending(context: Context): Int {
             val s = Settings.load(context)
             val all = Recordings.list(context)
             if (all.any { it.addedSec * 1000 > System.currentTimeMillis() - 3600_000 }) Health.callRecorded(context)
             if (!s.anyAuto) return 0
+            val skipped = Jobs.skipped(context)
             val pending = all.filter {
-                s.autoFor(it) && !Store.has(context, it) && !Store.forgotten(context, it) && Store.loadError(context, it) == null &&
+                s.autoFor(it) && !Store.has(context, it) && !Store.forgotten(context, it) && Store.loadError(context, it) == null && it.id !in skipped &&
                     it.id !in Jobs.queue.value && it.id != Jobs.running.value?.recordingId
             }
             if (pending.isEmpty()) return 0
@@ -92,10 +106,27 @@ class NewRecordingJob : JobService() {
         schedule(this)
         try {
             enqueuePending(this)
+            if (params.jobId == AFTER_CALL_ID) checkRecorded(this)
         } catch (e: Exception) {
             Log.e("NewRecordingJob", "enqueue failed", e)
         }
         return false
+    }
+
+    /**
+     * Another maker's recorder has no switch to read (Samsung's: CallReceiver,
+     * LiveSession): a call of over 90 seconds with someone followed that left
+     * no recording means auto-record is off, or only for some numbers. Said
+     * only where recordings did come, or the user said it's on: a phone that
+     * can't record calls at all would be told after every call.
+     */
+    private fun checkRecorded(context: Context) {
+        if (Recorders.kind(context) != Recorders.Kind.OWN) return
+        val call = PhoneCalls.calls(context).lastOrNull() ?: return
+        if (call.who == null || call.talkMs < 90_000 || System.currentTimeMillis() - call.end > 5 * 60_000) return
+        val worked = Health.recordingsSeenRecently(context) ||
+            context.getSharedPreferences("onboarding", Context.MODE_PRIVATE).getBoolean("autoRecordConfirmed", false)
+        if (worked && Recordings.list(context).none { it.addedSec * 1000 >= call.answered - 60_000 }) Health.callNotRecorded(context)
     }
 
     override fun onStopJob(params: JobParameters) = false

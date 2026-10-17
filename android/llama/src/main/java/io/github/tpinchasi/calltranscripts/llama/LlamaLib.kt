@@ -15,6 +15,10 @@ object LlamaLib {
 
     @JvmStatic private external fun nativeInit()
     @JvmStatic external fun nativeLoad(modelPath: String): Long
+    /** Like [nativeLoad], with only the first `copyLayers` layers' weights
+     *  copied into the CPU's own layout; the rest are read from the mapped
+     *  file, which Android can drop rather than kill other apps. */
+    @JvmStatic external fun nativeLoadCopying(modelPath: String, copyLayers: Int): Long
     @JvmStatic external fun nativeFree(handle: Long)
     @JvmStatic external fun nativeCancel(handle: Long)
     @JvmStatic external fun nativeCountTokens(handle: Long, text: ByteArray): Int

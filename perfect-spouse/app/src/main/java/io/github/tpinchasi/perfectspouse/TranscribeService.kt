@@ -23,6 +23,11 @@ class TranscribeService : Service() {
         private const val TAG = "TranscribeService"
         private const val ACTION_ENQUEUE = "enqueue"
         private const val ACTION_CANCEL = "cancel"
+        /** Stop the job being done now; the rest goes on. */
+        private const val ACTION_STOP = "stop"
+        /** Take calls (EXTRA_IDS) and chats (EXTRA_KEYS: ChatJob.key) off the queue. */
+        private const val ACTION_REMOVE = "remove"
+        private const val EXTRA_KEYS = "keys"
         private const val EXTRA_IDS = "ids"
         private const val EXTRA_SUMMARY_ONLY = "summary_only"
         private const val EXTRA_NAMES_ONLY = "names_only"
@@ -40,9 +45,6 @@ class TranscribeService : Service() {
         const val CHANNEL_ALERT = "alert"
         const val CHANNEL_HEALTH = "health"
         private const val NOTIF_PROGRESS = 1
-        /** While the summary model is kept loaded with nothing to do: check
-         *  for new work this often. */
-        private const val IDLE_POLL_MS = 1000L
         /** The ongoing notification's text when there's nothing more to say. */
         private const val WORKING = "פועל ברקע"
         /** Background work (Jobs.background): a pause after each piece, and
@@ -109,8 +111,25 @@ class TranscribeService : Service() {
             )
         }
 
+        /** Stops everything: the job being done and the queue. None of it is
+         *  picked up again by itself (Jobs.skipped, Chat.skippedTo). */
         fun cancel(context: Context) {
             context.startService(Intent(context, TranscribeService::class.java).setAction(ACTION_CANCEL))
+        }
+
+        /** Stops the job being done now, which isn't picked up again by itself; the rest goes on. */
+        fun stop(context: Context) {
+            context.startService(Intent(context, TranscribeService::class.java).setAction(ACTION_STOP))
+        }
+
+        /** Takes calls and chats (by ChatJob.key) off the queue; they aren't picked up again by themselves. */
+        fun remove(context: Context, ids: List<Long>, keys: List<String> = emptyList()) {
+            context.startService(
+                Intent(context, TranscribeService::class.java)
+                    .setAction(ACTION_REMOVE)
+                    .putExtra(EXTRA_IDS, ids.toLongArray())
+                    .putExtra(EXTRA_KEYS, keys.toTypedArray()),
+            )
         }
 
         fun createChannels(context: Context) {
@@ -148,23 +167,22 @@ class TranscribeService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    /** Memory is short: free the summary model now rather than when its time is up. */
+    /** Memory is short: free the summary model once it's idle. Since Android
+     *  14 only TRIM_MEMORY_BACKGROUND gets here of these (the app leaving
+     *  view isn't one); SummaryModel watches free memory itself. */
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) {
-            SummaryModel.keepUntil = 0
-            SummaryModel.freeIfIdle()
-        }
+        if (level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) SummaryModel.freeWhenIdle()
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        SummaryModel.keepUntil = 0
-        SummaryModel.freeIfIdle()
+        SummaryModel.freeWhenIdle()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Device.watch(this)
         createChannels(this)
         try {
             startForeground(
@@ -193,6 +211,9 @@ class TranscribeService : Service() {
                     }
                     if (intent.getBooleanExtra(EXTRA_AUTO, false)) {
                         Jobs.autoQueued.value = Jobs.autoQueued.value + ids
+                    } else {
+                        // Asked for: no longer one the user took off.
+                        Jobs.unskip(this, ids)
                     }
                     // Asked for now (e.g. "לסכם עכשיו" on a call that was waiting its turn): not background any more.
                     Jobs.background.value =
@@ -221,15 +242,27 @@ class TranscribeService : Service() {
                     if (!job.background) hurry()
                 }
                 ACTION_CANCEL -> {
+                    skip(Jobs.queue.value, Jobs.chats.value)
                     Jobs.queue.value = emptyList()
                     Jobs.chats.value = emptyList()
                     Jobs.summaryOnly.value = emptySet()
                     Jobs.namesOnly.value = emptySet()
                     Jobs.background.value = emptySet()
-                    pipeline?.cancel()
-                    summarizer?.cancel()
-                    imageReader?.cancel()
-                    SummaryModel.keepUntil = 0  // and free the summary model
+                    stopCurrent()
+                    SummaryModel.freeWhenIdle()  // and free the summary model
+                }
+                ACTION_STOP -> stopCurrent()
+                ACTION_REMOVE -> {
+                    val ids = intent.getLongArrayExtra(EXTRA_IDS)?.toSet().orEmpty()
+                    val keys = intent.getStringArrayExtra(EXTRA_KEYS)?.toSet().orEmpty()
+                    val chats = Jobs.chats.value.filter { it.key in keys }
+                    skip(ids.filter { it in Jobs.queue.value }, chats)
+                    Jobs.queue.value = Jobs.queue.value - ids
+                    Jobs.chats.value = Jobs.chats.value - chats.toSet()
+                    Jobs.summaryOnly.value = Jobs.summaryOnly.value - ids
+                    Jobs.namesOnly.value = Jobs.namesOnly.value - ids
+                    Jobs.background.value = Jobs.background.value - ids
+                    Jobs.autoQueued.value = Jobs.autoQueued.value - ids
                 }
             }
             if (!workerRunning) {
@@ -238,6 +271,27 @@ class TranscribeService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    /** What the user stopped or took off the queue isn't picked up again by
+     *  itself: calls (Jobs.skip), and a chat's messages up to the job's end. */
+    private fun skip(ids: Collection<Long>, chats: Collection<Jobs.ChatJob>) {
+        Jobs.skip(this, ids.filter { it >= 0 })
+        val now = System.currentTimeMillis()
+        // A "לסכם מחדש" stopped: what it took away is back, and its messages
+        // are summarized as they were. Otherwise they're left unsummarized.
+        for (c in chats) c.chat?.let { if (!Chats.undoRedo(this, it)) Chats.skip(this, it, minOf(c.until, now)) }
+    }
+
+    /** Stops the job being done now (not a call going on: that one isn't shown to stop). */
+    private fun stopCurrent() {
+        when (val job = Jobs.current.value) {
+            is Long -> skip(listOf(job), emptyList())
+            is Jobs.ChatJob -> skip(emptyList(), listOf(job))
+        }
+        pipeline?.cancel()
+        summarizer?.cancel()
+        imageReader?.cancel()
     }
 
     /**
@@ -257,17 +311,15 @@ class TranscribeService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CallTranscripts:transcribe")
             .apply { setReferenceCounted(false) }
         wakeLock.acquire(6 * 60 * 60 * 1000L)
-        var idleShownUntil = 0L
         try {
             var waitShown: Jobs.Work? = null
             while (true) {
                 // A call going on now, call recordings, then WhatsApp chats;
                 // what was brought in from before (Jobs.background) after
-                // all that, gently. With nothing left, wait while the summary
-                // model is kept loaded.
-                val job: Any? = synchronized(Jobs) {
-                    Jobs.next(::backgroundReady) ?: if (SummaryModel.warm()) null else run {
-                        SummaryModel.freeIfIdle()
+                // all that, gently. With nothing left, stop: the summary model
+                // stays loaded without the service (SummaryModel).
+                val job: Any = synchronized(Jobs) {
+                    Jobs.next(::backgroundReady) ?: run {
                         workerRunning = false
                         Jobs.running.value = null
                         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -288,24 +340,15 @@ class TranscribeService : Service() {
                     continue
                 }
                 waitShown = null
-                if (job == null) {
-                    // Waiting costs no CPU: let the phone sleep meanwhile.
-                    wakeLock.release()
-                    Jobs.running.value = null
-                    if (idleShownUntil != SummaryModel.keepUntil) {
-                        idleShownUntil = SummaryModel.keepUntil
-                        getSystemService(NotificationManager::class.java).notify(NOTIF_PROGRESS, modelLoadedNotification(idleShownUntil))
-                    }
-                    Thread.sleep(IDLE_POLL_MS)
-                    continue
-                }
                 wakeLock.acquire(6 * 60 * 60 * 1000L)
-                idleShownUntil = 0L
                 val gentle = if (job is Jobs.ChatJob) job.background else synchronized(Jobs) { job in Jobs.background.value }
                 Device.gentleThread = if (gentle) Thread.currentThread() else null
+                Jobs.currentSince.value = SystemClock.elapsedRealtime()
+                Jobs.current.value = job
                 try {
                     runJob(job)
                 } finally {
+                    Jobs.current.value = null
                     Device.gentleThread = null
                     if (gentle) {
                         backgroundEndedAt = SystemClock.elapsedRealtime()
@@ -581,7 +624,7 @@ class TranscribeService : Service() {
             Chats.updateMessage(this, name, m) { it.copy(media = it.media!!.copy(error = "לא הצלחנו לראות את הסרטון")) }
         }
         if (readable.isEmpty()) return
-        val r = ImageReader(model, vision, Device.threads(), settings.keepModelMs)
+        val r = ImageReader(this, model, vision, Device.summaryThreads())
         imageReader = r
         try {
             val results = r.read(readable.map { (_, m) -> frames[m] ?: java.io.File(Chats.mediaDir(this), m.media!!.file!!) }, progress)
@@ -618,7 +661,7 @@ class TranscribeService : Service() {
         // A group about family members: what's for them is the user's.
         val family = if (chat.group) Family.of(this, name) else emptyList()
         val (header, lines) = Chats.summaryInput(chat, messages, hebrew, profile.about, open, MyVoice.load(this).name, profile.shopping, Family.describe(family))
-        val s = Summarizer(modelFile, Device.threads(), settings.keepModelMs)
+        val s = Summarizer(this, modelFile, Device.summaryThreads())
         summarizer = s
         val r = s.summarizeChat(header, lines, hebrew, profile.focus, profile.remind, progress, changes = open.isNotEmpty(), group = chat.group)
         val (text, read) = Chats.parseTasks(r.text)
@@ -660,7 +703,7 @@ class TranscribeService : Service() {
      */
     private fun watchChat(chat: Chat, messages: List<ChatMessage>, profile: ContactProfile, modelFile: java.io.File, settings: Settings, progress: (String, Float) -> Unit) {
         val (_, lines) = Chats.summaryInput(chat, messages, true, profile.about, emptyList(), MyVoice.load(this).name)
-        val s = Summarizer(modelFile, Device.threads(), settings.keepModelMs)
+        val s = Summarizer(this, modelFile, Device.summaryThreads())
         summarizer = s
         val t0 = SystemClock.elapsedRealtime()
         val found = Watch.ask(s, profile.focus, chat, lines) { f -> progress("מחפשים את מה שביקשת לדעת…", f) }
@@ -749,7 +792,7 @@ class TranscribeService : Service() {
 
     /** A service's SMS or email (a clinic's appointment) became reminders:
      *  say what was added, and when they'll be reminded — nothing if nothing
-     *  was; with "לא לקרוא יותר מ…", to block the sender (BlockSender). */
+     *  was; with "להפסיק לקרוא ולמחוק", to stop reading the sender and delete what was kept (BlockSender). */
     private fun notifyServiceDone(
         chat: String, added: List<ChatTask>, all: List<ChatTask>, open: PendingIntent, changed: List<String> = emptyList(), email: Boolean = false,
     ) {
@@ -774,7 +817,7 @@ class TranscribeService : Service() {
             .setStyle(Notification.BigTextStyle().bigText((added.map { "נוסף: " + line(it) } + changed + text).joinToString("\n")))
             .setAutoCancel(true)
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "לא לקרוא יותר מ-" + Dates.bidi(chat), block).build())
+            .addAction(Notification.Action.Builder(null, "להפסיק לקרוא ולמחוק", block).build())
             .build()
         getSystemService(NotificationManager::class.java).notify(id, n)
     }
@@ -801,7 +844,7 @@ class TranscribeService : Service() {
         var changes = emptyList<Change>()
         if (!force && !settings.summaries) return changes
         val modelFile = Models.summaryModelFile(this) ?: return changes
-        val s = Summarizer(modelFile, Device.threads(), settings.keepModelMs)
+        val s = Summarizer(this, modelFile, Device.summaryThreads())
         summarizer = s
         try {
             // The contact's About text, and their reminders list (Chats), by
@@ -843,6 +886,15 @@ class TranscribeService : Service() {
         return changes
     }
 
+    /** "מה קורה עכשיו" (ui/WorkScreen.kt). */
+    private fun openWorkIntent(): PendingIntent = PendingIntent.getActivity(
+        this, 2,
+        Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(MainActivity.EXTRA_WORK, true),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     private fun openAppIntent(recording: Recording?): PendingIntent {
         val intent = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -852,11 +904,6 @@ class TranscribeService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }
-
-    /** Nothing to do for a moment, the summary model kept loaded for the
-     *  next job: shown like any other work, nothing to act on. */
-    @Suppress("UNUSED_PARAMETER")
-    private fun modelLoadedNotification(until: Long): Notification = progressNotification(WORKING, null, 0f)
 
     private fun progressNotification(stage: String, title: String?, fraction: Float): Notification {
         val cancel = PendingIntent.getService(
@@ -870,8 +917,8 @@ class TranscribeService : Service() {
             .setContentText(stage)
             .apply { if (stage != WORKING) setProgress(100, (fraction * 100).toInt(), fraction == 0f) }
             .setOngoing(true)
-            .setContentIntent(openAppIntent(null))
-            .addAction(Notification.Action.Builder(null, "לעצור", cancel).build())
+            .setContentIntent(openWorkIntent())
+            .addAction(Notification.Action.Builder(null, "לעצור הכול", cancel).build())
             .build()
     }
 
