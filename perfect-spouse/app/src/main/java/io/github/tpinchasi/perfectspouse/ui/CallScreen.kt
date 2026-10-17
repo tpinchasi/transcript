@@ -246,7 +246,7 @@ fun CallScreen(fileName: String) {
             val todo = d.tasks.filter { !it.event && Chats.eventOf(it, d.tasks) == null }
             val events = d.tasks.filter { it.event }
             if (todo.isNotEmpty()) {
-                item { SectionTitle("תזכורות מהשיחה") }
+                item { SectionTitle("לעשות") }
                 items(todo, key = { "t${it.id}" }) { task ->
                     ReminderRow(People.Item(d.person, task, "בשיחה"), d.owner, { on -> markDone(context, nav, d.person, task, on) },
                         { sheet = People.Item(d.person, task, "בשיחה") }, showPerson = false)
@@ -301,7 +301,7 @@ fun CallScreen(fileName: String) {
                                     Text("${formatTime(position)} / ${formatTime(t.duration)}", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
-                            SmallNote("לגעת במשפט כדי לשמוע אותו · לגעת בשם כדי לשנות אותו")
+                            SmallNote("ללחוץ על משפט כדי לשמוע אותו · ללחוץ על שם כדי לשנות אותו")
                         } else {
                             SmallNote("ההקלטה נמחקה מהטלפון; מה שנכתב בשיחה נשאר כאן.")
                         }
@@ -440,7 +440,7 @@ private fun SpeakerDialog(t: Transcript, r: Recording, i: Int, person: String, o
         confirmButton = {
             if (!other.isNullOrBlank() && !learning) TextButton(onClick = {
                 save(t.copy(speakers = t.speakers.toMutableList().also { it[i] = other!!.trim() }))
-            }) { Text("לשמור") }
+            }) { Text("שמירה") }
         },
         dismissButton = { if (!learning) TextButton(onClick = onDismiss) { Text("ביטול") } },
     )

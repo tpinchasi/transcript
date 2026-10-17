@@ -81,7 +81,7 @@ class MessageListener : NotificationListenerService() {
         super.onListenerDisconnected()
         if (connected === this) connected = null
         if (Settings.load(this).anyAuto && !Health.ok(this, Health.Item.WHATSAPP)) {
-            Health.notifyProblem(this, Health.Item.WHATSAPP, "ההודעות מוואטסאפ, SMS ו-Gmail לא מגיעות", "לגעת כדי לתקן — לוקח חצי דקה")
+            Health.notifyProblem(this, Health.Item.WHATSAPP, "ההודעות מוואטסאפ, SMS ומייל לא מגיעות", "ללחוץ כדי לאפשר שוב — לוקח חצי דקה")
         }
     }
 
@@ -180,6 +180,8 @@ class MessageListener : NotificationListenerService() {
         val mail = Mail.read(sbn) ?: return
         val settings = Settings.load(this)
         val person = settings.contactFor(mail.sender)
+        // The name, to follow them by from "להוסיף".
+        if (person == null) Chats.emailSaw(this, mail.sender)
         val message = ChatMessage(mail.time, mail.sender, mail.text, email = true)
         // What was decided, never what the email says.
         val added = when {
@@ -250,7 +252,7 @@ class MessageListener : NotificationListenerService() {
         if (added.any { it.voice != null || it.media != null } && !WhatsAppFolder.canRead(this)) {
             Health.notifyProblem(
                 this, Health.Item.FILES, "הודעה קולית ממתינה",
-                "כדי לשמוע אותה (ולקרוא תמונות ומסמכים) צריך לאשר גישה לקבצים.",
+                "כדי לשמוע אותה (ולקרוא תמונות ומסמכים) צריך לאפשר גישה לקבצים.",
             )
         }
         if (settings.whatsAppAutoSummary) {

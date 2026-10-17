@@ -143,7 +143,7 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
                 val failed = left <= 0 || pairError != null
                 Text("להקליד את הקוד בוואטסאפ", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "הקוד מקשר את הוואטסאפ של ${Dates.bidi(WhatsAppLink.display(codeFor))}, ומקלידים אותו בוואטסאפ בטלפון הזה. " +
+                    "הקוד מחבר את הוואטסאפ של ${Dates.bidi(WhatsAppLink.display(codeFor))}, ומקלידים אותו בוואטסאפ בטלפון הזה. " +
                         "אם זה לא המספר שלך בוואטסאפ — ״לשנות את המספר״ למטה.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -158,7 +158,7 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
                     Text(
                         when {
                             pairError == WhatsAppLink.DROPPED -> "וואטסאפ סגר את החיבור לפני שהקוד הוקלד."
-                            pairError != null -> "הקישור לא הצליח ($pairError)."
+                            pairError != null -> "החיבור לא הצליח ($pairError)."
                             else -> "הקוד כבר לא בתוקף."
                         },
                         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
@@ -178,7 +178,7 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
                             Text("בוואטסאפ:", style = MaterialTheme.typography.titleSmall)
                             PAIR_STEPS.forEachIndexed { i, step -> Text("${i + 1}. $step", style = MaterialTheme.typography.bodyLarge) }
                             Text(
-                                "אם וואטסאפ מציג התראה ״יש להזין קוד כדי לקשר מכשיר חדש״, אפשר לגעת בה במקום שלבים 1 ו-2.",
+                                "אם וואטסאפ מציג התראה ״יש להזין קוד כדי לקשר מכשיר חדש״, אפשר ללחוץ עליה במקום שלבים 1 ו-2.",
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -236,7 +236,7 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
 
 /** Where the code goes, in WhatsApp's own words (Hebrew WhatsApp 2.26). */
 private val PAIR_STEPS = listOf(
-    "⋮ (למעלה) ← ״מכשירים מקושרים״ ← ״קישור מכשיר״. וואטסאפ יבקש לפתוח את נעילת הטלפון.",
+    "⋮ למעלה ← ״מכשירים מקושרים״ ← ״קישור מכשיר״. וואטסאפ יבקש לפתוח את נעילת הטלפון.",
     "במסך הסריקה שנפתח, למטה: ״קישור באמצעות מספר הטלפון במקום זאת״.",
     "להדביק את הקוד (לחיצה ארוכה ← הדבקה) או להקליד אותו, ולחזור לכאן.",
 )

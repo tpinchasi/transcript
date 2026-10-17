@@ -710,6 +710,19 @@ object Chats {
 
     private fun smsPrefs(context: Context) = context.getSharedPreferences("sms_seen", Context.MODE_PRIVATE)
 
+    /** Who emailed lately, by the name Gmail shows (no address in its
+     *  notifications), the latest first: to follow from "להוסיף". Names only. */
+    fun emailSeen(context: Context): List<String> =
+        emailPrefs(context).all.entries.sortedByDescending { it.value as? Long ?: 0 }.map { it.key }
+
+    fun emailSaw(context: Context, name: String) {
+        val e = emailPrefs(context).edit().putLong(name, System.currentTimeMillis())
+        emailSeen(context).drop(MAX_SEEN).forEach { e.remove(it) }
+        e.apply()
+    }
+
+    private fun emailPrefs(context: Context) = context.getSharedPreferences("email_seen", Context.MODE_PRIVATE)
+
     /** Whether `name` is a WhatsApp group (from its notifications). */
     fun isGroup(context: Context, name: String): Boolean =
         groups(context).getBoolean(name, false) || load(context, name)?.group == true
@@ -1385,6 +1398,25 @@ object Chats {
             return there >= 2 && there > 2 * shared(w, others)
         }
         return tasks.filterNot { t -> from(t, sentMedia) || ((t.event || Reminders.isMine(t.who, owner)) && from(t, sent)) }
+    }
+
+    /**
+     * A call's `tasks` without the owner's own: what I say on a call (asking
+     * someone, or saying something needs doing) is background, not mine to
+     * do, as what I send is (withoutSent; 17.10.2026). Gone: my reminders
+     * whose words are from what I said rather than the other side. Events
+     * stay: one agreed on is both sides'. Needs the speaker that's me, `me`
+     * as the transcript names them (MyVoice); without it, only the prompt says so.
+     */
+    fun withoutSaid(tasks: List<ParsedTask>, segments: List<Segment>, speakers: List<String>, me: String): List<ParsedTask> {
+        val i = speakers.indexOf(me).takeIf { me.isNotBlank() && it >= 0 } ?: return tasks
+        val said = stems(segments.filter { it.speaker == i }.joinToString(" ") { it.text })
+        val others = stems(segments.filter { it.speaker != null && it.speaker != i }.joinToString(" ") { it.text })
+        return tasks.filterNot { t ->
+            val w = stems(t.what)
+            val there = shared(w, said)
+            !t.event && Reminders.isMine(t.who, me) && there >= 2 && there > 2 * shared(w, others)
+        }
     }
 
     fun parseTasks(reply: String, zone: ZoneId = ZoneId.systemDefault()): Pair<String, List<ParsedTask>> {

@@ -129,7 +129,7 @@ fun MessagesScreen(name: String, to: Long) {
                 }
                 val todo = tasks.filter { !it.event && Chats.eventOf(it, c.tasks) == null }
                 if (todo.isNotEmpty()) {
-                    item { SectionTitle("תזכורות") }
+                    item { SectionTitle("לעשות") }
                     items(todo, key = { "t${it.id}" }) { t ->
                         ReminderRow(People.Item(name, t, Chats.via(chat, t)), owner, { on -> markDone(context, nav, name, t, on) }, { sheet = People.Item(name, t, Chats.via(chat, t)) }, showPerson = false)
                     }
@@ -192,8 +192,8 @@ private fun MessageView(m: ChatMessage, refresh: Int, playing: Boolean, onPlay: 
         }
         val needFiles: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SmallNote("כדי לשמוע ולקרוא קבצים צריך לאשר גישה לקבצים.")
-                TextButton(onClick = { nav.fix(SetupStep.FILES) }) { Text("לאשר") }
+                SmallNote("כדי לשמוע ולקרוא קבצים צריך לאפשר גישה לקבצים.")
+                TextButton(onClick = { nav.fix(SetupStep.FILES) }) { Text("לאפשר") }
             }
         }
         m.media?.let { d ->

@@ -52,6 +52,7 @@ import io.github.tpinchasi.perfectspouse.Health
 import io.github.tpinchasi.perfectspouse.Jobs
 import io.github.tpinchasi.perfectspouse.Models
 import io.github.tpinchasi.perfectspouse.MyVoice
+import io.github.tpinchasi.perfectspouse.WhatsAppLink
 import io.github.tpinchasi.perfectspouse.People
 import io.github.tpinchasi.perfectspouse.Reminders
 import io.github.tpinchasi.perfectspouse.Settings
@@ -74,6 +75,8 @@ private data class SoonData(
     /** The user's tasks: no day and time (TasksScreen). */
     val openTasks: Int = 0,
     val missing: List<Health.Item> = emptyList(),
+    /** WhatsApp read directly, not linked nor turned down: offered here, it was only in Settings. */
+    val offerWhatsApp: Boolean = false,
     /** A call has "דובר 1" in it and the app doesn't know the user's voice. */
     val offerVoice: Boolean = false,
     val tourSeen: Boolean = true,
@@ -112,6 +115,8 @@ private fun load(context: android.content.Context): SoonData {
         later = dated.count { whenOf(it)!! >= start(today.plusDays(8)) },
         openTasks = items.count { !it.task.event && it.task.due == null },
         missing = missing,
+        offerWhatsApp = !WhatsAppLink.linked(context) && !WhatsAppLink.declined(context) &&
+            listOf("com.whatsapp", "com.whatsapp.w4b").any { runCatching { context.packageManager.getPackageInfo(it, 0) }.isSuccess },
         offerVoice = !voice.hasVoice && !context.getSharedPreferences("onboarding", 0).getBoolean("voiceOfferDismissed", false) &&
             People.news(context, since = now - 7 * DAY_MS).any { it is People.Entry.Call && it.transcript?.speakers?.any { s -> s.startsWith("Speaker ") } == true },
         tourSeen = context.getSharedPreferences("onboarding", 0).getBoolean("tourSeen", false),
@@ -132,8 +137,8 @@ fun greeting(name: String): String {
 
 /** The three things first start asks (OnboardingScreen), as one question each. */
 private val ASKS = mapOf(
-    Health.Item.WHATSAPP to "שנאסוף הודעות מוואטסאפ, SMS ומייל?",
-    Health.Item.RECORDINGS to "שנתחיל לסכם שיחות?",
+    Health.Item.WHATSAPP to "שננטר הודעות וואטסאפ ו-SMS?",
+    Health.Item.RECORDINGS to "שנתחיל לסכם שיחות רלוונטיות?",
     Health.Item.NOTIFICATIONS to "שנשלח לך תזכורות על אירועים?",
     Health.Item.BATTERY to "שהסיכומים יקרו לבד, גם ברקע?",
     Health.Item.FILES to "שנקרא גם הודעות קוליות ותמונות?",
@@ -189,14 +194,16 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
 
         // Something missing: one line each, the three first start asks
         // first. What stopped working (auto-record off, WhatsApp unlinked)
-        // says so, with "לתקן".
+        // says so, with "לאפשר" (WhatsApp unlinked: "לחבר").
         val lines = data.missing.sortedBy { if (it in ASKS.keys.take(3)) 0 else 1 }.take(3)
-        if (lines.isNotEmpty()) item {
+        if (lines.isNotEmpty() || data.offerWhatsApp) item {
             Column(Modifier.padding(horizontal = 20.dp)) {
                 lines.forEach { m ->
                     ASKS[m]?.let { QuietLine(it, "לאפשר", { fix(m) }) }
-                        ?: QuietLine(Health.problem(context, m), "לתקן", { fix(m) })
+                        ?: QuietLine(Health.problem(context, m), if (m == Health.Item.WHATSAPP_LINK) "לחבר" else "לאפשר", { fix(m) })
                 }
+                // Its screen says what it gives and risks; "לדלג" there turns it down.
+                if (data.offerWhatsApp) QuietLine("שנקרא גם את מה שענית בוואטסאפ, וצ׳אטים מושתקים?", "לחבר", { nav.fix(SetupStep.WHATSAPP_LINK) })
             }
         }
         status?.takeIf { !it.ready }?.let { s -> item { DownloadLine(s, Modifier.padding(horizontal = 20.dp)) { Models.allowMobileData(context) } } }
@@ -221,9 +228,9 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp).tourTarget(TourSpot.SOON_LIST), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.EventNote, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.outline)
-                    Text("אין כלום בימים הקרובים", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                    Text("עוד אין כאן משימות או תזכורות", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                     Text(
-                        "תזכורות ואירועים מהשיחות וההודעות יופיעו כאן. אפשר גם להוסיף תזכורת בקול, בכפתור המיקרופון.",
+                        "בינתיים אפשר להוסיף תזכורת בקול, בכפתור המיקרופון.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                     )
                 }
@@ -380,7 +387,7 @@ private fun FirstSteps(data: SoonData, status: Models.Status?) {
             Text("מה כדאי לעשות עכשיו?", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
             Text("להגדיר אנשי קשר רלוונטיים", style = MaterialTheme.typography.titleMedium.copy(fontSize = 19.sp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(top = 4.dp))
             Text(
-                "אנשי קשר וקבוצות וואטסאפ שחשוב לך שנעקוב אחריהם. רק מהם נאסוף.",
+                "אנשי קשר, קבוצות וואטסאפ, כתובות מייל שחשוב לך שננטר",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
             )
             PrimaryButton("להגדיר עכשיו", { nav.choosePeople() }, Modifier.padding(top = 14.dp))
@@ -388,7 +395,7 @@ private fun FirstSteps(data: SoonData, status: Models.Status?) {
         Spacer(Modifier.size(12.dp))
         status?.takeIf { !it.ready }?.let { s -> DownloadLine(s) { Models.allowMobileData(context) } }
         listOf(
-            Triple(Health.Item.WHATSAPP, Icons.Default.Forum, "הודעות WhatsApp, SMS ומייל"),
+            Triple(Health.Item.WHATSAPP, Icons.Default.Forum, "הודעות וואטסאפ, SMS ומייל"),
             Triple(Health.Item.RECORDINGS, Icons.Default.Call, "שיחות מוקלטות"),
             Triple(Health.Item.NOTIFICATIONS, Icons.Default.Notifications, "תזכורות"),
         ).forEach { (item, icon, title) ->
@@ -399,14 +406,14 @@ private fun FirstSteps(data: SoonData, status: Models.Status?) {
             Icon(Icons.Default.EventNote, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.outline)
             Text("משימות ואירועים יופיעו כאן", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             Text(
-                "בינתיים אין כאן כלום…\nתכל׳ס, אנחנו מקנאים בך", style = MaterialTheme.typography.bodySmall,
+                "בינתיים אין כאן כלום...\nתכל׳ס, אנחנו מקנאים בך", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp),
             )
         }
     }
 }
 
-/** A permission's line on first start's end: on, or "להפעיל". */
+/** A permission's line on first start's end: on, or "לאפשר". */
 @Composable
 private fun StatusRow(icon: ImageVector, title: String, on: Boolean, skipped: Boolean, onFix: () -> Unit) {
     Column {
@@ -419,7 +426,7 @@ private fun StatusRow(icon: ImageVector, title: String, on: Boolean, skipped: Bo
             }
             if (on) Text("פעיל", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else Text(
-                "להפעיל", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary,
+                "לאפשר", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.clickable(onClick = onFix).padding(vertical = 8.dp),
             )
         }

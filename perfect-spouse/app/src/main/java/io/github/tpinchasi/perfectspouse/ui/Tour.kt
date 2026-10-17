@@ -62,11 +62,11 @@ class TourStep(val spot: TourSpot, val tab: Tab, val title: String, val body: St
 
 /** The designer's five steps (Tour1–5). */
 val TOUR = listOf(
-    TourStep(TourSpot.SOON_LIST, Tab.SOON, "בקרוב", "תזכורות ואירועים עם יום ושעה יופיעו כאן, לפי ימים: היום, מחר והשבוע."),
-    TourStep(TourSpot.OPEN_TASKS, Tab.SOON, "משימות פתוחות", "משימות בלי יום ושעה מחכות לך בטאב משימות. לוחצים כאן כדי לראות את כולן."),
-    TourStep(TourSpot.VOICE, Tab.SOON, "תזכורת או משימה בקול", "פשוט מדברים, ואנחנו ניצור את המשימה או התזכורת."),
-    TourStep(TourSpot.PEOPLE_LIST, Tab.PEOPLE, "אנשים", "האנשים וקבוצות הוואטסאפ שבחרת יופיעו כאן. כדי להוסיף עוד, לוחצים על ״להוסיף״."),
-    TourStep(TourSpot.TASKS_LIST, Tab.TASKS, "משימות", "משימות בלי מועד, ורשימות קבועות כמו רשימת הקניות."),
+    TourStep(TourSpot.SOON_LIST, Tab.SOON, "בקרוב", "תזכורות עם יום ושעה יופיעו כאן."),
+    TourStep(TourSpot.OPEN_TASKS, Tab.SOON, "משימות פתוחות", "משימות בלי תאריך ושעה מוגדרים מחכות לך בטאב משימות. לוחצים כאן כדי לראות את כולן."),
+    TourStep(TourSpot.VOICE, Tab.SOON, "יצירת תזכורת או משימה בהקלטה קולית", "פשוט מדברים ואנחנו ניצור את המשימה או התזכורת הרלוונטית עבורך."),
+    TourStep(TourSpot.PEOPLE_LIST, Tab.PEOPLE, "אנשים", "אנשים, קבוצות וואטסאפ ומיילים שבחרת לעקוב אחריהם יופיעו כאן. להגדרת אנשי קשר נוספים, לוחצים על ׳להוסיף׳ ומגדירים."),
+    TourStep(TourSpot.TASKS_LIST, Tab.TASKS, "משימות", "משימות בלי מועד, ורשימות קבועות כמו רשימת קניות."),
 )
 
 /**

@@ -69,10 +69,10 @@ class ChatSummaryJob : JobService() {
                 .setSmallIcon(R.drawable.ic_notification)
                 .setColor(context.getColor(R.color.launcher_bg))
                 .setContentTitle("הודעות חדשות · " + Dates.bidi(chat))
-                .setContentText("לגעת כדי לסכם.")
+                .setContentText("ללחוץ כדי לסכם.")
                 .setAutoCancel(true)
                 .setContentIntent(PendingIntent.getActivity(context, chat.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE))
-                .addAction(Notification.Action.Builder(null, "לאשר עבודה ברקע", Health.batteryIntent(context)).build())
+                .addAction(Notification.Action.Builder(null, "לאפשר עבודה ברקע", Health.batteryIntent(context)).build())
                 .build()
             context.getSystemService(NotificationManager::class.java).notify(3_000_000 + (chat.hashCode() and 0xFFFF), n)
         }

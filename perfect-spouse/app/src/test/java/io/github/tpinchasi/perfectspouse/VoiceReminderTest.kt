@@ -109,4 +109,15 @@ class VoiceReminderTest {
         assertTrue(d.timed)
         assertNull(VoiceReminder.parse("מה: לקנות לחם\nמתי: 0\nמי: 0", people, "תזכיר לי לקנות לחם", zone, now).repeat)
     }
+
+    @Test
+    fun aShortRecordingsWindow() {
+        // Its length and 5 seconds, at 50 per second.
+        assertEquals(150 + 250, VoiceReminder.window(3 * 16000))
+        assertEquals(114 + 250, VoiceReminder.window(36219))  // 2.26s: rounded up
+        assertEquals(1450, VoiceReminder.window(24 * 16000))
+        // 25 seconds and more: the whole 30.
+        assertEquals(0, VoiceReminder.window(25 * 16000))
+        assertEquals(0, VoiceReminder.window(60 * 16000))
+    }
 }

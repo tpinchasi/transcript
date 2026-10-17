@@ -1,0 +1,185 @@
+package io.github.tpinchasi.perfectspouse.ui
+
+import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.github.tpinchasi.perfectspouse.ContactProfile
+import io.github.tpinchasi.perfectspouse.ContactProfile.Show
+import io.github.tpinchasi.perfectspouse.Dates
+import io.github.tpinchasi.perfectspouse.Jobs
+import io.github.tpinchasi.perfectspouse.Kinds
+import io.github.tpinchasi.perfectspouse.Profiles
+import io.github.tpinchasi.perfectspouse.Settings
+import io.github.tpinchasi.perfectspouse.Watch
+
+/** A profile being edited, kept across rotation. */
+internal val ProfileSaver = Saver<ContactProfile, String>({ Profiles.json(it) }, { Profiles.parse(it) })
+
+/** Saves what these fields edit, over what's saved now (the family links, say, are saved elsewhere). */
+internal fun saveProfile(context: Context, name: String, edit: ContactProfile) {
+    val now = Profiles.load(context, name)
+    val next = now.copy(
+        relationship = edit.relationship, about = edit.about, focus = edit.focus, remind = edit.remind,
+        show = edit.show, shopping = edit.shopping,
+    )
+    if (next != now) {
+        Profiles.save(context, name, next)
+        Jobs.changes.value++
+    }
+}
+
+/**
+ * How the app treats someone, in one place (their settings sheet, and "על
+ * X" from "לספר"): what they are to the user, which sets the rest by
+ * default (Kinds); who they are, in the user's words; what to show; what
+ * matters and what to be reminded of; and, as it's chosen and written, what
+ * will come of it ("מה יגיע אליך"). Each field says what it changes and
+ * nothing changes anything else unseen: "רק התראה על…" written is
+ * suggested as the choice, not made it (17.10.2026).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onChange: (ContactProfile) -> Unit) {
+    val context = LocalContext.current
+    val notifySummaries = remember { Settings.load(context).notifySummaries }
+    val kind = Kinds.of(p.relationship)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(if (group) "איזו קבוצה זו?" else "מי ${Dates.bidi(name)} בשבילך?", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (if (group) Kinds.GROUPS else Kinds.PEOPLE).forEach { k ->
+                FilterChip(selected = kind == k, onClick = { if (kind != k) onChange(Kinds.apply(p, k)) }, label = { Text(k.label) })
+            }
+        }
+        SmallNote(
+            if (kind == null) "לפי הבחירה נגדיר מה לסכם, על מה להזכיר ומתי להתריע. אפשר לשנות הכול כאן."
+            else "ההגדרות של ׳${kind.label}׳ מופיעות כאן למטה, ואפשר לשנות אותן. מה ששינית בעצמך נשאר גם אם בוחרים סוג אחר.",
+        )
+        if (kind != null && Kinds.changed(p, kind)) TextButton(onClick = { onChange(Kinds.reset(p, kind)) }) {
+            Text("להחזיר את ההגדרות של ׳${kind.label}׳")
+        }
+
+        OutlinedTextField(
+            p.about, { onChange(p.copy(about = it)) }, Modifier.fillMaxWidth(), minLines = 2,
+            label = { Text(if (group) "על מה הקבוצה" else "במילים שלך") },
+            placeholder = { Text(if (group) "קבוצת ההורים של כיתה ג׳2" else "אשתי. עובדת בהייטק, ויש לנו שני ילדים: נועה ואיתי") },
+            supportingText = { Text("כדי שנבין מי אומר מה, ולמי כל בקשה.") },
+        )
+
+        Text("מה להראות לך", style = MaterialTheme.typography.titleSmall)
+        listOf(
+            Show.ALL to "הכול", Show.MINE to "רק מה שקשור אליי",
+            Show.SUMMARIES to "רק סיכומים", Show.ALERT to "רק התראה על מה שביקשתי",
+        ).chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (v, label) ->
+                    val on = p.show == v
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = androidx.compose.foundation.BorderStroke(if (on) 1.5.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp).selectable(on, role = Role.RadioButton) { onChange(p.copy(show = v)) },
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(10.dp)) {
+                            Text(label, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+            }
+        }
+        Outcome(Kinds.outcome(p, group, notifySummaries))
+
+        val alert = p.show == Show.ALERT
+        OutlinedTextField(
+            p.focus, { onChange(p.copy(focus = it)) }, Modifier.fillMaxWidth(), minLines = 2,
+            label = { Text(if (alert) "על מה להתריע לך?" else "מה חשוב לך לדעת? (לא חובה)") },
+            placeholder = { Text(if (alert) "למשל: שיח אלים, מי מוכר אופניים" else "למשל: הבית, הילדים וקניות") },
+            isError = alert && p.focus.isBlank(),
+            supportingText = { Text(if (alert) "נתריע רק כשהנושא הזה עולה, עם מה שנאמר." else "הסיכום יתמקד בזה. זה לא משנה על מה נזכיר לך.") },
+        )
+        if (!alert && Watch.asksForAlert(p.focus)) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("רצית רק התראה כשזה עולה?", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { onChange(p.copy(show = Show.ALERT)) }) { Text("לבחור ׳רק התראה׳") }
+        }
+
+        val reminders = p.show == Show.ALL || p.show == Show.MINE
+        // Hidden where there are no reminders, unless something's written: "בלי התראות" there still counts.
+        if (reminders || p.remind.isNotBlank()) OutlinedTextField(
+            p.remind, { onChange(p.copy(remind = it)) }, Modifier.fillMaxWidth(), minLines = 2,
+            label = { Text("על מה להזכיר לך? (לא חובה)") },
+            placeholder = { Text("למשל: תורים, תשלומים וימי הולדת") },
+            supportingText = {
+                Text(if (reminders) "רק בקשות כאלה יהפכו לתזכורות. ריק: כל מה שביקשו ממך." else "בבחירה הזו לא נוצרות תזכורות.")
+            },
+        )
+
+        if (!group) Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(p.shopping, role = Role.Switch) { onChange(p.copy(shopping = it)) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("רשימת קניות", style = MaterialTheme.typography.bodyLarge)
+                Text("מה שיבקשו ממך לקנות ייכנס לרשימה, ולא לתזכורות.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = p.shopping, onCheckedChange = null)
+        }
+    }
+}
+
+/** "מה יגיע אליך": Kinds.outcome, a line each for summaries, reminders and notifications. */
+@Composable
+private fun Outcome(lines: List<Pair<Kinds.Line, String>>) {
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("מה יגיע אליך", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold))
+            lines.forEach { (line, text) ->
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(
+                        when (line) {
+                            Kinds.Line.SUMMARY -> Icons.Default.Forum
+                            Kinds.Line.REMINDERS -> Icons.Default.Checklist
+                            Kinds.Line.NOTIFY -> Icons.Default.Notifications
+                        },
+                        null, Modifier.padding(top = 2.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(text, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}

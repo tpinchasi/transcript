@@ -107,7 +107,7 @@ fun TasksScreen(padding: PaddingValues) {
         if (!data.loaded) return@LazyColumn
         item {
             Column(Modifier.padding(horizontal = 20.dp).tourTarget(TourSpot.TASKS_LIST)) {
-                Caption("משימות קבועות")
+                Caption("רשימות קבועות")
                 val shopping = data.shopping.filter { it.bought == null }
                 val cards = listOf<Triple<String, String, () -> Unit>>(
                     Triple("רשימת קניות", summary(shopping.map { it.text.replace("*", "") }), { nav.shopping() }),
@@ -148,9 +148,9 @@ fun TasksScreen(padding: PaddingValues) {
         }
     }
     sheet?.let { ReminderSheet(it, onDismiss = { sheet = null }) }
-    if (newList) NameDialog("רשימה קבועה חדשה", "", "ליצור", onDismiss = { newList = false }) { name ->
+    if (newList) ListDialog("רשימה קבועה חדשה", "", "", "ליצור", onDismiss = { newList = false }) { name, about ->
         newList = false
-        val l = Lists.create(context, name)
+        val l = Lists.create(context, name, about)
         Jobs.changes.value++
         nav.list(l.id)
     }
@@ -164,7 +164,8 @@ private fun summary(open: List<String>): String =
 @Composable
 fun TaskRow(item: People.Item, owner: String, modifier: Modifier = Modifier, onDone: (Boolean) -> Unit, onOpen: () -> Unit) {
     val t = item.task
-    val origin = Reminders.origin(item.person, t, item.via)
+    // Added by voice: said so (the designer's "הוספת בקול").
+    val origin = if (sourceOf(item) == Source.VOICE) "הוספת בקול" else Reminders.origin(item.person, t, item.via)
     Column(
         modifier.clickable(onClickLabel = "לפתוח", onClick = onOpen).semantics(mergeDescendants = true) {
             contentDescription = listOf(taskText(t, owner), origin, if (t.done) "בוצע" else "לא בוצע").joinToString(". ")
@@ -265,16 +266,24 @@ fun ListScreen(id: Long) {
     BackScreen(l.name, actions = {
         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "עוד") }
         DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem(text = { Text("לשנות את השם") }, onClick = { menu = false; renaming = true })
+            DropdownMenuItem(text = { Text("לשנות את השם ומה נכנס אליה") }, onClick = { menu = false; renaming = true })
         }
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
-                Text(
-                    "רשימה קבועה: מה שסימנת נשאר מסומן, עד שמתחילים אותה מחדש.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 10.dp),
-                )
+                // What fills it, as the shopping list says its own (ShoppingScreen).
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 10.dp)) {
+                    Text(
+                        if (l.about.isBlank()) "רשימה קבועה: מה שסימנת נשאר מסומן, עד שמתחילים אותה מחדש. מתמלאת רק ממה שמוסיפים כאן."
+                        else "רשימה קבועה. מתמלאת לבד ממשימות שביקשו ממך על: ״${l.about}״, ומה שסימנת נשאר מסומן עד שמתחילים אותה מחדש.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        if (l.about.isBlank()) "להגדיר מה נכנס אליה" else "לשנות מה נכנס אליה",
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { renaming = true }.padding(vertical = 8.dp),
+                    )
+                }
             }
             items(l.items, key = { it.id }) { item ->
                 Column(Modifier.padding(horizontal = 20.dp)) {
@@ -287,11 +296,15 @@ fun ListScreen(id: Long) {
                     ) {
                         TickBox(item.done)
                         Spacer(Modifier.width(12.dp))
-                        Text(
-                            item.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
-                            textDecoration = if (item.done) TextDecoration.LineThrough else null,
-                            color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                item.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                                textDecoration = if (item.done) TextDecoration.LineThrough else null,
+                                color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                            )
+                            // Put there by a summary: from whom.
+                            if (item.from.isNotEmpty()) Text("מ-${Dates.bidi(item.from)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         IconButton(onClick = {
                             Lists.remove(context, id, item.id)
                             changed()
@@ -332,28 +345,37 @@ fun ListScreen(id: Long) {
             }
         }
     }
-    if (renaming) NameDialog("לשנות את השם", l.name, "לשמור", onDismiss = { renaming = false }) { name ->
+    if (renaming) ListDialog(l.name, l.name, l.about, "שמירה", onDismiss = { renaming = false }) { name, about ->
         renaming = false
         Lists.rename(context, id, name)
+        Lists.setAbout(context, id, about)
         changed()
     }
 }
 
-/** A name to type: a new list's, or a new name for one. */
+/** A list's name, and what goes on it (FixedList.about): a new list, or changing one. */
 @Composable
-fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
-    var name by rememberSaveable { mutableStateOf(initial) }
+fun ListDialog(title: String, initialName: String, initialAbout: String, confirm: String, onDismiss: () -> Unit, onDone: (String, String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf(initialName) }
+    var about by rememberSaveable { mutableStateOf(initialAbout) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(
-                name, { name = it }, singleLine = true, placeholder = { Text("למשל: לפני שבת") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (name.isNotBlank()) onDone(name) }),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("שם") }, placeholder = { Text("למשל: לפני שבת") },
+                )
+                OutlinedTextField(
+                    about, { about = it }, Modifier.fillMaxWidth(), minLines = 2,
+                    label = { Text("מה נכנס לרשימה? (לא חובה)") },
+                    placeholder = { Text("למשל: מה שצריך להכין או לקנות לשבת: פרחים, חלה, יין") },
+                    supportingText = { Text("משימות כאלה שיבקשו ממך ייכנסו לכאן לבד, ולא לרשימת המשימות. ריק: רק מה שמוסיפים כאן.") },
+                )
+            }
         },
-        confirmButton = { TextButton(onClick = { onDone(name) }, enabled = name.isNotBlank()) { Text(confirm) } },
+        confirmButton = { TextButton(onClick = { onDone(name, about) }, enabled = name.isNotBlank()) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
     )
 }

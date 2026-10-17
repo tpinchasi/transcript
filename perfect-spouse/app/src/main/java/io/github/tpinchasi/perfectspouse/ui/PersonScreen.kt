@@ -1,5 +1,6 @@
 package io.github.tpinchasi.perfectspouse.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.semantics
@@ -148,7 +149,7 @@ fun PersonScreen(name: String) {
                         // Who they are, and what's read from them; calls not coming in, as a link to fix.
                         val who = when {
                             service -> if (d.following) "כל הודעות ה-SMS שלהם נשמרות" else "תורים ומועדים מ-SMS"
-                            d.group -> "קבוצת וואטסאפ"
+                            d.group -> io.github.tpinchasi.perfectspouse.Kinds.of(d.profile.relationship)?.let { "${it.label} · קבוצת וואטסאפ" } ?: "קבוצת וואטסאפ"
                             else -> shownRelationship(d.profile)
                         }
                         val sources = channelsOf(d.chat).joinToString(", ")
@@ -159,7 +160,35 @@ fun PersonScreen(name: String) {
                                 modifier = Modifier.clickable { nav.fix(SetupStep.CALLS) },
                             )
                         }
+                        // Anything but "הכול", said where it shows (17.10.2026): an
+                        // alert-only chat looked like one that had gone quiet.
+                        val mode = when (d.profile.show) {
+                            ContactProfile.Show.ALL -> null
+                            ContactProfile.Show.SUMMARIES -> "רק סיכומים, בלי תזכורות"
+                            else -> io.github.tpinchasi.perfectspouse.Kinds.outcome(d.profile, d.group, true).last().second
+                        }
+                        if (!service && mode != null) Text(
+                            mode, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 2.dp).clickable(onClickLabel = "לשנות") { settings = true },
+                        )
                     }
+                }
+            }
+            // Nothing said yet about who they are or what matters: ask (AboutScreen,
+            // their settings full screen). The answers steer the summaries.
+            if (!service && d.profile.about.isBlank() && d.profile.focus.isBlank() && d.profile.remind.isBlank()) item {
+                Column(
+                    Modifier.padding(top = 10.dp).fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp)).padding(14.dp),
+                ) {
+                    Text(
+                        "כמה מילים על ${Dates.bidi(name)} יעזרו לנו לסכם טוב יותר ולהזכיר את הדברים הנכונים.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        "לספר", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 6.dp).clickable { nav.about(name) }.padding(vertical = 6.dp),
+                    )
                 }
             }
             if (!d.following && !service) item { Pending("לא עוקבים יותר אחרי ${Dates.bidi(name)}: שיחות והודעות חדשות לא נשמרות.") }
@@ -234,7 +263,7 @@ fun PersonScreen(name: String) {
                         Icon(Icons.Default.Lightbulb, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (notes.isEmpty()) "דברים לזכור על ${Dates.bidi(name)}" else Dates.plural(notes.size, "דבר אחד לזכור", "2 דברים לזכור", "{n} דברים לזכור"),
+                            if (notes.isEmpty()) "דברים לזכור על ${Dates.bidi(name)}" else Dates.plural(notes.size, "דבר אחד לזכור", "2 דברים לזכור", "{n} דברים לזכור") + " על ${Dates.bidi(name)}",
                             Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, tint = MaterialTheme.colorScheme.outline)
@@ -341,95 +370,34 @@ private fun NotesSheet(name: String, notes: List<PersonNote>, onDismiss: () -> U
 
 /**
  * How the app treats one person, in one sheet (the designer's
- * PersonSettings): who they are, what to show, what matters to the user;
- * the shopping list, family, earlier messages, summarizing again; and, at
- * the end, to stop following.
+ * PersonSettings): what they are, who they are, what to show, what matters
+ * to the user, what will come of it (ProfileFields); family, earlier
+ * messages, summarizing again; and, at the end, to stop following.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun PersonSettingsSheet(name: String, d: PersonData, service: Boolean, ignored: Boolean, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val nav = LocalNav.current
-    val p = remember(name) { Profiles.load(context, name) }
-    var about by rememberSaveable { mutableStateOf(p.about) }
-    var focus by rememberSaveable { mutableStateOf(p.focus) }
-    var show by rememberSaveable { mutableStateOf(p.effectiveShow) }
+    var edit by rememberSaveable(stateSaver = ProfileSaver) { mutableStateOf(Profiles.load(context, name)) }
     var catchUp by remember { mutableStateOf(false) }
     var redo by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
     val preparing = remember { Models.summaryModelFile(context) == null }
     val inFamily = remember { io.github.tpinchasi.perfectspouse.Family.withContact(context, name) }
-    fun save() {
-        val now = Profiles.load(context, name)
-        if (now.about != about || now.focus != focus || now.show != show) {
-            Profiles.save(context, name, now.copy(about = about, focus = focus, show = show))
-            Jobs.changes.value++
-        }
-    }
+    fun save() = saveProfile(context, name, edit)
     fun close() { save(); onDismiss() }
     ModalBottomSheet(onDismissRequest = ::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.background) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp).verticalScroll(rememberScrollState()).imePadding()) {
             Text("ההגדרות של ${Dates.bidi(name)}", style = MaterialTheme.typography.titleLarge)
             if (!service) {
-                OutlinedTextField(
-                    about, { about = it }, Modifier.fillMaxWidth().padding(top = 16.dp),
-                    label = { Text(if (d.group) "על מה הקבוצה" else "מי ${Dates.bidi(name)} בשבילך") },
-                    placeholder = { Text(if (d.group) "קבוצת ההורים של כיתה ג׳2" else "אשתי") },
-                )
-                Text("מה להראות לך", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 18.dp))
-                val choices = listOf(
-                    ContactProfile.Show.ALL to "הכול",
-                    ContactProfile.Show.MINE to "רק מה שקשור אליי",
-                    ContactProfile.Show.SUMMARIES to "רק סיכומים",
-                    ContactProfile.Show.ALERT to "רק התראה על מה שביקשתי",
-                )
-                choices.chunked(2).forEach { row ->
-                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { (v, label) ->
-                            val on = show == v
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
-                                border = androidx.compose.foundation.BorderStroke(if (on) 1.5.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.weight(1f).heightIn(min = 44.dp).selectable(on, role = Role.RadioButton) { show = v },
-                            ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(10.dp)) {
-                                    Text(label, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                                }
-                            }
-                        }
-                    }
-                }
-                Text(
-                    when (show) {
-                        ContactProfile.Show.ALL -> "כל סיכום, עם התזכורות."
-                        ContactProfile.Show.MINE -> "רק כשיש תזכורת או אירוע בשבילך. טוב לקבוצה עמוסה."
-                        ContactProfile.Show.SUMMARIES -> "סיכומים, בלי תזכורות."
-                        ContactProfile.Show.ALERT -> if (focus.isBlank()) "קודם לכתוב למטה מה חשוב לך לדעת." else "התראה רק על מה שכתבת למטה, בלי סיכומים ותזכורות."
-                    },
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
-                )
-                OutlinedTextField(
-                    focus,
-                    {
-                        focus = it
-                        if (show == ContactProfile.Show.ALL && io.github.tpinchasi.perfectspouse.Watch.asksForAlert(it)) show = ContactProfile.Show.ALERT
-                    },
-                    Modifier.fillMaxWidth().padding(top = 14.dp),
-                    label = { Text("מה חשוב לך לדעת (לא חובה)") },
-                    placeholder = { Text("למשל: כל מה שקשור לילדים") },
-                )
-                if (!d.group) SettingSwitch("רשימת קניות", "מה שיבקשו ממך לקנות ייכנס לרשימה", remember { mutableStateOf(p.shopping) }) { v ->
-                    Profiles.save(context, name, Profiles.load(context, name).copy(shopping = v))
-                    Jobs.changes.value++
-                }
+                Box(Modifier.padding(top = 16.dp)) { ProfileFields(name, d.group, edit) { edit = it } }
                 if (d.group) SettingSwitch(
                     "להסתיר את ההתראות של הקבוצה", "ההודעות עדיין יישמרו ויסוכמו כאן",
                     remember { mutableStateOf(name in Settings.load(context).quietChats) },
                 ) { on -> Settings.update(context) { it.copy(quietChats = if (on) it.quietChats + name else it.quietChats - name) } }
                 if (d.group) Box(Modifier.padding(top = 8.dp)) { GroupFamilyRow(name) }
-                inFamily?.let { m -> SettingLink("במשפחה", m.name + (m.about.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")) { close(); nav.family(m.name) } }
-                SettingLink("עוד על ${Dates.bidi(name)}", "על מה להזכיר לך, ועוד") { close(); nav.about(name) }
+                inFamily?.let { m -> SettingLink("במשפחה", "קבוצות ההורים של הילדים") { close(); nav.family(m.name) } }
             } else {
                 SettingSwitch(
                     "לשמור ולסכם את כל ההודעות שלהם", "בלי זה נשמרים רק תורים, תשלומים ומשלוחים",
@@ -614,14 +582,14 @@ private fun NotesCard(name: String, notes: List<PersonNote>) {
                         name, n,
                         when {
                             n.source.startsWith("call:") -> "בשיחה " + Dates.day(n.time)
-                            n.source == io.github.tpinchasi.perfectspouse.Reminders.MANUAL -> "נוסף ביד " + Dates.day(n.time)
+                            n.source == io.github.tpinchasi.perfectspouse.Reminders.MANUAL -> "הוספת ביד " + Dates.day(n.time)
                             else -> "בוואטסאפ " + Dates.day(n.time)
                         },
                     )
                 }
             }
             if (notes.size > 6) TextButton(onClick = { all = !all }, Modifier.padding(horizontal = 6.dp)) {
-                Text(if (all) "פחות" else "להציג הכול (${notes.size})")
+                Text(if (all) "להסתיר" else "להציג הכול (${notes.size})")
             }
         }
     }
@@ -648,7 +616,7 @@ private fun AddNoteDialog(name: String, onDismiss: () -> Unit) {
                 Jobs.changes.value++
                 nav.tell("נשמר")
                 onDismiss()
-            }) { Text("לשמור") }
+            }) { Text("שמירה") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
     )
@@ -684,7 +652,7 @@ private fun QuietRow(name: String) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
         Column(Modifier.weight(1f)) {
             Text("להסתיר את ההתראות של הקבוצה", style = MaterialTheme.typography.titleSmall)
-            SmallNote("ההודעות עדיין יישמרו וייסוכמו כאן. השתקה בוואטסאפ עצמו עוצרת את ההתראות, ואז אין לנו מה לשמור.")
+            SmallNote("ההודעות עדיין יישמרו ויסוכמו כאן. השתקה בוואטסאפ עצמו עוצרת את ההתראות, ואז אין לנו מה לשמור.")
         }
         Switch(checked = quiet, onCheckedChange = { on ->
             quiet = on
@@ -722,31 +690,26 @@ fun ConfirmDialog(title: String, body: String, confirm: String, onDismiss: () ->
     )
 }
 
-/** The three friendly questions about a person, full screen. */
+/** Their settings' ProfileFields, full screen: "לספר" on their page. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(name: String) {
     val context = LocalContext.current
     val nav = LocalNav.current
-    val p = remember(name) { Profiles.load(context, name) }
-    var about by rememberSaveable { mutableStateOf(p.about) }
-    var focus by rememberSaveable { mutableStateOf(p.focus) }
-    var remind by rememberSaveable { mutableStateOf(p.remind) }
-    // As the words already written say too ("רק התראה על…": ALERT).
-    var show by rememberSaveable { mutableStateOf(p.effectiveShow) }
-    // Leaving the screen keeps what was written (back or "לשמור").
+    val group = remember(name) { Chats.isGroup(context, name) }
+    var edit by rememberSaveable(stateSaver = ProfileSaver) { mutableStateOf(Profiles.load(context, name)) }
+    // Leaving the screen keeps what was written (back or "שמירה").
     fun saveAndBack() {
-        Profiles.save(context, name, p.copy(about = about, focus = focus, remind = remind, show = show))
-        Jobs.changes.value++
+        saveProfile(context, name, edit)
         nav.back()
     }
     androidx.activity.compose.BackHandler(onBack = ::saveAndBack)
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("על ${Dates.bidi(name)}") },
+                title = { Text(if (group) Dates.bidi(name) else "על ${Dates.bidi(name)}") },
                 navigationIcon = { IconButton(onClick = ::saveAndBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "חזרה") } },
-                actions = { TextButton(onClick = ::saveAndBack) { Text("לשמור") } },
+                actions = { TextButton(onClick = ::saveAndBack) { Text("שמירה") } },
             )
         },
     ) { padding ->
@@ -754,48 +717,7 @@ fun AboutScreen(name: String) {
             Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            OutlinedTextField(
-                about, { about = it }, Modifier.fillMaxWidth(), minLines = 2,
-                label = { Text("מי ${Dates.bidi(name)} בשבילך?") },
-                placeholder = { Text("אשתי. עובדת בהייטק, ויש לנו שני ילדים: נועה ואיתי") },
-            )
-            OutlinedTextField(
-                focus,
-                {
-                    focus = it
-                    // "רק התראה על…": that's the choice below.
-                    if (show == ContactProfile.Show.ALL && io.github.tpinchasi.perfectspouse.Watch.asksForAlert(it)) show = ContactProfile.Show.ALERT
-                },
-                Modifier.fillMaxWidth(), minLines = 2,
-                label = { Text("מה חשוב לך לדעת מהשיחות האלה?") },
-                placeholder = { Text("הבית, הילדים, קניות ותוכניות לסוף השבוע. בלי שיחות חולין.") },
-            )
-            OutlinedTextField(
-                remind, { remind = it }, Modifier.fillMaxWidth(), minLines = 2,
-                label = { Text("על מה להזכיר לך?") },
-                placeholder = { Text("דברים לקנות, איסופים מהגן, תורים, ימי הולדת ואירועים") },
-            )
-            SmallNote("משפיע על הסיכומים הבאים. אפשר להשאיר ריק — ואז נזכיר כל דבר שביקשו ממך.")
-            // Busy groups: their every summary is noise.
-            Text("מה להראות לך", style = MaterialTheme.typography.titleSmall)
-            Column(Modifier.selectableGroup()) {
-                ChoiceRow(show == ContactProfile.Show.ALL, "הכול", "כל סיכום מופיע ב״מה חדש״ ומגיע בהתראה, עם התזכורות. סיכום של שיחה מגיע בהתראה רק כשיש בו תזכורת או אירוע בשבילך.") {
-                    show = ContactProfile.Show.ALL
-                }
-                ChoiceRow(
-                    show == ContactProfile.Show.MINE, "רק מה שנוגע אליי",
-                    "סיכום יופיע ויגיע בהתראה רק כשיש בו תזכורת או אירוע בשבילך — למשל בקבוצה עמוסה כמו קבוצת ההורים בכיתה. " +
-                        "״על מה להזכיר לך״ קובע מה נחשב. הסיכומים מהשבוע האחרון נמצאים כאן, בדף של ${Dates.bidi(name)}.",
-                ) { show = ContactProfile.Show.MINE }
-                ChoiceRow(show == ContactProfile.Show.SUMMARIES, "רק סיכומים", "בלי תזכורות מההודעות והשיחות איתם.") {
-                    show = ContactProfile.Show.SUMMARIES
-                }
-                ChoiceRow(
-                    show == ContactProfile.Show.ALERT, "רק התראה על מה שחשוב לי",
-                    if (focus.isBlank()) "קודם לכתוב למעלה ״מה חשוב לך לדעת״ — למשל ״שיח אלים״."
-                    else "התראה רק כשבהודעות יש מה שכתבת ב״מה חשוב לך לדעת״, עם ההודעות עצמן. בלי סיכום של כל השאר, ובלי תזכורות ואירועים.",
-                ) { if (focus.isNotBlank()) show = ContactProfile.Show.ALERT }
-            }
+            ProfileFields(name, group, edit) { edit = it }
             if (Models.summaryModelFile(context) == null) SmallNote("הסיכומים יתחילו כשההכנה תסתיים.")
         }
     }

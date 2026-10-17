@@ -78,7 +78,7 @@ enum class SetupStep(val items: List<Health.Item>) {
 val SETUP_GROUPS = listOf(
     "תזכורות" to listOf(SetupStep.NOTIFICATIONS, SetupStep.ALARMS),
     "שיחות" to listOf(SetupStep.CALLS, SetupStep.AUTO_RECORD),
-    "וואטסאפ, SMS ומיילים" to listOf(SetupStep.WHATSAPP, SetupStep.WHATSAPP_LINK, SetupStep.SMS, SetupStep.FILES),
+    "הודעות וואטסאפ, SMS ומייל" to listOf(SetupStep.WHATSAPP, SetupStep.WHATSAPP_LINK, SetupStep.SMS, SetupStep.FILES),
     "עבודה ברקע" to listOf(SetupStep.BATTERY),
 ).map { (title, steps) -> title to steps.filter { it.available } }
 
@@ -103,7 +103,7 @@ fun stepOk(context: android.content.Context, step: SetupStep): Boolean = when (s
  */
 /** `firstRun`: in first-run setup, not from "לתקן". */
 @Composable
-fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String = "לדלג", firstRun: Boolean = false) {
+fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String = "לא עכשיו", firstRun: Boolean = false) {
     if (step == SetupStep.WHATSAPP_LINK) {
         LinkWhatsAppStep(onDone, onSkip, skipLabel, chooseFirst = firstRun)
         return
@@ -119,12 +119,17 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
     // may have been blocked ("restricted setting", for apps installed from a file).
     var triedListener by rememberSaveable(step) { mutableStateOf(false) }
 
+    // When the request went out: a refusal back at once came without Android's question (refusedWithoutAsking).
+    var askedAt by remember { mutableStateOf(0L) }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         tick++
         val refused = result.filterValues { !it }.keys
         denied = refused.isNotEmpty()
-        val activity = context.findActivity()
-        deniedForGood = activity != null && refused.any { !ActivityCompat.shouldShowRequestPermissionRationale(activity, it) }
+        deniedForGood = refusedWithoutAsking(askedAt, result.values)
+    }
+    fun ask(asked: Array<String>) {
+        askedAt = android.os.SystemClock.elapsedRealtime()
+        permissions.launch(asked)
     }
     val settingsScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         tick++
@@ -183,22 +188,22 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
 
         when {
             deniedForGood -> {
-                Text("כדי לשנות את זה: הגדרות ← אפליקציות ← EasyLife ← הרשאות", style = MaterialTheme.typography.bodyMedium)
+                Text("כדי לשנות את זה: הגדרות הטלפון ← אפליקציות ← EasyLife ← הרשאות", style = MaterialTheme.typography.bodyMedium)
                 Button(onClick = { open(Health.appDetailsIntent(context)) }, Modifier.fillMaxWidth()) { Text("לפתוח את ההגדרות") }
             }
             step == SetupStep.NOTIFICATIONS -> Button(onClick = {
-                if (Build.VERSION.SDK_INT >= 33 && !denied) permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                if (Build.VERSION.SDK_INT >= 33 && !denied) ask(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
                 else open(Health.settingsIntent(context, Health.Item.NOTIFICATIONS))
-            }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לאפשר התראות") }
+            }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לאפשר") }
             step == SetupStep.FILES && io.github.tpinchasi.perfectspouse.BuildConfig.PLAY -> Button(onClick = {
                 folder.launch(io.github.tpinchasi.perfectspouse.WhatsAppFolder.pickIntent())
             }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לבחור את התיקייה") }
             step == SetupStep.SMS -> Button(onClick = {
-                permissions.launch(arrayOf(Manifest.permission.READ_SMS))
+                ask(arrayOf(Manifest.permission.READ_SMS))
             }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לאפשר") }
             step == SetupStep.CALLS -> Button(onClick = {
                 // Google's Phone app: recordings come shared, not from the phone's audio.
-                permissions.launch(
+                ask(
                     if (recorder == Recorders.Kind.GOOGLE) arrayOf(Manifest.permission.READ_PHONE_STATE)
                     else arrayOf(Health.AUDIO_PERMISSION, Manifest.permission.READ_PHONE_STATE),
                 )
@@ -225,11 +230,11 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
                 if (triedListener) RestrictedHelp { open(Health.appDetailsIntent(context)) }
             }
             else -> Button(onClick = { open(Health.settingsIntent(context, step.items.first())) }, Modifier.fillMaxWidth()) {
-                Text(if (step == SetupStep.BATTERY) "לאשר" else "לאפשר")
+                Text("לאפשר")
             }
         }
         TextButton(onClick = onSkip, Modifier.align(Alignment.CenterHorizontally)) {
-            Text(if (step == SetupStep.AUTO_RECORD) "אעשה את זה אחר כך" else skipLabel)
+            Text(if (step == SetupStep.AUTO_RECORD) "לא עכשיו" else skipLabel)
         }
     }
 }
@@ -299,21 +304,21 @@ internal fun copyFor(step: SetupStep, names: String, recorder: Recorders.Kind = 
         Recorders.Kind.GOOGLE -> StepCopy(
             Icons.Default.FiberManualRecord, "לשלוח לנו הקלטות של שיחות",
             "בטלפון הזה מקליטה אפליקציית הטלפון של Google, והיא שומרת את ההקלטות אצלה: אף אפליקציה אחרת לא יכולה לקרוא אותן. " +
-                "אז שיחה שרוצים לסכם — שולחים לנו אותה, בכמה נגיעות.",
+                "אז שיחה שרוצים לסכם — שולחים לנו אותה, בכמה לחיצות.",
             note = "פעם אחת: בהגדרות השיחות (בכפתור כאן למטה) ← ״הקלטת שיחות״ ← ״להקליט תמיד״, ולבחור את האנשים. " +
                 "(אם אין שם הקלטת שיחות, היא לא זמינה בטלפון הזה. כשמקליטים, שני הצדדים שומעים הודעה על כך.)\n\n" +
                 "אחרי שיחה: באפליקציית הטלפון, לפתוח את השיחה ← ▶ ← שיתוף ← EasyLife.",
         )
     }
     SetupStep.WHATSAPP -> StepCopy(
-        Icons.Default.Forum, "סיכומי וואטסאפ, SMS ומיילים",
+        Icons.Default.Forum, "סיכומי וואטסאפ, SMS ומייל",
         "וואטסאפ לא מאפשר לאפליקציות לקרוא צ׳אטים, אז אנחנו שומרים הודעות מההתראות: מהאנשים שבחרת, " +
             "ותורים, תשלומים ומועדים מהודעות SMS וממיילים ב-Gmail של קופת החולים, הבנק או העירייה.",
         note = "אנדרואיד יזהיר שהאפליקציה תוכל לקרוא את כל ההתראות. נשמרות ומסוכמות רק הודעות מהאנשים שבחרת, ותורים ומועדים משירותים; מאחרים לא נשמר כלום, " +
             "חוץ מהשם (כדי להציע אותו כשמוסיפים מישהו). מהתראה של שיחת טלפון נשמר רק עם מי השיחה, אם זה מישהו שבחרת. " +
             "שום דבר לא יוצא מהטלפון. " +
             "במסך שייפתח: לבחור ב-EasyLife ולהפעיל.",
-        denied = "בלי זה לא נוכל לסכם הודעות מוואטסאפ, SMS ו-Gmail.",
+        denied = "בלי זה לא נוכל לסכם הודעות מוואטסאפ, SMS ומייל.",
     )
     // Its own screen (LinkWhatsAppStep).
     SetupStep.WHATSAPP_LINK -> StepCopy(Icons.Default.Forum, "לחבר את וואטסאפ", "")
@@ -338,9 +343,9 @@ internal fun copyFor(step: SetupStep, names: String, recorder: Recorders.Kind = 
     )
     SetupStep.BATTERY -> StepCopy(
         Icons.Default.BatteryChargingFull, "לעבוד ברקע",
-        "כדי שהסיכומים והתזכורות יגיעו לבד, גם כשהאפליקציה סגורה, צריך לאשר שימוש בסוללה ללא הגבלה.",
+        "כדי שהסיכומים והתזכורות יגיעו לבד, גם כשהאפליקציה סגורה, צריך לאפשר שימוש בסוללה ללא הגבלה.",
         note = if (io.github.tpinchasi.perfectspouse.BuildConfig.PLAY) "במסך שייפתח: לבחור ״כל האפליקציות״, למצוא את EasyLife ולבחור ״לא לבצע אופטימיזציה״." else null,
-        denied = "בלי זה נשלח לך התראה ״לגעת כדי לסכם״ אחרי כל שיחה.",
+        denied = "בלי זה נשלח לך התראה ״ללחוץ כדי לסכם״ אחרי כל שיחה.",
     )
 }
 

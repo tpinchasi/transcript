@@ -30,11 +30,16 @@ class WatchTest {
 
     @Test
     fun theChoice() {
-        val p = ContactProfile(focus = "רק התראה על שיח אלים", remind = "בלי התראות")
-        assertEquals(ContactProfile.Show.ALERT, p.effectiveShow)
-        assertTrue(p.noReminders)
+        // Saved before 17.10.2026: the words chose the alert, and still do.
+        val old = Profiles.parse("""{"focus":"רק התראה על שיח אלים","remind":"בלי התראות","show":"ALL"}""")!!
+        assertEquals(ContactProfile.Show.ALERT, old.show)
+        assertTrue(old.noReminders)
         // Chosen otherwise: as chosen.
-        assertEquals(ContactProfile.Show.MINE, p.copy(show = ContactProfile.Show.MINE).effectiveShow)
+        assertEquals(ContactProfile.Show.MINE, Profiles.parse("""{"focus":"רק התראה על שיח אלים","show":"MINE"}""")!!.show)
+        // Saved since: only what's chosen, whatever the words say.
+        val now = ContactProfile(focus = "רק התראה על שיח אלים")
+        assertEquals(ContactProfile.Show.ALL, Profiles.parse(Profiles.json(now))!!.show)
+        assertFalse(now.noReminders)
         assertFalse(ContactProfile(focus = "הילדים").noReminders)
         assertTrue(ContactProfile(remind = "לא להזכיר כלום").noReminders)
     }

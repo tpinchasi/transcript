@@ -138,6 +138,8 @@ class Summarizer(
         private const val CRITERIA_HE = "כל דבר שמישהו ביקש שייעשה או הבטיח לעשות"
         /** Messages: what I sent (a picture of tasks for my wife) isn't mine to do. */
         private const val MINE_SENT_HE = " מה שאני כתבתי או שלחתי (גם בתמונה) אינו תזכורת שלי: זה רקע לתשובות של האחרים."
+        /** A call: what I say is background, as what I send is in messages (17.10.2026). */
+        private const val MINE_SAID_HE = " מה ש\"אני\" אומר בשיחה — מה שביקשתי ממישהו, ודברים שאמרתי שצריך לעשות — אינו תזכורת שלי: זה רקע לשיחה. תזכורת שלי היא רק מה שהצד השני ביקש ממני."
         /** A group: only what's addressed to me is mine; the rest is everyone's. */
         private const val MINE_GROUP_HE = " בקבוצה, תזכורת היא שלי רק אם פנו אליי (בשמי, או בתשובה להודעה שלי); בקשה או שאלה לכל הקבוצה — של \"כולם\"."
         private const val MY_CRITERIA_HE = "רק דברים מהסוג שביקשתי: "
@@ -165,6 +167,7 @@ class Summarizer(
 
         private const val CRITERIA_EN = "everything someone asked to be done or promised to do"
         private const val MINE_SENT_EN = " What I wrote or sent (a picture too) isn't a reminder of mine: it's background for the others' replies."
+        private const val MINE_SAID_EN = " What \"Me\" says in the call (what I asked of someone, and things I said need doing) isn't a reminder of mine: it's background. My reminders are only what the other side asked of me."
         private const val MINE_GROUP_EN = " In a group, a reminder is mine only if it was addressed to me (by name, or in reply to a message of mine); a request or question to the whole group is \"Everyone\"'s."
         private const val MY_CRITERIA_EN = "only things of the kind I asked for: "
         private const val MY_FOCUS_EN = "In \"In short\" and \"Main points\", focus on what matters to me: "
@@ -295,7 +298,7 @@ class Summarizer(
             }
             val withNotes = withReminders + "\n" + (if (hebrew) NOTES_HE else NOTES_EN).replace("{where}", notesWhere)
             val who = when {
-                call -> ""
+                call -> if (hebrew) MINE_SAID_HE else MINE_SAID_EN
                 hebrew -> MINE_SENT_HE + (if (group) MINE_GROUP_HE else "")
                 else -> MINE_SENT_EN + (if (group) MINE_GROUP_EN else "")
             }

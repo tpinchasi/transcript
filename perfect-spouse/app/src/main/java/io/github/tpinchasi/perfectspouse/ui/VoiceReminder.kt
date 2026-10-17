@@ -197,10 +197,20 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
         }
     }
 
-    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) start() else stage = Stage.NO_MIC }
+    // Settings only once Android no longer asks: a dialog dismissed, or
+    // refused once, is asked again (17.10.2026).
+    var micForGood by remember { mutableStateOf(false) }
+    var askedAt by remember { mutableStateOf(0L) }
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) start() else { micForGood = refusedWithoutAsking(askedAt, listOf(ok)); stage = Stage.NO_MIC }
+    }
+    fun askMic() {
+        askedAt = android.os.SystemClock.elapsedRealtime()
+        mic.launch(Manifest.permission.RECORD_AUDIO)
+    }
     LaunchedEffect(Unit) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
-        else mic.launch(Manifest.permission.RECORD_AUDIO)
+        else askMic()
     }
 
     // Only its own buttons close it while it records, writes down, reads or
@@ -323,7 +333,8 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                         "כדי לרשום בקול צריך גישה למיקרופון. ההקלטה נשארת בטלפון, ונמחקת כשמה שאמרת נרשם.",
                         style = MaterialTheme.typography.bodyLarge,
                     )
-                    PrimaryButton("לפתוח את ההגדרות", { runCatching { context.startActivity(Health.appDetailsIntent(context)) } })
+                    if (micForGood) PrimaryButton("לפתוח את ההגדרות", { runCatching { context.startActivity(Health.appDetailsIntent(context)) } })
+                    else PrimaryButton("לאפשר", ::askMic)
                     QuietButton("סגירה", onDone)
                 }
             }

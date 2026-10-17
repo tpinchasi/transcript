@@ -107,9 +107,11 @@ left off, and every step can be skipped.
      הרשאות turns it on any time; "לאפשר גישה" or "להמשיך בלי".
 3. **בקרוב, the first time** (no one followed yet): "הי, טוב שבאת!", one next
    step ("להגדיר אנשי קשר רלוונטיים" › "מי חשוב לך?": people and WhatsApp
-   groups, and the user's name for the summaries), the download, which of the
-   three is on ("דילגת על זה · להפעיל"), and where tasks and events will
-   appear. "מי ומה" starts the tour.
+   groups, each with what they are to the user (below); the user's name for
+   the summaries, kept as it's typed, and right under it 30 seconds of their
+   voice, so calls say their name rather than "דובר 1"), the download, which
+   of the three is on ("דילגת על זה · להפעיל"), and where tasks and events
+   will appear. "מי ומה" starts the tour.
 
 The rest is asked when it's needed, or found in Settings › הרשאות: background
 work, the folder for voice messages and pictures, linking WhatsApp, earlier
@@ -127,7 +129,9 @@ missing as one quiet line instead of a red banner.
 mic button is on בקרוב and משימות; the gear is on בקרוב.
 
 **בקרוב** (was היום; `SoonScreen.kt`):
-- one quiet line for each thing missing ("שנתחיל לסכם שיחות? לאפשר");
+- one quiet line for each thing missing ("שנתחיל לסכם שיחות? לאפשר"), and,
+  until WhatsApp is linked or turned down, "שנקרא גם את מה שענית בוואטסאפ,
+  וצ׳אטים מושתקים? לחבר" (the linking screen, below);
 - the download while it's going, and what's being worked on ("מסכמים את
   השיחה עם אשתי…" › "מה קורה עכשיו");
 - "N משימות פתוחות", which opens משימות;
@@ -141,9 +145,19 @@ mic button is on בקרוב and משימות; the gear is on בקרוב.
   where it came from, delete.
 
 **משימות** (was קניות; `TasksScreen.kt`):
-- **משימות קבועות:** the shopping list (`ShoppingScreen`), and lists of the
+- **רשימות קבועות:** the shopping list (`ShoppingScreen`), and lists of the
   user's own ("לפני שבת", `Lists.kt`): a checklist kept as it is until it's
-  started over. "+ רשימה קבועה חדשה".
+  started over. "+ רשימה קבועה חדשה" asks its name and **מה נכנס לרשימה**,
+  in the user's words ("מה שצריך להכין או לקנות לשבת: פרחים, חלה, יין").
+  With that, the list fills itself as the shopping list does: after a
+  summary, the user's tasks without a time (with a day, it goes with them:
+  "לקנות פרחים וחלה · 24.10") are put to the summary model in one short
+  question, which of them goes on which list (`Lists.fromTasks`);
+  those go on the list, with who asked ("מ-מיכל"), instead of into משימות,
+  and the summary's notification says so ("ל״לפני שבת״: פרחים"). Recent
+  ones only: going back over old messages fills no list. On the Mac
+  (llama.cpp, the app's model, 17.10.2026): 7 tasks and 2 or 3 lists, all
+  right in 3 of 3 runs each, the rest left as tasks.
 - **משימות:** what's to do without a day and a time, newest first, with
   where it came from ("אמא · בשיחה היום"). Ticked off: "N הושלמו ›".
 
@@ -174,13 +188,31 @@ With WhatsApp read directly, "להוסיף" also has **מוואטסאפ**:
 (and "שיחות לא מחוברות" if calls aren't), **לעשות** (with "+ להוסיף"),
 **בקרוב** (events), **מה היה** (calls and messages in one timeline), and one
 row for **דברים לזכור** (personal details, below). How the app treats them is
-one sheet behind the settings button:
-- who they are; **מה להראות לך** (`ContactProfile.show`): הכול, רק מה שקשור
-  אליי (a summary only when it brought a reminder or an event: busy groups),
-  רק סיכומים, רק התראה על מה שביקשתי; what matters to you;
-- the shopping list switch (people), or hiding a group's notifications;
-- family, "עוד על X" (the three questions: who they are, what matters, what
-  to remind you of), earlier calls and messages, summarizing again;
+one sheet behind the settings button, its top the same as "על X" (from
+"לספר" on their page; `ProfileFields`):
+- **what they are** (`Kinds.kt`): people (אשתי, בעלי, בת/בן הזוג, אמא, אבא,
+  הבת/הבן שלי, אח, אחות, חבר, חברה, עמית/ה לעבודה, מנהל/ת) or groups (הורי
+  הכיתה, ילדי הכיתה, חוג, עבודה, משפחה, חברים, הבניין), also asked when
+  they're added. Each sets the rest by default: what to show, what the
+  summaries focus on, what becomes a reminder, the shopping list (a partner:
+  everything, with the shopping list; a co-worker or a class's parents: only
+  what concerns the user, reminders only of their kind). Another kind
+  changes only what wasn't changed by hand; "להחזיר את ההגדרות של ׳X׳"
+  puts all of them back;
+- who they are, in the user's words; **מה להראות לך** (`ContactProfile.show`):
+  הכול, רק מה שקשור אליי (a summary only when it brought a reminder or an
+  event: busy groups), רק סיכומים, רק התראה על מה שביקשתי;
+- **מה יגיע אליך:** what will come of it, in three lines, worked out as the
+  summaries are (`Kinds.outcome`): summaries (and what they focus on),
+  reminders (all, only of a kind, or none) and notifications (every summary,
+  only with a reminder for the user, a call only with one, none). It changes
+  as things are chosen and written, so each choice is seen to do what it
+  does;
+- what matters to you (the summaries' focus; with an alert, what to alert
+  on), what to remind you of (reminders only of that kind; hidden where
+  there are none), each saying what it changes; the shopping list switch
+  (people), or hiding a group's notifications;
+- family, earlier calls and messages, summarizing again;
 - stop following, or delete everything about them. A service (a clinic, a
   bank) has keeping all its messages, and "להפסיק לקרוא ולמחוק".
 
@@ -339,8 +371,11 @@ the attachments.
   the page asks once first. Blocked senders are listed in Settings, with
   "להחזיר"; the list is shared with SMS.
 - Settings → "SMS ומיילים" → "תזכורות ממיילים ב-Gmail" turns it off.
-- Not yet: other mail apps (Samsung Email, Outlook), and a person whose
-  name in Gmail differs from the one in the app.
+- **Following someone who only emails:** "להוסיף" › "ממיילים" lists who
+  emailed lately (their names only, `Chats.emailSeen`), and "לפי שם השולח"
+  takes the name as Gmail shows it. Their emails are then theirs, as a
+  person's, from then on.
+- Not yet: other mail apps (Samsung Email, Outlook).
 
 ## Voice reminders
 
@@ -350,15 +385,22 @@ the attachments.
 8:00, with its alarm (`VoiceReminder.kt`, `ui/VoiceReminder.kt`).
 
 1. **Recorded** for up to 30 seconds (`Mic`), then written down by the
-   built-in Hebrew speech model; the recording is deleted.
+   built-in Hebrew speech model; the recording is deleted. Whisper looks
+   at the recording's length plus 5 seconds (`VoiceReminder.window`,
+   `nativeTranscribeWindow`), not the 30 seconds it always takes. On the
+   S25 Ultra, 2–10 seconds took 2.4–4.6s instead of 6.8–10.1s, with the
+   same words for 4 reminder sentences. Cut to the length alone it repeated
+   itself; with twice the length, 2 seconds lost a word (17.10.2026, 15
+   clips, the app's model). Calls keep the whole 30.
 2. **Read** by the summary model, for three lines: what, when, and who it's
    about, of the people followed (not groups: "Noa's dentist" went on her
    class's group). Dates are written next to "מחר", "ביום שלישי", "בעוד
    שעה", "בעשרים לחודש" first, as for messages, and the model copies them.
    "היום בשמונה" said in the afternoon is 20:00.
-3. **Confirmed:** a sheet with the text, the time and where it goes (one of
-   the people followed, or "אצלי": the user's own list, `Reminders.SELF`),
-   each editable, and what was heard. Then saved.
+3. **Saved:** a day and a time said, at once, with "לבטל"; otherwise as a
+   task or a reminder, as the user picks (see "Screens": the mic). It goes
+   on the page of whoever it's about, or the user's own list
+   (`Reminders.SELF`).
 
 Tried on the Mac with 9 typical sentences, 3 runs each: all right. On the
 emulator, end to end: about 15 seconds from "סיימתי" to the sheet (5 of
@@ -480,8 +522,12 @@ For a chat where one thing matters, "מה להראות לך" on its "על X" scr
 "רק התראה על מה שחשוב לי" (`ContactProfile.Show.ALERT`, `Watch.kt`): the
 user writes what, in "מה חשוב לך לדעת", in their own words: anything
 ("רק התראה על שיח אלים", "תודיע לי אם מישהו מחפש בייביסיטר", "רק כשמזכירים
-את איתי"). Words like these choose it by themselves; "בלי התראות" or "לא
-להזכיר כלום" in "על מה להזכיר לך" means no reminders, for any choice.
+את איתי"). It's chosen, never chosen for the user: words like these get
+"רצית רק התראה כשזה עולה? לבחור ׳רק התראה׳" under the field. Until
+17.10.2026 they chose it by themselves, unseen, and a chat went quiet
+without the user knowing why; a profile saved before keeps what its words
+chose. "בלי התראות" or "לא להזכיר כלום" in "על מה להזכיר לך" means no
+reminders, for any choice, and "מה יגיע אליך" says so.
 
 - **The chat isn't summarized:** the summary model is asked, on its own,
   which of the messages, numbered, are about what was asked. Those messages,
@@ -573,8 +619,9 @@ So the app can also be linked to WhatsApp the way WhatsApp Web is
 a Go library for WhatsApp's linked-device protocol. It's in `whatsapp/`,
 bound for Android with gomobile (`whatsapp/build.sh`, run by Gradle).
 
-**Notifications or directly: the user chooses.** First-run setup asks,
-after notification access, and Settings → וואטסאפ can switch at any time
+**Notifications or directly: the user chooses.** בקרוב offers it ("שנקרא גם
+את מה שענית בוואטסאפ? לחבר") until it's linked or turned down, and Settings
+→ וואטסאפ can switch at any time
 (`Settings.whatsAppDirect`, `WhatsAppLink.setDirect`). Notifications are the
 default, and work as before. Choosing "ישירות מוואטסאפ" the first time links
 WhatsApp. Switching back to notifications keeps the link, disconnected, so
@@ -741,6 +788,12 @@ writes for it (`PhonePromptsTest`, `PHONE_PROMPTS`):
   from it anyway: anything whose words come from a picture or document I
   sent, and my own reminders whose words come from my messages rather than
   the others'.
+- **What I said on a call** (asking someone, or saying something needs
+  doing) is background too, not mine to do (17.10.2026): the prompt says
+  so, and `Chats.withoutSaid` drops my reminders whose words come from my
+  own lines rather than the other side's. It needs to know which speaker is
+  me, from my voice (`MyVoice`): one more reason first start asks for it.
+  An event agreed on stays: it's both sides'.
 - **In a group,** a reminder is mine only if it was addressed to me; a
   request to the whole group is "כולם", listed with others' and never rung.
 - **Conditions and options** ("if you can't come, cancel or change the

@@ -93,10 +93,10 @@ class NewRecordingJob : JobService() {
                     if (names.size == 1) "שיחה חדשה עם " + Dates.bidi(names[0])
                     else Dates.plural(pending.size, "שיחה חדשה", "2 שיחות חדשות", "{n} שיחות חדשות"),
                 )
-                .setContentText("לגעת כדי לסכם. כדי שזה יקרה לבד — לאשר עבודה ברקע.")
+                .setContentText("ללחוץ כדי לסכם. כדי שזה יקרה לבד — לאפשר עבודה ברקע.")
                 .setAutoCancel(true)
                 .setContentIntent(PendingIntent.getActivity(context, 2, intent, PendingIntent.FLAG_IMMUTABLE))
-                .addAction(Notification.Action.Builder(null, "לאשר עבודה ברקע", Health.batteryIntent(context)).build())
+                .addAction(Notification.Action.Builder(null, "לאפשר עבודה ברקע", Health.batteryIntent(context)).build())
                 .build()
             context.getSystemService(NotificationManager::class.java).notify(2, n)
         }

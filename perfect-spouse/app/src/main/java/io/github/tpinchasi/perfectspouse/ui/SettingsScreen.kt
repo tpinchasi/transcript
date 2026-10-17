@@ -115,7 +115,7 @@ fun SettingsScreen() {
                     },
                     trailingContent = {
                         if (ok) Text("פעיל", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        else TextButton(onClick = { nav.fix(SetupStep.of(item)) }) { Text("לאפשר") }
+                        else TextButton(onClick = { nav.fix(SetupStep.of(item)) }) { Text(if (item == Health.Item.WHATSAPP_LINK) "לחבר" else "לאפשר") }
                     },
                 )
             }
@@ -127,7 +127,7 @@ fun SettingsScreen() {
                 supportingContent = { Text(if (voice.hasVoice) "שמור — כך מופיע השם שלך בשיחות ולא ״דובר 1״" else "עוד לא הוקלט") },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { recording = true }) { Text(if (voice.hasVoice) "להקליט מחדש" else "להקליט") }
+                OutlinedButton(onClick = { recording = true }) { Text(if (voice.hasVoice) "להקליט שוב" else "להקליט") }
                 if (voice.hasVoice) TextButton(onClick = {
                     MyVoice.forgetVoice(context)
                     voice = MyVoice.load(context)
@@ -145,7 +145,7 @@ fun SettingsScreen() {
                 WhatsAppLink.problem(context)?.let { "$it." },
                 when {
                     !linked -> null
-                    !direct -> "וואטסאפ עדיין מקושר, אז אפשר לחזור לקריאה ישירה בלי קוד."
+                    !direct -> "וואטסאפ עדיין מחובר, אז אפשר לחזור לקריאה ישירה בלי קוד."
                     linkState == WhatsAppLink.State.CONNECTED ->
                         "מחובר" + (WhatsAppLink.phone(context)?.let { " · " + io.github.tpinchasi.perfectspouse.Dates.bidi("+$it") } ?: "")
                     else -> "כרגע לא מחובר — מתחבר לבד כשיש אינטרנט."
@@ -233,8 +233,8 @@ fun SettingsScreen() {
             TextButton(onClick = { nav.startTour() }) { Text("סיור קצר באפליקציה") }
             Text("איך זה עובד", style = MaterialTheme.typography.titleSmall)
             Text(
-                "אחרי כל שיחה עם מישהו מהאנשים שבחרת, האפליקציה כותבת את השיחה ומסכמת אותה — על הטלפון עצמו. " +
-                    "מה שביקשו ממך הופך לתזכורת עם מועד, ופרטים ששווה לזכור נשמרים בדף של אותו אדם. " +
+                "אחרי כל שיחה עם מישהו מהאנשים שבחרת, האפליקציה מתמללת את השיחה ומסכמת אותה — על הטלפון עצמו. " +
+                    "מה שביקשו ממך הופך למשימה, או לתזכורת אם יש לו מועד, ופרטים ששווה לזכור נשמרים בדף של אותו אדם. " +
                     "הודעות וואטסאפ מסוכמות כמה דקות אחרי ההודעה האחרונה.",
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -339,6 +339,7 @@ fun VoiceRecordDialog(onDone: () -> Unit) {
     var cancelled by remember { mutableStateOf(false) }
     var micDenied by remember { mutableStateOf(false) }
     var micDeniedForGood by remember { mutableStateOf(false) }
+    var askedAt by remember { mutableStateOf(0L) }
 
     fun start() {
         state = "recording"
@@ -374,9 +375,7 @@ fun VoiceRecordDialog(onDone: () -> Unit) {
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) start() else {
             micDenied = true
-            micDeniedForGood = context.findActivity()?.let {
-                !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.RECORD_AUDIO)
-            } == true
+            micDeniedForGood = refusedWithoutAsking(askedAt, listOf(ok))
         }
     }
 
@@ -413,7 +412,7 @@ fun VoiceRecordDialog(onDone: () -> Unit) {
                 }) { Text("לפתוח את ההגדרות") }
                 state == "ready" -> TextButton(onClick = {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
-                    else mic.launch(Manifest.permission.RECORD_AUDIO)
+                    else { askedAt = android.os.SystemClock.elapsedRealtime(); mic.launch(Manifest.permission.RECORD_AUDIO) }
                 }) { Text("להתחיל") }
                 state == "recording" -> TextButton(enabled = elapsed >= MIN_SECONDS, onClick = { stop = true }) { Text("סיימתי") }
             }

@@ -111,7 +111,7 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
         )
         Text(
             (if (service) "נסכם את ההודעות מהתקופה שבחרת" else "נתמלל ונסכם שיחות והודעות מהתקופה שבחרת") +
-                ", ונוסיף מהן תזכורות. הכול על הטלפון, ברקע, ולאט — כדי שהטלפון לא יתחמם.",
+                ", ונוסיף מהן משימות ותזכורות. הכול על הטלפון, ברקע, ולאט — כדי שהטלפון לא יתחמם.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

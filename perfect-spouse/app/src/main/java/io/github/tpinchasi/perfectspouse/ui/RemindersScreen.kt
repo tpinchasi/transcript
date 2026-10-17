@@ -72,7 +72,7 @@ import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
 
 private enum class Bucket(val title: String) {
-    OVERDUE("באיחור"), TODAY("היום"), TOMORROW("מחר"), WEEK("השבוע"), LATER("בהמשך"), UNDATED("בלי תאריך"), DONE("בוצעו")
+    OVERDUE("באיחור"), TODAY("היום"), TOMORROW("מחר"), WEEK("השבוע"), LATER("בהמשך"), UNDATED("בלי מועד"), DONE("הושלמו")
 }
 
 private fun bucket(t: io.github.tpinchasi.perfectspouse.ChatTask, now: Long): Bucket? {
@@ -130,7 +130,7 @@ fun RemindersScreen(padding: PaddingValues) {
         if (groups.keys.none { it != Bucket.DONE }) {
             item {
                 EmptyState(
-                    Icons.Default.TaskAlt, "אין תזכורות פתוחות",
+                    Icons.Default.TaskAlt, "אין משימות או תזכורות פתוחות",
                     if (mine) "כשמישהו יבקש ממך משהו בשיחה או בוואטסאפ, זה יופיע כאן."
                     else "כשמישהו אחר יקבל על עצמו משהו בשיחה או בוואטסאפ, זה יופיע כאן.",
                 )
@@ -139,7 +139,7 @@ fun RemindersScreen(padding: PaddingValues) {
         items(rows, key = { r -> if (r is People.Item) r.person + "\u0001" + r.task.id else (r as Bucket).name }) { r ->
             when {
                 r == Bucket.DONE -> TextButton(onClick = { showDone = !showDone }, Modifier.padding(horizontal = 8.dp)) {
-                    Text((if (showDone) "להסתיר" else "להציג") + " בוצעו (${groups[Bucket.DONE].orEmpty().size})")
+                    Text((if (showDone) "להסתיר" else "להציג") + " את מה שהושלם (${groups[Bucket.DONE].orEmpty().size})")
                 }
                 r is Bucket -> SectionTitle(r.title, Modifier.padding(horizontal = 16.dp))
                 r is People.Item -> SwipeableReminder(r, owner, highlight = r.task.id == highlight, onOpen = { sheet = r })
@@ -362,7 +362,7 @@ fun DueTimePicker(initial: Long?, onDismiss: () -> Unit, onPicked: (Long) -> Uni
             confirmButton = {
                 TextButton(onClick = {
                     onPicked(date!!.atTime(LocalTime.of(timeState.hour, timeState.minute)).atZone(zone).toInstant().toEpochMilli())
-                }) { Text("לשמור") }
+                }) { Text("שמירה") }
             },
             dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
         )
@@ -395,7 +395,7 @@ fun AddReminderDialog(person: String, onDismiss: () -> Unit) {
                 Jobs.changes.value++
                 nav.tell("התזכורת נשמרה")
                 onDismiss()
-            }) { Text("לשמור") }
+            }) { Text("שמירה") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
     )

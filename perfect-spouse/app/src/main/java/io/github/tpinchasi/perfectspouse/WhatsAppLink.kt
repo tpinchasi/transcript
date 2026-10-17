@@ -388,7 +388,7 @@ object WhatsAppLink {
         state.value = State.OFF
         linkedNow.value = false
         Jobs.changes.value++
-        Health.notifyProblem(context, Health.Item.WHATSAPP_LINK, problem, "בינתיים ההודעות נשמרות מההתראות. לגעת כדי לחבר שוב.")
+        Health.notifyProblem(context, Health.Item.WHATSAPP_LINK, problem, "בינתיים ההודעות נשמרות מההתראות. ללחוץ כדי לחבר שוב.")
     }
 
     private fun onEvent(context: Context, json: String) {

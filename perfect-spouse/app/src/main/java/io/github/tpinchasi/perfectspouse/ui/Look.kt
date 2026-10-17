@@ -198,7 +198,7 @@ enum class Source(val icon: ImageVector, val label: String) {
     CALL(Icons.Default.Call, "שיחה"),
     SMS(Icons.Default.Sms, "SMS"),
     EMAIL(Icons.Default.Email, "מייל"),
-    VOICE(Icons.Default.Mic, "נוסף בקול"),
+    VOICE(Icons.Default.Mic, "הוספת בקול"),
 }
 
 fun sourceOf(item: People.Item): Source? = sourceOf(item.person, item.task, item.via)

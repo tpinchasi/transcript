@@ -134,7 +134,7 @@ object People {
     fun news(context: Context, since: Long): List<Entry> {
         val shows = HashMap<String, ContactProfile.Show>()
         return feed(context, null, since).filter { e ->
-            !e.saysNothing && shown(e, shows.getOrPut(e.person) { Profiles.load(context, e.person).effectiveShow })
+            !e.saysNothing && shown(e, shows.getOrPut(e.person) { Profiles.load(context, e.person).show })
         }
     }
 
@@ -252,7 +252,7 @@ object People {
         File(context.filesDir, "transcripts").deleteRecursively()
         File(context.filesDir, "voice.json").delete()
         dropKeptMessages(context)
-        listOf("settings", "profiles", "whatsapp_seen", "whatsapp_groups", "sms_seen", "health", "backlog", "onboarding").forEach {
+        listOf("settings", "profiles", "whatsapp_seen", "whatsapp_groups", "sms_seen", "email_seen", "health", "backlog", "onboarding").forEach {
             context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply()
         }
     }

@@ -144,7 +144,7 @@ class TranscribeService : Service() {
                 NotificationChannel(CHANNEL_ALERT, "מה שביקשת לדעת", NotificationManager.IMPORTANCE_HIGH),
             )
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_HEALTH, "דברים שצריך לתקן", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CHANNEL_HEALTH, "הרשאות והגדרות חסרות", NotificationManager.IMPORTANCE_DEFAULT),
             )
             Reminders.createChannel(context)
         }
@@ -652,7 +652,7 @@ class TranscribeService : Service() {
         // Always Hebrew, the app's language: English messages too.
         val hebrew = true
         val profile = Profiles.load(this, name)
-        if (profile.effectiveShow == ContactProfile.Show.ALERT && profile.focus.isNotBlank()) {
+        if (profile.show == ContactProfile.Show.ALERT && profile.focus.isNotBlank()) {
             watchChat(chat, messages, profile, modelFile, settings, progress)
             return
         }
@@ -679,9 +679,12 @@ class TranscribeService : Service() {
         // A cancellation only if the messages say one (the model may see one that isn't).
         val changes = Chats.parseChanges(r.text, open).filter { !it.cancelled || Chats.saysCancelled(messages) }
         Chats.applyChanges(this, name, changes)
-        // Things to buy, if they're marked: on the shopping list instead.
+        // What one of the user's lists takes, on it; things to buy, if
+        // they're marked, on the shopping list; both instead of tasks.
+        val listed = if (profile.noReminders) Chats.withoutChanged(parsed, changes)
+        else Lists.fromTasks(this, s, name, Chats.withoutChanged(parsed, changes), MyVoice.load(this).name, messages.last().time)
         val kept = Shopping.fromTasks(
-            this, name, Chats.withoutChanged(parsed, changes), MyVoice.load(this).name, messages.last().time,
+            this, name, listed, MyVoice.load(this).name, messages.last().time,
             messages.filter { it.sender != null }.joinToString("\n") { it.voice?.transcript ?: it.text },
         )
         // "רק סיכומים", "בלי התראות": no reminders from them.
@@ -771,12 +774,13 @@ class TranscribeService : Service() {
             notifyServiceDone(chat, fromThis, c.tasks, open, changedLines(changes), email)
             return
         }
-        val changed = changedLines(changes) + listOfNotNull(Shopping.line(Shopping.addedFrom(this, chat, summary.from, summary.to)))
+        val changed = changedLines(changes) + listOfNotNull(Shopping.line(Shopping.addedFrom(this, chat, summary.from, summary.to))) +
+            Lists.lines(Lists.addedFrom(this, chat, summary.from, summary.to))
         val profile = Profiles.load(this, chat)
         // An alert is notified on its own (watchChat); "בלי התראות": none.
-        if (profile.effectiveShow == ContactProfile.Show.ALERT || Watch.saysNoNotifications(profile.remind)) return
+        if (profile.show == ContactProfile.Show.ALERT || Watch.saysNoNotifications(profile.remind)) return
         // "רק מה שנוגע אליי": only a summary that brought (or changed) a reminder or an event.
-        if (profile.effectiveShow == ContactProfile.Show.MINE && fromThis.isEmpty() && changed.isEmpty()) return
+        if (profile.show == ContactProfile.Show.MINE && fromThis.isEmpty() && changed.isEmpty()) return
         val sms = those.all { it.sms }
         notifySummary(
             (if (email) "סיכום מייל · " else if (sms) "סיכום SMS · " else "סיכום וואטסאפ · ") + Dates.bidi(chat), summary.text,
@@ -854,16 +858,20 @@ class TranscribeService : Service() {
             // What's saved with them: the call may cancel or move some of it.
             val open = Chats.load(this, contact)?.let { Chats.openItems(it, source = Chats.callSource(recording)) }.orEmpty()
             val r = s.summarize(recording, transcript, profile, MyVoice.load(this).name, progressFor(recording, summarizing = true), open)
-            val (text, parsed) = Chats.parseTasks(r.text)
+            val (text, read) = Chats.parseTasks(r.text)
+            // What I said is background, not mine to do.
+            val parsed = Chats.withoutSaid(read, transcript.segments, transcript.speakers, MyVoice.load(this).name)
             // A cancellation only if the call says one.
             val words = transcript.segments.joinToString(" ") { it.text }
             changes = Chats.parseChanges(r.text, open).filter { !it.cancelled || Chats.saysCancelled(words) }
             Chats.applyChanges(this, contact, changes)
             val start = recording.time.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-            val kept = Shopping.fromTasks(this, contact, Chats.withoutChanged(parsed, changes), MyVoice.load(this).name, start)
+            val listed = if (profile.noReminders) Chats.withoutChanged(parsed, changes)
+            else Lists.fromTasks(this, s, contact, Chats.withoutChanged(parsed, changes), MyVoice.load(this).name, start)
+            val kept = Shopping.fromTasks(this, contact, listed, MyVoice.load(this).name, start)
             val tasks = if (profile.noReminders) emptyList() else kept
             // "רק התראה על מה שחשוב לי": what the call said about it, on top (Watch).
-            val found = if (profile.effectiveShow == ContactProfile.Show.ALERT && profile.focus.isNotBlank()) {
+            val found = if (profile.show == ContactProfile.Show.ALERT && profile.focus.isNotBlank()) {
                 val (_, callLines) = Summarizer.callInput(recording.title, recording.time, transcript, Summarizer.isHebrew(transcript), profile.about, MyVoice.load(this).name, emptyList())
                 Watch.ask(s, profile.focus, Chat(contact), callLines)
             } else {
@@ -935,7 +943,8 @@ class TranscribeService : Service() {
         val mine = Chats.load(this, person)?.tasks
             ?.let { all -> all.filter { !it.done && it.source == source && Reminders.isMine(it, owner) && Chats.eventOf(it, all)?.source != source } }.orEmpty()
         val start = recording.time.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val changed = changedLines(changes) + listOfNotNull(Shopping.line(Shopping.addedFrom(this, person, start, start + recording.durationMs)))
+        val changed = changedLines(changes) + listOfNotNull(Shopping.line(Shopping.addedFrom(this, person, start, start + recording.durationMs))) +
+            Lists.lines(Lists.addedFrom(this, person, start, start + recording.durationMs))
         // The user was on the call: what was said isn't news, only what it
         // brought them (a reminder, an event, a change) is. A summary alone
         // ("השיחה הייתה קצרה מאוד ולא התקיימה שיחה משמעותית", five of seven
@@ -943,12 +952,12 @@ class TranscribeService : Service() {
         // user asked for summaries without reminders ("רק סיכומים").
         val profile = Profiles.load(this, person)
         // "רק התראה על מה שחשוב לי": only when the call said something about it.
-        if (profile.effectiveShow == ContactProfile.Show.ALERT) {
+        if (profile.show == ContactProfile.Show.ALERT) {
             Watch.found(summary.text).takeIf { it.isNotEmpty() }?.let { notifyAlert(person, it) }
             return
         }
         if (Watch.saysNoNotifications(profile.remind)) return
-        if (profile.effectiveShow != ContactProfile.Show.SUMMARIES && mine.isEmpty() && changed.isEmpty()) return
+        if (profile.show != ContactProfile.Show.SUMMARIES && mine.isEmpty() && changed.isEmpty()) return
         val newTasks = mine.count { !it.event }
         notifySummary("סיכום שיחה · " + Dates.bidi(person), summary.text, newTasks, openAppIntent(recording), recording.id.toInt() + 1000, changed)
     }
@@ -959,7 +968,7 @@ class TranscribeService : Service() {
         if (!Settings.load(this).notifySummaries) return
         val nothing = Summaries.saysNothing(summary)
         if (nothing && newTasks == 0 && extra.isEmpty()) return
-        val tasks = if (newTasks == 0) null else Dates.plural(newTasks, "תזכורת חדשה", "2 תזכורות חדשות", "{n} תזכורות חדשות")
+        val tasks = if (newTasks == 0) null else Dates.plural(newTasks, "משימה או תזכורת חדשה", "2 משימות ותזכורות חדשות", "{n} משימות ותזכורות חדשות")
         val lines = listOfNotNull(if (nothing) null else Summaries.firstSentence(summary), tasks) + extra
         val first = lines.first()
         val n = Notification.Builder(this, CHANNEL_DONE)

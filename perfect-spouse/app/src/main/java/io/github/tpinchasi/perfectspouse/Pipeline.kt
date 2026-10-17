@@ -60,7 +60,7 @@ class Pipeline(private val context: Context) {
                         raw += transcribePiece(
                             handle, pcm.read(from, minOf(pcm.size, from + chunk)),
                             from.toDouble() / PcmFile.RATE, settings, Device.transcriptionThreads(),
-                        ) { pct -> progress("כותבים את השיחה…", (c + pct / 100f) / nChunks) }
+                        ) { pct -> progress("מתמללים את השיחה…", (c + pct / 100f) / nChunks) }
                     }
                 } finally {
                     closeWhisper(handle)
@@ -111,19 +111,23 @@ class Pipeline(private val context: Context) {
         }
     }
 
-    /** Whisper over one piece of audio starting `offset` seconds into the call. */
+    /** Whisper over one piece of audio starting `offset` seconds into the
+     *  call. `audioCtx`: a short recording's window (VoiceReminder.window);
+     *  0, the whole 30 seconds. */
     fun transcribePiece(
         handle: Long,
         samples: FloatArray,
         offset: Double,
         settings: Settings,
         threads: Int,
+        audioCtx: Int = 0,
         onProgress: (Int) -> Unit,
     ): List<RawSegment> {
         checkCancelled()
-        val bytes = WhisperLib.nativeTranscribe(handle, samples, settings.language, threads, settings.beamSize) {
-            onProgress(it)
-        } ?: run { checkCancelled(); error("transcription failed") }
+        val bytes = (
+            if (audioCtx > 0) WhisperLib.nativeTranscribeWindow(handle, samples, settings.language, threads, settings.beamSize, audioCtx) { onProgress(it) }
+            else WhisperLib.nativeTranscribe(handle, samples, settings.language, threads, settings.beamSize) { onProgress(it) }
+            ) ?: run { checkCancelled(); error("transcription failed") }
         return parseSegments(bytes, offset)
     }
 

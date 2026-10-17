@@ -133,7 +133,7 @@ class LiveSession(
 
             // After hang-up: let the recorder finish each file, then the rest.
             val endedAt = SystemClock.elapsedRealtime()
-            progress("השיחה הסתיימה — מסיימים לכתוב אותה…", 0f)
+            progress("השיחה הסתיימה — מסיימים לתמלל אותה…", 0f)
             if (!everTracked) {
                 if (!sawRecording) checkAccess(callStartMs)
                 return
@@ -170,13 +170,13 @@ class LiveSession(
         }
         // A call put on hold: transcribe all of it so far and save that.
         tracks.firstOrNull { !it.growing && it.pending > 0 }?.let { t ->
-            transcribe(t, t.pcm.size, LIVE_THREADS, "בהמתנה — נכתב עד")
+            transcribe(t, t.pcm.size, LIVE_THREADS, "בהמתנה — תומלל עד")
             return
         }
         // The call going on: transcribe the next minute, if there is one.
         tracks.filter { it.pending >= PIECE_SECONDS * RATE }.maxByOrNull { it.pending }?.let { t ->
             val end = t.pcm.size
-            transcribe(t, t.pcm.quietPoint(end - 5 * RATE, end - RATE / 2), LIVE_THREADS, "כותבים את השיחה תוך כדי:")
+            transcribe(t, t.pcm.quietPoint(end - 5 * RATE, end - RATE / 2), LIVE_THREADS, "מתמללים את השיחה תוך כדי:")
         }
     }
 
@@ -231,9 +231,9 @@ class LiveSession(
 
     /** The rest of a finished recording, then speakers. */
     private fun finish(t: Track, recording: Recording, threads: Int): Result {
-        progress("מסיימים לכתוב את השיחה: ${t.title}", 0f)
+        progress("מסיימים לתמלל את השיחה: ${t.title}", 0f)
         t.decode(final = true)
-        transcribe(t, t.pcm.size, threads, "מסיימים לכתוב את השיחה:")
+        transcribe(t, t.pcm.size, threads, "מסיימים לתמלל את השיחה:")
         val transcript = pipeline.finish(
             t.pcm, t.raw, model, settings, t.decodeMs, t.transcribeMs, progress,
             afterCallMs = 1,  // placeholder, set below once speakers are done

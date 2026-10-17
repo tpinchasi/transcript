@@ -27,13 +27,9 @@ data class ContactProfile(
 ) {
     val isEmpty: Boolean get() = about.isBlank() && focus.isBlank() && remind.isBlank() && show == Show.ALL && !shopping && family.isEmpty()
 
-    /** What to show, as the user's own words say too: "מה חשוב לך לדעת"
-     *  asking for an alert ("רק התראה על שיח אלים") is [Show.ALERT]. */
-    val effectiveShow: Show get() = if (show == Show.ALL && focus.isNotBlank() && Watch.asksForAlert(focus)) Show.ALERT else show
-
     /** No reminders or events from them: chosen ("רק סיכומים", an alert), or
      *  said in "על מה להזכיר לך" ("בלי התראות", "לא להזכיר כלום"). */
-    val noReminders: Boolean get() = effectiveShow == Show.SUMMARIES || effectiveShow == Show.ALERT || Watch.saysNone(remind)
+    val noReminders: Boolean get() = show == Show.SUMMARIES || show == Show.ALERT || Watch.saysNone(remind)
 
     /** Where a summary of theirs appears: "מה חדש" and its notification (it's
      *  always on their page). */
@@ -55,28 +51,36 @@ object Profiles {
     private fun prefs(context: Context) = context.getSharedPreferences("profiles", Context.MODE_PRIVATE)
 
     fun load(context: Context, name: String): ContactProfile =
-        prefs(context).getString(name, null)?.let { s ->
-            runCatching {
-                JSONObject(s).let { o ->
-                    ContactProfile(
-                        o.optString("about"), o.optString("focus"), o.optString("remind"), o.optString("relationship"),
-                        runCatching { ContactProfile.Show.valueOf(o.optString("show")) }.getOrDefault(ContactProfile.Show.ALL),
-                        o.optBoolean("shopping"),
-                        (o.optJSONArray("family") ?: org.json.JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } },
-                    )
-                }
-            }.getOrNull()
-        } ?: ContactProfile()
+        prefs(context).getString(name, null)?.let { parse(it) } ?: ContactProfile()
+
+    /**
+     * What to show is what was chosen. Until 17.10.2026, words in "מה חשוב
+     * לך לדעת" asking to be told ("רק התראה על שיח אלים") chose an alert by
+     * themselves, unseen; the user couldn't tell why a chat went quiet. A
+     * profile saved then (no "chosen") keeps what its words chose.
+     */
+    internal fun parse(s: String): ContactProfile? = runCatching {
+        JSONObject(s).let { o ->
+            val focus = o.optString("focus")
+            val show = runCatching { ContactProfile.Show.valueOf(o.optString("show")) }.getOrDefault(ContactProfile.Show.ALL)
+            ContactProfile(
+                o.optString("about"), focus, o.optString("remind"), o.optString("relationship"),
+                if (!o.optBoolean("chosen") && show == ContactProfile.Show.ALL && focus.isNotBlank() && Watch.asksForAlert(focus)) ContactProfile.Show.ALERT else show,
+                o.optBoolean("shopping"),
+                (o.optJSONArray("family") ?: org.json.JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } },
+            )
+        }
+    }.getOrNull()
+
+    internal fun json(p: ContactProfile): String =
+        JSONObject().put("about", p.about.trim()).put("focus", p.focus.trim()).put("remind", p.remind.trim())
+            .put("relationship", p.relationship.trim()).put("show", p.show.name).put("chosen", true).put("shopping", p.shopping)
+            .put("family", org.json.JSONArray(p.family)).toString()
 
     fun save(context: Context, name: String, p: ContactProfile) {
         val e = prefs(context).edit()
         if (p.isEmpty && p.relationship.isBlank()) e.remove(name)
-        else e.putString(
-            name,
-            JSONObject().put("about", p.about.trim()).put("focus", p.focus.trim()).put("remind", p.remind.trim())
-                .put("relationship", p.relationship.trim()).put("show", p.show.name).put("shopping", p.shopping)
-                .put("family", org.json.JSONArray(p.family)).toString(),
-        )
+        else e.putString(name, json(p))
         e.apply()
     }
 

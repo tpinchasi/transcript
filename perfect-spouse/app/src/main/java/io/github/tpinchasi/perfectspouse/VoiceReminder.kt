@@ -25,13 +25,27 @@ object VoiceReminder {
     /** `repeat`: said to repeat ("כל יום ראשון"), read from the words themselves (Repeat.parse). */
     data class Draft(val what: String, val due: Long?, val timed: Boolean, val person: String?, val heard: String, val repeat: Repeat? = null)
 
+    /**
+     * Whisper's window for a recording `samples` long (16kHz): its length
+     * plus 5 seconds, at 50 per second, rather than the 30 seconds whisper
+     * always takes; 0 (all 30) from 25 seconds on. On the S25 Ultra, 2–10
+     * seconds were written down 2.4–3.6x faster (2.4–4.6s instead of
+     * 6.8–10.1s), with the same words for reminders said (17.10.2026).
+     * Cut to the length alone, it says the same thing over and over; with
+     * twice the length, a 2-second recording lost a word.
+     */
+    fun window(samples: Int, rate: Int = PcmFile.RATE): Int {
+        val ctx = (samples.toLong() * 50 + rate - 1) / rate + 250
+        return if (ctx >= 1500) 0 else ctx.toInt()
+    }
+
     /** The recording, written down (the built-in Hebrew speech model). */
     fun transcribe(context: Context, pcm: PcmFile): String {
         val model = Models.speech(context) ?: error("no speech model")
         val p = Pipeline(context)
         val h = p.openWhisper(model)
         try {
-            return p.transcribePiece(h, pcm.read(0, pcm.size), 0.0, Settings.load(context), Device.transcriptionThreads()) {}
+            return p.transcribePiece(h, pcm.read(0, pcm.size), 0.0, Settings.load(context), Device.transcriptionThreads(), window(pcm.size)) {}
                 .joinToString(" ") { it.text.trim() }.trim()
         } finally {
             p.closeWhisper(h)

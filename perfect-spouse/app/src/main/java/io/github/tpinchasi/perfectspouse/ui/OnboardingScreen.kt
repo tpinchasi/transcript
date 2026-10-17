@@ -13,6 +13,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -169,7 +171,7 @@ private fun Page(buttons: @Composable ColumnScope.() -> Unit, content: @Composab
 @Composable
 private fun Welcome(onStart: () -> Unit) = Page(buttons = {
     Text(
-        "כדי שהכול יקרה בטלפון, נוריד פעם אחת כ-5 ג׳יגה למכשיר, ברקע ובחיבור ל-Wi-Fi.",
+        "כדי שהכול יקרה בטלפון, נבצע הורדה חד-פעמית של כ-5 ג׳יגה למכשיר, ברקע ובחיבור ל-Wi-Fi",
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
     )
@@ -178,7 +180,7 @@ private fun Welcome(onStart: () -> Unit) = Page(buttons = {
     Spacer(Modifier.height(24.dp))
     Text("לדעת בדיוק מה קורה ומתי", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, fontWeight = FontWeight.Bold))
     Text(
-        "EasyLife אוספת אירועים ומשימות משיחות, מוואטסאפ ומהודעות SMS, מסדרת אותם ומזכירה לך בזמן.",
+        "EasyLife אוספת אירועים ומשימות משיחות, וואטסאפ והודעות SMS, מכניסה ליומן ומזכירה לך בזמן.",
         style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp),
     )
     val tomorrow = LocalDate.now().plusDays(1)
@@ -189,9 +191,9 @@ private fun Welcome(onStart: () -> Unit) = Page(buttons = {
         Hairline()
         ExampleEvent(weekdayLetter(tomorrow), tomorrow.dayOfMonth, "אסיפת הורים", "מחר, 19:00")
     }
-    Benefit(Icons.Default.Checklist, "בלי מאמץ", "אוספים ומרכזים במקומך את כל מה שצריך, במקום אחד.", Modifier.padding(top = 22.dp))
-    Benefit(Icons.Default.Notifications, "בלי לשכוח", "נשלח לך תזכורות בזמן.", Modifier.padding(top = 14.dp))
-    Benefit(Icons.Default.Lock, "רק מי שבחרת, ורק בטלפון", "בוחרים את האנשים שנעקוב אחריהם. כל המידע האישי שלך נשאר במכשיר, ולא עובר לאף אחד: לא לענן ולא אלינו.", Modifier.padding(top = 14.dp))
+    Benefit(Icons.Default.Checklist, "בלי מאמץ", "אוספים ומרכזים במקומך את כל מה שצריך במקום אחד", Modifier.padding(top = 22.dp))
+    Benefit(Icons.Default.Notifications, "בלי לשכוח", "נשלח לך תזכורות בזמן", Modifier.padding(top = 14.dp))
+    Benefit(Icons.Default.Lock, "רק מי שתבחר, ורק בטלפון", "בוחרים אנשי קשר רלוונטיים למעקב. כל המידע האישי שלך נשאר במכשיר ולא עובר לצד שלישי", Modifier.padding(top = 14.dp))
 }
 
 @Composable
@@ -250,9 +252,18 @@ private fun ExampleEvent(weekday: String, day: Int, what: String, time: String) 
     }
 }
 
-/** The download's progress, at the top of each permission page. */
+/** The top of each permission page: which of three, and the download's progress. */
 @Composable
-private fun Download(status: Models.Status?) {
+private fun Download(status: Models.Status?, n: Int = 0) {
+    Row(Modifier.fillMaxWidth()) {
+        if (n > 0) Text("$n מתוך 3", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.weight(1f))
+        DownloadText(status)
+    }
+}
+
+@Composable
+private fun DownloadText(status: Models.Status?) {
     val s = status ?: return
     if (s.ready) return
     Text(
@@ -263,7 +274,6 @@ private fun Download(status: Models.Status?) {
             else -> "ההורדה: ${(s.fraction * 100).toInt()}%"
         },
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.End,
     )
 }
 
@@ -277,23 +287,23 @@ private fun PermissionPage(
     status: Models.Status?,
     n: Int, label: String, title: String, body: String,
     example: @Composable ColumnScope.() -> Unit,
-    android: List<String>, after: String?, promise: String,
+    android: List<String>, after: String?, promise: String?,
     allow: String = "לאפשר",
     inFlow: Boolean = true,
     onAllow: () -> Unit, onLater: () -> Unit,
     extra: (@Composable ColumnScope.() -> Unit)? = null,
 ) = Page(buttons = {
-    Text(promise, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp), modifier = Modifier.padding(bottom = 10.dp))
+    promise?.let { Text(it, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp), modifier = Modifier.padding(bottom = 10.dp)) }
     PrimaryButton(allow, onAllow)
     QuietButton("לא עכשיו", onLater)
 }) {
-    Download(status)
+    Download(status, if (inFlow) n else 0)
     Text(if (inFlow) "שלב $n מתוך 3 · $label" else label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 18.dp))
     Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(top = 6.dp))
     Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
     WhiteCard(Modifier.fillMaxWidth().padding(top = 18.dp), content = example)
     Text(
-        if (android.size > 1) "בלחיצה על ״$allow״ אנדרואיד ישאל:" else "בלחיצה על ״$allow״ אנדרואיד יציג:",
+        "בלחיצה על ׳$allow׳ תוצג לך ההתראה:",
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 20.dp),
     )
@@ -315,7 +325,7 @@ private fun NotNowSheet(lost: String, onAllow: () -> Unit, onSkip: () -> Unit, o
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
             Text(lost, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(14.dp))
-            LaterNote("אפשר לאפשר גם בהמשך, בהגדרות ← הרשאות.")
+            LaterNote("אפשר לאפשר גישה גם בהמשך, דרך: הגדרות ← הרשאות.")
             Spacer(Modifier.height(20.dp))
             PrimaryButton("לאפשר גישה", onAllow)
             QuietButton("להמשיך בלי", onSkip)
@@ -341,22 +351,22 @@ internal fun MessagesAccess(status: Models.Status?, onDone: () -> Unit, onSkip: 
         }
     }
     PermissionPage(
-        status, 1, "וואטסאפ, SMS ומייל", "לאסוף התראות חשובות",
-        "כדי לאסוף משימות ואירועים, נצטרך לקרוא את ההתראות שמגיעות לטלפון. נקרא רק התראות מהאנשים והקבוצות שבחרת " +
-            "(ומ-SMS על תורים, תשלומים ומשלוחים), ונהפוך אותן למשימות ולתזכורות.",
+        status, 1, "וואטסאפ, SMS, מייל", "לאסוף התראות חשובות",
+        "כדי שנוכל לאסוף משימות ואירועים חשובים, נצטרך גישה לאפליקציות ששולחות לך התראות לנייד. " +
+            "אנחנו ננטר התראות רלוונטיות מאנשי קשר, קבוצות ומיילים שבחרת ונהפוך אותן למשימה/תזכורת.",
         example = {
             Message("מ", "מיכל · וואטסאפ", "תקנה חלב בדרך הביתה")
             Arrow()
             ExampleTask("לקנות חלב", "היום, 18:45")
         },
         android = listOf("EasyLife תוכל לקרוא את כל ההתראות, כולל מידע אישי כמו שמות של אנשי קשר וטקסט של הודעות."),
-        after = "זה הנוסח של אנדרואיד לכל אפליקציה שמבקשת את זה. במסך שייפתח: להפעיל את EasyLife ולחזור לכאן.",
-        promise = "לא נשלח כלום בשמך, וההודעות יישארו אצלך ״לא נקראו״.",
+        after = "במסך שייפתח יש להפעיל את EasyLife ולחזור לכאן.",
+        promise = "לא נשלח כלום בשמך, וההודעות שאותן ננטר יישארו במצב ׳לא נקרא׳.",
         inFlow = inFlow, onAllow = ::allow, onLater = { later = true },
         extra = if (tried) ({ Spacer(Modifier.height(12.dp)); RestrictedHelpCard { runCatching { context.startActivity(Health.appDetailsIntent(context)) } } }) else null,
     )
     if (later) NotNowSheet(
-        "בלי זה לא נוכל לאסוף משימות ואירועים מהודעות וואטסאפ, SMS ומיילים.",
+        "לא נוכל לאסוף משימות ואירועים מהודעות וואטסאפ, SMS ואפליקציות נוספות ששולחות לך התראות.",
         onAllow = ::allow, onSkip = { later = false; onSkip() }, onDismiss = { later = false },
     )
 }
@@ -368,23 +378,25 @@ internal fun CallsAccess(status: Models.Status?, onDone: () -> Unit, onSkip: () 
     val google = remember { Recorders.kind(context) == Recorders.Kind.GOOGLE }
     var later by remember { mutableStateOf(false) }
     val asked = if (google) arrayOf(Manifest.permission.READ_PHONE_STATE) else arrayOf(Health.AUDIO_PERMISSION, Manifest.permission.READ_PHONE_STATE)
-    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (stepOk(context, SetupStep.CALLS)) onDone() else later = true
+    var forGood by remember { mutableStateOf(false) }
+    var askedAt by remember { mutableStateOf(0L) }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        when {
+            stepOk(context, SetupStep.CALLS) -> onDone()
+            refusedWithoutAsking(askedAt, result.values) -> forGood = true
+            else -> later = true
+        }
     }
     fun allow() {
         later = false
-        val activity = context.findActivity()
-        // Refused for good: only Android's settings can change it.
-        val forGood = activity != null && prefs(context).getBoolean("askedCalls", false) &&
-            asked.any { ActivityCompat.checkSelfPermission(context, it) != android.content.pm.PackageManager.PERMISSION_GRANTED && !ActivityCompat.shouldShowRequestPermissionRationale(activity, it) }
-        prefs(context).edit().putBoolean("askedCalls", true).apply()
-        if (forGood) runCatching { context.startActivity(Health.appDetailsIntent(context)) } else permissions.launch(asked)
+        askedAt = android.os.SystemClock.elapsedRealtime()
+        permissions.launch(asked)
     }
     PermissionPage(
         status, 2, "הקלטת השיחות", "להפיק את המקסימום משיחות",
-        if (google) "הרבה בקשות נאמרות בשיחות טלפון. בטלפון הזה ההקלטות נשמרות באפליקציית הטלפון של Google, ושולחים לנו אותן בכמה נגיעות. " +
+        if (google) "הרבה בקשות נאמרות בשיחות טלפון. בטלפון הזה ההקלטות נשמרות באפליקציית הטלפון של Google, ושולחים לנו אותן בכמה לחיצות. " +
             "כדי לדעת מתי הייתה כל שיחה ועם מי, צריך לדעת מתי שיחות מתחילות ונגמרות."
-        else "הרבה בקשות ומשימות נאמרות בשיחות טלפון. נסכם כל שיחה עם האנשים שבחרת, ונוציא ממנה משימות ותזכורות.",
+        else "הרבה בקשות ומשימות נאמרות בשיחות טלפון. אנחנו נסכם כל שיחה עם אנשי קשר שבחרת ונפיק ממנה משימות ותזכורות שעלו בה.",
         example = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(30.dp).background(MaterialTheme.colorScheme.tertiaryContainer, CircleShape), contentAlignment = Alignment.Center) {
@@ -401,15 +413,19 @@ internal fun CallsAccess(status: Models.Status?, onDone: () -> Unit, onSkip: () 
             ExampleTask("להתקשר לדודה מלכה", "")
         },
         android = if (google) listOf("לאפשר ל-EasyLife לבצע ולנהל שיחות טלפון?")
-        else listOf("לאפשר ל-EasyLife לגשת למוזיקה ולאודיו במכשיר?", "לאפשר ל-EasyLife לבצע ולנהל שיחות טלפון?"),
+        else listOf("לאפשר ל-EasyLife גישה למוזיקה ולאודיו במכשיר הזה?", "לאפשר ל-EasyLife לבצע ולנהל שיחות טלפון?"),
         after = if (google) "אנחנו רק יודעים מתי שיחה מתחילה ונגמרת: לא מתקשרים, לא מנתקים ולא רואים מספרים."
-        else "ההקלטות נשמרות כקובצי שמע בטלפון, ושם נקרא אותן. מהשיחות עצמן אנחנו רק יודעים מתי שיחה מתחילה ונגמרת: לא מתקשרים, לא מנתקים ולא רואים מספרים.",
-        promise = if (google) "נסכם רק שיחות שתשלחו לנו. הכול נשאר בטלפון." else "נסכם רק שיחות עם האנשים שבחרת. ההקלטות לא יוצאות מהטלפון.",
+        else "ההקלטות נשמרות כקובצי אודיו במכשיר שלך. כדי להקליט שיחות צריך להפעיל את אפשרות הקלטת השיחות בהגדרות המכשיר",
+        promise = if (google) "נסכם רק שיחות ששולחים לנו. הכול נשאר בטלפון." else "נתמלל רק שיחות עם אנשי הקשר שבחרת. ההקלטות נשמרות רק על המכשיר שלך",
         inFlow = inFlow, onAllow = ::allow, onLater = { later = true },
     )
     if (later) NotNowSheet(
-        "בלי זה לא נוכל לסכם שיחות עם האנשים שבחרת, ולאסוף מהן אירועים ומשימות.",
+        "לא נוכל לסכם שיחות מאנשי קשר שבחרת ולאסוף מהן אירועים ומשימות.",
         onAllow = ::allow, onSkip = { later = false; onSkip() }, onDismiss = { later = false },
+    )
+    if (forGood) ForGoodSheet(
+        if (google) "״טלפון״" else "״מוזיקה ואודיו״ ו״טלפון״",
+        onDismiss = { forGood = false },
     )
 }
 
@@ -436,9 +452,9 @@ internal fun AutoRecord(status: Models.Status?, onDone: () -> Unit, inFlow: Bool
             Health.callRecorded(context)
             onDone()
         })
-        QuietButton("אעשה את זה אחר כך", onDone)
+        QuietButton("לא עכשיו", onDone)
     }) {
-        Download(status)
+        Download(status, if (inFlow) 2 else 0)
         Text(if (inFlow) "שלב 2 מתוך 3 · הקלטת השיחות" else "הקלטת השיחות", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 18.dp))
         Text(c.title, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(top = 6.dp))
         Text(c.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
@@ -456,35 +472,71 @@ internal fun AutoRecord(status: Models.Status?, onDone: () -> Unit, inFlow: Bool
 internal fun NotifyAccess(status: Models.Status?, onDone: () -> Unit, onSkip: () -> Unit, inFlow: Boolean = true) {
     val context = LocalContext.current
     var later by remember { mutableStateOf(false) }
+    var forGood by remember { mutableStateOf(false) }
+    var askedAt by remember { mutableStateOf(0L) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok || stepOk(context, SetupStep.NOTIFICATIONS)) onDone() else later = true
+        when {
+            ok || stepOk(context, SetupStep.NOTIFICATIONS) -> onDone()
+            refusedWithoutAsking(askedAt, listOf(ok)) -> forGood = true
+            else -> later = true
+        }
     }
     fun allow() {
         later = false
-        val activity = context.findActivity()
-        val forGood = activity != null && prefs(context).getBoolean("askedNotify", false) &&
-            !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
-        prefs(context).edit().putBoolean("askedNotify", true).apply()
-        if (Build.VERSION.SDK_INT >= 33 && !forGood) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        askedAt = android.os.SystemClock.elapsedRealtime()
+        // Before Android 13 there's no question: notifications are on, unless turned off in settings.
+        if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         else runCatching { context.startActivity(Health.settingsIntent(context, Health.Item.NOTIFICATIONS)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
     PermissionPage(
         status, 3, "שליחת התראות", "לקבל תזכורת בדיוק בזמן",
-        "נזכיר לך משימות ואירועים קרובים, כדי ששום דבר לא ייפול בין הכיסאות.",
+        "אנחנו נקפיץ לך תזכורת על אירועים קרובים, כדי ששום דבר לא ייפול בין הכיסאות",
         example = {
             NotificationExample("18:45", "לקנות חלב בדרך הביתה", "מיכל ביקשה בוואטסאפ")
             Spacer(Modifier.height(8.dp))
-            NotificationExample("אתמול, 20:00", "אסיפת הורים", "מחר, 19:00, בבית הספר")
+            NotificationExample("אתמול, 20:00", "אסיפת הורים", "שישי, 19:00, בבית הספר")
         },
         android = listOf("לאפשר ל-EasyLife לשלוח לך התראות?"),
         after = null,
-        promise = "רק תזכורות ממה שאספנו בשבילך. בלי פרסומות.",
+        promise = null,
         inFlow = inFlow, onAllow = ::allow, onLater = { later = true },
     )
     if (later) NotNowSheet(
-        "בלי זה לא נוכל להזכיר לך משימות ואירועים בזמן.",
+        "לא נוכל לשלוח לך התראות על אירועים ומשימות שמופיעים באפליקציה.",
         onAllow = ::allow, onSkip = { later = false; onSkip() }, onDismiss = { later = false },
     )
+    if (forGood) ForGoodSheet("״התראות״", onDismiss = { forGood = false })
+}
+
+/**
+ * A refusal that came back at once: Android didn't show its question, as
+ * after two refusals; only its settings can change it now. Asked first in
+ * every case: a question dismissed (back, a tap outside) isn't a refusal,
+ * and deciding "for good" before asking sent people to the settings page
+ * where Android would have asked (17.10.2026).
+ */
+fun refusedWithoutAsking(askedAt: Long, granted: Collection<Boolean>): Boolean =
+    granted.any { !it } && android.os.SystemClock.elapsedRealtime() - askedAt < 500
+
+/** Refused for good: where to turn it on, with the button there. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ForGoodSheet(what: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.background) {
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
+            Text(
+                "אנדרואיד כבר לא שואל על זה, כי סירבת לו קודם. אפשר לאפשר בהגדרות הטלפון: אפליקציות ← EasyLife ← הרשאות ← $what.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(20.dp))
+            PrimaryButton("לפתוח את ההגדרות", {
+                onDismiss()
+                runCatching { context.startActivity(Health.appDetailsIntent(context)) }
+            })
+            QuietButton("לא עכשיו", onDismiss)
+        }
+    }
 }
 
 @Composable
@@ -531,14 +583,22 @@ fun ChoosePeopleScreen() {
     val people by loaded(refresh, emptyList<String>()) { Settings.load(context).autoContacts.keys.toList() }
     var adding by remember { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf(MyVoice.load(context).name) }
+    var hasVoice by remember { mutableStateOf(MyVoice.load(context).hasVoice) }
+    var recording by remember { mutableStateOf(false) }
     fun save() {
-        if (name.isNotBlank() && name != MyVoice.load(context).name) MyVoice.setName(context, name.trim())
+        if (name.isNotBlank() && name.trim() != MyVoice.load(context).name) MyVoice.setName(context, name.trim())
+    }
+    // Kept as it's typed: it was saved only by "להמשיך", and leaving by
+    // "חזרה" lost it (17.10.2026).
+    LaunchedEffect(name) {
+        kotlinx.coroutines.delay(400)
+        withContext(Dispatchers.IO) { save() }
     }
     BackScreen("מי חשוב לך?") { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
                 Text(
-                    "נקרא רק את השיחות וההודעות עם מי שבחרת. אפשר להוסיף ולהסיר מתי שרוצים.",
+                    "נקרא רק את השיחות וההודעות עם מי שתבחר. אפשר להוסיף ולהסיר מתי שרוצים.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
                 )
                 people.forEach { p ->
@@ -558,7 +618,7 @@ fun ChoosePeopleScreen() {
                     Hairline()
                 }
                 Text(
-                    "+ להוסיף מאנשי הקשר או מקבוצות וואטסאפ", style = MaterialTheme.typography.bodyMedium,
+                    "+ להוסיף מאנשי הקשר", style = MaterialTheme.typography.bodyMedium,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.padding(top = 14.dp).fillMaxWidth()
                         .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
@@ -575,6 +635,25 @@ fun ChoosePeopleScreen() {
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { save() }),
                 )
+                // The voice too, here: it was offered only in Settings, or on
+                // בקרוב after a call with a "דובר 1" (17.10.2026).
+                if (name.isNotBlank()) WhiteCard(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    if (hasVoice) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.CheckCircle, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("הקול שלך נשמר. בשיחות יופיע ${Dates.bidi(name.trim())}.", style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        Text("ולזהות את הקול שלך?", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "הקלטה של 30 שניות, ובסיכומי השיחות יופיע ${Dates.bidi(name.trim())} במקום ״דובר 1״. ההקלטה נשארת בטלפון.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+                        )
+                        Text(
+                            "להקליט", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(top = 4.dp).clickable { save(); recording = true }.padding(vertical = 8.dp),
+                        )
+                    }
+                }
             }
             Box(Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
                 PrimaryButton("להמשיך", {
@@ -585,4 +664,8 @@ fun ChoosePeopleScreen() {
         }
     }
     if (adding) AddPersonFlow { adding = false; Jobs.changes.value++ }
+    if (recording) VoiceRecordDialog {
+        recording = false
+        hasVoice = MyVoice.load(context).hasVoice
+    }
 }

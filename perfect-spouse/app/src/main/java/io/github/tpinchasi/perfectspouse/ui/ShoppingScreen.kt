@@ -93,9 +93,7 @@ fun ShoppingScreen(onVoice: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
                 Text(
-                    "רשימה קבועה. מתמלאת לבד מבקשות כמו ״תקנה חלב בדרך״" +
-                        (if (marked.isNotEmpty()) " (מ" + marked.joinToString(" ומ") { Dates.bidi(it) } + ")" else "") +
-                        ", ומה שסימנת יורד ממנה אחרי יום.",
+                    "רשימה קבועה. מתמלאת לבד מבקשות כמו ״תקנה חלב בדרך״, ומתרוקנת ממה שסימנת.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
                 )
@@ -174,7 +172,7 @@ private fun SwipeableItem(item: ShoppingItem, showFrom: Boolean, changed: () -> 
             Box(
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 20.dp),
                 contentAlignment = if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd,
-            ) { Icon(Icons.Default.Delete, "למחוק", tint = MaterialTheme.colorScheme.onErrorContainer) }
+            ) { Icon(Icons.Default.Delete, "מחיקה", tint = MaterialTheme.colorScheme.onErrorContainer) }
         },
     ) {
         ItemRow(item, showFrom) { on ->

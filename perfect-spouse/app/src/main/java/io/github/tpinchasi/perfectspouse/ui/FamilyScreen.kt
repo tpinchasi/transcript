@@ -197,7 +197,7 @@ fun FamilyDialog(member: FamilyMember?, group: String? = null, onDone: () -> Uni
                 for (g in all) Family.link(context, g, m.name, g in chosen)
                 Jobs.changes.value++
                 onDone()
-            }) { Text("לשמור") }
+            }) { Text("שמירה") }
         },
         dismissButton = { TextButton(onClick = onDone) { Text("ביטול") } },
     )

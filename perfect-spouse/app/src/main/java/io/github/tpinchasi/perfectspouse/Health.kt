@@ -25,14 +25,14 @@ object Health {
         NOTIFICATIONS("התראות", "התראות כבויות — לא נוכל להזכיר לך"),
         RECORDINGS("הקלטות שיחות", "אין גישה להקלטות השיחות"),
         CALL_START("זיהוי תחילת שיחה", "סיכומי שיחות יגיעו קצת יותר מאוחר"),
-        WHATSAPP("התראות וואטסאפ, SMS ו-Gmail", "ההודעות מוואטסאפ, SMS ו-Gmail לא מגיעות אלינו"),
+        WHATSAPP("הודעות וואטסאפ, SMS ומייל", "ההודעות מוואטסאפ, SMS ומייל לא מגיעות אלינו"),
         FILES("הודעות קוליות ותמונות", "הודעות קוליות ותמונות לא נקראות"),
         BATTERY("עבודה ברקע", "הסיכומים לא קורים לבד"),
         ALARMS("תזכורות בדקה המדויקת", "תזכורות עלולות להגיע באיחור"),
         AUTO_RECORD("הקלטה אוטומטית של שיחות", "השיחה האחרונה לא הוקלטה"),
         SMS("הודעות SMS קודמות", "לא נוכל להביא הודעות SMS ישנות כשמוסיפים מישהו"),
         /** Only a problem once linked and then dropped (WhatsAppLink): linking is up to the user. */
-        WHATSAPP_LINK("וואטסאפ מקושר", "וואטסאפ ניתק את האפליקציה — ההודעות נשמרות רק מההתראות"),
+        WHATSAPP_LINK("וואטסאפ מחובר", "וואטסאפ ניתק את האפליקציה — ההודעות נשמרות רק מההתראות"),
     }
 
     val AUDIO_PERMISSION: String =
@@ -168,7 +168,7 @@ object Health {
     /** A call started with Samsung's auto-record off (CallReceiver): said
      *  then, while the call can still be recorded. */
     fun callStartedNotRecorded(context: Context) =
-        tellNotRecorded(context, "השיחה לא מוקלטת", "הקלטה אוטומטית של שיחות כבויה, אז לא נוכל לסכם את השיחה. לגעת כדי להפעיל אותה.")
+        tellNotRecorded(context, "השיחה לא מוקלטת", "הקלטה אוטומטית של שיחות כבויה, אז לא נוכל לסכם את השיחה. ללחוץ כדי להפעיל אותה.")
 
     private fun tellNotRecorded(context: Context, title: String, text: String) {
         val now = System.currentTimeMillis()

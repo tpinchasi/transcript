@@ -308,7 +308,7 @@ fun FeedCard(entry: People.Entry, showPerson: Boolean, preparing: Boolean, onOpe
                 is People.Entry.Messages -> entry.newTasks
             }
             if (n > 0) Text(
-                Dates.plural(n, "תזכורת חדשה", "2 תזכורות חדשות", "{n} תזכורות חדשות"),
+                Dates.plural(n, "משימה או תזכורת חדשה", "2 משימות ותזכורות חדשות", "{n} משימות ותזכורות חדשות"),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
             )
         }
