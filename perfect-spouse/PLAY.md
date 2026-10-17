@@ -73,7 +73,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "EasyLife" (the one before it, "שמתי לב", is kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is 0.3's, `release-notes-0.1.txt` the first's |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -117,6 +117,18 @@ com.android.vending <apk>` (Play stays the installer).
 
 0.5 adds linking a family member to their contact; its release notes cover
 everything since 0.3, for the closed testers, who are still on 0.3.
+
+0.9 (17.10.2026) brings the designer's screens: first start in 4 screens,
+three tabs (בקרוב, אנשים, משימות), fixed lists, the mic's new flows, a
+person's settings in one sheet, a tour (README: "First start", "Screens");
+other phones' call recorders, and recordings shared from Google's Phone app
+(README: "Other phones"); repeating reminders; stopping and removing work
+("מה קורה עכשיו"); delivery SMS; and the 8GB-phone memory change (ROADMAP §8).
+What's been tried: the screens and the other phones' recorders on the
+emulator, from the Play build. Not yet tried in the app on a phone: the
+memory change (measured with `llama-bench` on the S24 and the S25 Ultra),
+and other makers' recorders (none to hand). 0.9 has everything in 0.8, so
+0.8 needn't be uploaded.
 
 0.8 brings in the smaller pictures part (560MB instead of 0.99GB, reading a
 picture in under 40 seconds instead of about 3 minutes; branch
