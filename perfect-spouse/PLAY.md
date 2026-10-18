@@ -391,16 +391,17 @@ package name and the certificate.
 
 **For everyone: Google's review** (writing in a sheet worked on the S25 in
 Testing, 18.10.2026). The app's site is https://tpinchasi.github.io/ (repo
-`tpinchasi/tpinchasi.github.io`, GitHub Pages; `privacy.html` is made from
-PRIVACY.md by its `tools/privacy.py`; the copy in tpinchasi/general is kept
-the same). Steps:
+`tpinchasi/tpinchasi.github.io`, GitHub Pages; `privacy.html` and
+`terms.html` are made from PRIVACY.md and TERMS.md by its `tools/pages.py`;
+the policy's copy in tpinchasi/general is kept the same). Steps:
 1. **Search Console** (https://search.google.com/search-console), with the
    account that owns the Cloud project: Add property → **URL prefix** →
    `https://tpinchasi.github.io/` → HTML file → the `google….html` file goes
    into the site's repo, pushed → Verify.
 2. **Google Auth Platform → Branding:** app name `IFocus`; logo
    `graphics/google-logo-120.png`; home page `https://tpinchasi.github.io/`;
-   privacy policy `https://tpinchasi.github.io/privacy.html`; authorized
+   privacy policy `https://tpinchasi.github.io/privacy.html`; terms of
+   service `https://tpinchasi.github.io/terms.html` (from TERMS.md); authorized
    domain `tpinchasi.github.io` (github.io is a public suffix, so it counts as
    its own domain; if the console won't take it, a domain of your own pointed
    at the same site); developer contact → Save → **Verify branding** →
