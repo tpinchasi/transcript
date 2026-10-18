@@ -823,8 +823,10 @@ class TranscribeService : Service() {
         val profile = Profiles.load(this, chat)
         // An alert is notified on its own (watchChat); "בלי התראות": none.
         if (profile.show == ContactProfile.Show.ALERT || Watch.saysNoNotifications(profile.remind)) return
-        // "רק מה שנוגע אליי": only a summary that brought (or changed) a reminder or an event.
-        if (profile.show == ContactProfile.Show.MINE && fromThis.isEmpty() && changed.isEmpty()) return
+        // Only a summary that brought (or changed) a reminder or an event, whatever
+        // was chosen: one with nothing to do was "simply annoying" (18.10.2026). It's
+        // on their page and in "מה חדש".
+        if (fromThis.isEmpty() && changed.isEmpty()) return
         val sms = those.all { it.sms }
         notifySummary(
             (if (email) "סיכום מייל · " else if (sms) "סיכום SMS · " else "סיכום וואטסאפ · ") + Dates.bidi(chat), summary.text,
@@ -992,8 +994,8 @@ class TranscribeService : Service() {
         // The user was on the call: what was said isn't news, only what it
         // brought them (a reminder, an event, a change) is. A summary alone
         // ("השיחה הייתה קצרה מאוד ולא התקיימה שיחה משמעותית", five of seven
-        // on 14.10.2026) is in "מה חדש" and on their page. Unless the
-        // user asked for summaries without reminders ("רק סיכומים").
+        // on 14.10.2026) is in "מה חדש" and on their page — "רק סיכומים"
+        // too, since 18.10.2026, as with messages.
         val profile = Profiles.load(this, person)
         // "רק התראה על מה שחשוב לי": only when the call said something about it.
         if (profile.show == ContactProfile.Show.ALERT) {
@@ -1001,7 +1003,7 @@ class TranscribeService : Service() {
             return
         }
         if (Watch.saysNoNotifications(profile.remind)) return
-        if (profile.show != ContactProfile.Show.SUMMARIES && mine.isEmpty() && changed.isEmpty()) return
+        if (mine.isEmpty() && changed.isEmpty()) return
         val newTasks = mine.count { !it.event }
         notifySummary("סיכום שיחה · " + Dates.bidi(person), summary.text, newTasks, openAppIntent(recording), recording.id.toInt() + 1000, changed)
     }

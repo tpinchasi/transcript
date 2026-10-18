@@ -214,8 +214,8 @@ one sheet behind the settings button, its top the same as "על X" (from
   event: busy groups), רק סיכומים, רק התראה על מה שביקשתי;
 - **מה יגיע אליך:** what will come of it, in three lines, worked out as the
   summaries are (`Kinds.outcome`): summaries (and what they focus on),
-  reminders (all, only of a kind, or none) and notifications (every summary,
-  only with a reminder for the user, a call only with one, none). It changes
+  reminders (all, only of a kind, or none) and notifications (only with a
+  reminder or event for the user, or none). It changes
   as things are chosen and written, so each choice is seen to do what it
   does;
 - what matters to you (the summaries' focus; with an alert, what to alert
@@ -264,9 +264,11 @@ pictures and documents show what was read in them.
 - "הרשאות": every permission and setting the app needs, "פעיל" or "לאפשר"; "סיור קצר" under עזרה
 - your name and voice
 - where to read WhatsApp from: its notifications, or directly (below)
-- whether to notify on new summaries. A summary that says nothing ("אין",
-  "לא התקבלו הודעות משמעותיות…") gets no notification, unless it brought a
-  reminder (`Summaries.saysNothing`).
+- whether to notify when a summary brings something for the user. Since
+  18.10.2026 (0.9.4) a summary is notified only if it brought a reminder or
+  an event, or changed one, whatever the person's settings: one with nothing
+  to do was "simply annoying" (the user). It's on their page and in "מה
+  חדש".
 - privacy, with "delete all the data"
 - storage
 - help

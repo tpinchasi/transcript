@@ -113,7 +113,8 @@ object People {
         val owner = MyVoice.load(context).name
         val chats = if (person != null) listOfNotNull(Chats.load(context, person)) else Chats.all(context)
         return chats.flatMap { c ->
-            c.summaries.filter { it.to >= since }.map { s ->
+            // Of the same messages once (Entry.key: a list's rows must differ).
+            c.summaries.filter { it.to >= since }.distinctBy { it.from to it.to }.map { s ->
                 val mine = c.tasks.filter {
                     !it.done && it.source.isEmpty() && it.from >= s.from && it.to <= s.to && Reminders.isMine(it, owner)
                 }
@@ -154,7 +155,7 @@ object People {
     /** Calls and WhatsApp summaries together, newest first. */
     fun feed(context: Context, person: String?, since: Long = 0): List<Entry> {
         val s = Settings.load(context)
-        return (calls(context, s, person, since) + messages(context, person, since)).sortedByDescending { it.time }
+        return (calls(context, s, person, since) + messages(context, person, since)).sortedByDescending { it.time }.distinctBy { it.key }
     }
 
     /** When something last happened with each person: a message, a call, a reminder. */

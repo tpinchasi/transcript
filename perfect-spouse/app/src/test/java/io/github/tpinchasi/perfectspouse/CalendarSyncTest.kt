@@ -56,3 +56,16 @@ class CalendarSyncTest {
         )
     }
 }
+
+class DuplicateSummaryTest {
+    /** A chat saved with two summaries of the same messages (asked for twice) keeps the later one: two crashed the person's page (18.10.2026). */
+    @Test
+    fun keptOnce() {
+        val a = ChatSummary("ראשון", "m", 1, 1, from = 100, to = 200, messages = 5)
+        val b = a.copy(text = "שני")
+        val other = a.copy(text = "אחר", from = 300, to = 400)
+        val chat = Chat("חיים שלי", summaries = listOf(a, b, other))
+        val back = Chat.fromJson(chat.toJson())
+        assertEquals(listOf("שני", "אחר"), back.summaries.map { it.text })
+    }
+}

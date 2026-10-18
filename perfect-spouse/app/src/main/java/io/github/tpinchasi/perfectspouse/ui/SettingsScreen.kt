@@ -203,8 +203,8 @@ fun SettingsScreen() {
 
             SectionTitle("התראות")
             ListItem(
-                headlineContent = { Text("להודיע כשיש סיכום חדש") },
-                supportingContent = { Text("תזכורות מגיעות תמיד.") },
+                headlineContent = { Text("להודיע כשסיכום מביא משהו בשבילך") },
+                supportingContent = { Text("תזכורת או אירוע חדשים, או שינוי באחד מהם. סיכום בלי משהו לעשות מחכה בדף של האדם, בלי התראה. התזכורות עצמן מגיעות תמיד בזמן.") },
                 trailingContent = {
                     Switch(settings.notifySummaries, onCheckedChange = { on ->
                         settings = Settings.update(context) { it.copy(notifySummaries = on) }

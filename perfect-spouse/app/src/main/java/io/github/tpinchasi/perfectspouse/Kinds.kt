@@ -116,9 +116,9 @@ object Kinds {
         val notify = when {
             Watch.saysNoNotifications(remind) -> "בלי התראות, כמו שכתוב ב״על מה להזכיר לך״"
             !notifySummaries -> "בלי התראות על סיכומים (כבוי בהגדרות)"
-            p.show == Show.MINE -> "התראה רק כשיש תזכורת או אירוע בשבילך"
-            p.show == Show.SUMMARIES || group -> "התראה על כל סיכום"
-            else -> "התראה על כל סיכום של הודעות; על שיחה, רק כשיש בה תזכורת או אירוע בשבילך"
+            // A summary alone isn't notified (TranscribeService.notifyChatDone, notifyDone).
+            p.show == Show.SUMMARIES -> "בלי התראות: הסיכומים מחכים בדף הזה"
+            else -> "התראה רק כשיש תזכורת או אירוע בשבילך"
         }
         return listOf(
             Line.SUMMARY to (if (focus.isEmpty()) what else "$what, בעיקר על: ״$focus״"),

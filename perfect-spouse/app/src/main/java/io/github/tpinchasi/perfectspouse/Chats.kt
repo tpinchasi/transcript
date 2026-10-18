@@ -296,7 +296,9 @@ data class Chat(
                             s.getLong("from"), s.getLong("to"), s.optInt("messages"), s.optLong("load_ms"),
                         )
                     }
-                },
+                    // Two of the same messages (saved before saveSummary replaced them,
+                    // 18.10.2026): the later one.
+                }.asReversed().distinctBy { it.from to it.to }.asReversed(),
                 // "אין" saved as a reminder or a detail before Chats.isNothing caught every
                 // form of it; reminders saved before they went with events, linked now.
                 tasks = List(tasks.length()) { i ->
@@ -1557,7 +1559,10 @@ object Chats {
             before = chat.tasks
             chat.copy(
                 // By time: one of earlier messages (CatchUp) may come after later ones.
-                summaries = (chat.summaries + summary).sortedBy { it.to }.takeLast(MAX_SUMMARIES),
+                // One of the same messages already (summarized twice: asked for
+                // twice): replaced, not kept beside it — two crashed the person's page.
+                summaries = (chat.summaries.filterNot { it.from == summary.from && it.to == summary.to } + summary)
+                    .sortedBy { it.to }.takeLast(MAX_SUMMARIES),
                 tasks = merge(chat.tasks, if (chat.service) forService(tasks) else forEvents(tasks), "", summary.from, summary.to, names),
                 // A group's details have no one subject, a service's aren't personal: not kept.
                 notes = if (chat.group || chat.service) chat.notes else mergeNotes(chat.notes, notes, "", summary.to),
