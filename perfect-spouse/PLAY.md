@@ -74,7 +74,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "IFocus" (the ones before it, "EasyLife" and "שמתי לב", are kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.2), each earlier one in `release-notes-<version>.txt` |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.3), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -118,6 +118,21 @@ com.android.vending <apk>` (Play stays the installer).
 
 0.5 adds linking a family member to their contact; its release notes cover
 everything since 0.3, for the closed testers, who are still on 0.3.
+
+0.9.3 (18.10.2026), on top of 0.9.2: the app is called **IFocus** (change
+the store listing's name, feature graphic and full description with it:
+`listing/title.txt`, `graphics/feature-graphic-1024x500.png`,
+`listing/full-description.txt`); events into the user's calendar,
+automatically per person or group, kept in sync (README: "Events in your
+calendar"); signing up in a shared sheet (README: "Signing up in a shared
+sheet"). New permissions: READ_CALENDAR and WRITE_CALENDAR (see "Data
+safety"; asked only when the calendar is turned on). Signing up writes in
+the sheet only after "Google sign-in" below is set up, and then only for
+its test users; everyone else gets the sheet opened with their name copied.
+The privacy policy was updated and published (tpinchasi/general, 8bc6008).
+What's been tried: the calendar end to end on the emulator (added, moved,
+deleted, deleted in the calendar); the sign-up up to Google's screen. Not
+yet tried: writing in a real sheet; the calendar with a real Google account.
 
 0.9.2 (18.10.2026), on top of 0.9.1: Word, Excel and PowerPoint files
 read on the phone; Google Docs, Sheets and Slides links opened when anyone
