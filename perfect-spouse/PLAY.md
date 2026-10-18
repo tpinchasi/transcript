@@ -389,17 +389,46 @@ package name and the certificate.
 - Google says the app isn't verified (Advanced → continue).
 - The permission lasts 7 days, then Google asks again.
 
-**For everyone (Google's review, under Google Auth Platform → Verification
-center):**
-- a homepage and privacy policy on a domain you own (a GitHub Pages site,
-  `tpinchasi.github.io`, should do; github.com itself can't be verified);
-- the privacy policy saying what the app does with Google data (writes only
-  a cell the user chose, only if empty; keeps and sends nothing), with
-  Google's "Limited Use" statement;
-- a YouTube video of the consent screen and a sign-up;
-- why the whole-of-Sheets scope: the sheet arrives as a link in a message,
-  and Google's per-file permission needs its file picker, which Android
-  apps don't have.
+**For everyone: Google's review** (writing in a sheet worked on the S25 in
+Testing, 18.10.2026). The app's site is https://tpinchasi.github.io/ (repo
+`tpinchasi/tpinchasi.github.io`, GitHub Pages; `privacy.html` is made from
+PRIVACY.md by its `tools/privacy.py`; the copy in tpinchasi/general is kept
+the same). Steps:
+1. **Search Console** (https://search.google.com/search-console), with the
+   account that owns the Cloud project: Add property → **URL prefix** →
+   `https://tpinchasi.github.io/` → HTML file → the `google….html` file goes
+   into the site's repo, pushed → Verify.
+2. **Google Auth Platform → Branding:** app name `IFocus`; logo
+   `graphics/google-logo-120.png`; home page `https://tpinchasi.github.io/`;
+   privacy policy `https://tpinchasi.github.io/privacy.html`; authorized
+   domain `tpinchasi.github.io` (github.io is a public suffix, so it counts as
+   its own domain; if the console won't take it, a domain of your own pointed
+   at the same site); developer contact → Save → **Verify branding** →
+   **Publish branding**.
+3. **Play Console:** the privacy policy URL and the listing's website to the
+   new ones, and the listing's name to IFocus, so the names match.
+4. **Audience → Publish app:** out of Testing. Until Google approves, people
+   see "Google hasn't verified this app", and only 100 new users can give the
+   permission; but it no longer expires every 7 days, and nobody needs to be
+   on the test list.
+5. **Verification Center → data access:** the `spreadsheets` scope; links:
+   the home page, the privacy policy, the Play listing; the justification
+   (draft below); the video (unlisted on YouTube): a sheet link in a WhatsApp
+   chat → "להירשם" → a row → "לרשום" → Google's consent screen in English
+   (the phone's language switched for it) showing "IFocus" → the name in the
+   sheet → "לבטל". English captions over the Hebrew screens.
+6. Answer Google's emails (to the support and developer contact addresses);
+   the review waits for the answers. Google says 3–5 business days.
+
+Justification (draft): *IFocus lets a user sign up in a shared Google Sheet
+(a class carpool or potluck list) that arrives as a link in a chat. On the
+user's tap, it writes the text they approved into one empty cell they chose,
+reads it back to confirm, and can undo it. The sheet belongs to someone else
+and isn't created or opened through the app, so `drive.file` doesn't cover
+it (Android apps have no Google Picker to grant one file), and
+`spreadsheets.readonly` can't write. The app reads only that cell, keeps
+nothing, and has no server: the request goes from the phone to the Sheets
+API.*
 
 **Data safety:** the sheet's cells go from the phone to Google, the user's
 own data to its own place, on the user's tap; nothing reaches us. The
