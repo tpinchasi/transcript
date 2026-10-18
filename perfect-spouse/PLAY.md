@@ -74,7 +74,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "IFocus" (the ones before it, "EasyLife" and "שמתי לב", are kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.5), each earlier one in `release-notes-<version>.txt` |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.6), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -118,6 +118,14 @@ com.android.vending <apk>` (Play stays the installer).
 
 0.5 adds linking a family member to their contact; its release notes cover
 everything since 0.3, for the closed testers, who are still on 0.3.
+
+0.9.6 (18.10.2026), on top of 0.9.5: a WhatsApp call (or another app's)
+was taken for a phone call: the app waited for its recording, which never
+comes, and then said "the last call wasn't recorded" (on the S25, after a
+WhatsApp call at 21:51). Now only the phone's own calls are followed.
+Tried: a SIM call on the emulator is still followed; the S25's WhatsApp
+calls are "self-managed" in Telecom, which is what's left out. No new
+permissions.
 
 0.9.5 (18.10.2026), on top of 0.9.4: a call with no one followed no longer
 holds the app until it ends (its recording ends the live session within
