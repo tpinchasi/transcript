@@ -174,6 +174,8 @@ private fun App(pending: MutableState<Intent?>) {
     var shared by remember { mutableStateOf<Intent?>(null) }
     /** A call recording, shared into the app (SharedCalls). */
     var sharedCall by remember { mutableStateOf<Intent?>(null) }
+    /** A picture, document, link or text, shared into the app (SharedFiles). */
+    var sharedFile by remember { mutableStateOf<Intent?>(null) }
     /** Recording a voice reminder (VoiceReminderSheet); `voiceList`: things for the shopping list. */
     var voice by remember { mutableStateOf(false) }
     var voiceList by remember { mutableStateOf(false) }
@@ -184,6 +186,7 @@ private fun App(pending: MutableState<Intent?>) {
     pending.value?.let { intent ->
         pending.value = null
         if (SharedCalls.isShare(intent)) sharedCall = intent
+        else if (SharedFiles.isFiles(intent)) sharedFile = intent
         else if (ChatImport.isShare(intent)) shared = intent
         if (intent.getBooleanExtra(MainActivity.EXTRA_VOICE_REMINDER, false)) {
             voice = true
@@ -224,7 +227,9 @@ private fun App(pending: MutableState<Intent?>) {
     }
 
     CompositionLocalProvider(LocalNav provides nav) {
-        shared?.let { ImportSheet(it) { shared = null } }
+        // Not a WhatsApp chat after all (text, a link): read as shared.
+        shared?.let { ImportSheet(it, onOther = { sharedFile = it; shared = null }) { shared = null } }
+        sharedFile?.let { SharedFileSheet(it) { sharedFile = null } }
         sharedCall?.let { SharedCallSheet(it) { sharedCall = null } }
         if (voice) VoiceReminderSheet(list = voiceList, fromTasks = voiceFromTasks) { voice = false }
         val top = stack.lastOrNull()?.split(Nav.SEP)

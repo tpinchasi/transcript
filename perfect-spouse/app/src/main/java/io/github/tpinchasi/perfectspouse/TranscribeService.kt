@@ -518,6 +518,11 @@ class TranscribeService : Service() {
      *  then summarize. A voice message that fails keeps its error; a failed
      *  summary leaves the chat as it was. */
     private fun chat(job: Jobs.ChatJob) {
+        // Before the summary model is in: kept, as asked, for when it is (Backlog).
+        if (job.chat != null && Models.summaryModelFile(this) == null) {
+            Backlog.waitFor(this, job)
+            return
+        }
         val settings = Settings.load(this)
         val progress = progressForChat(job.chat, Jobs.Work.VOICE)
         try {
@@ -532,6 +537,7 @@ class TranscribeService : Service() {
                 return
             }
             transcribeVoice(job.copy(since = since), settings, progress)
+            readLinks(job.copy(since = since), settings, progressForChat(job.chat, Jobs.Work.PICTURES))
             readMedia(job.copy(since = since), settings, progressForChat(job.chat, Jobs.Work.PICTURES))
             job.chat?.let { summarizeChat(it, since, job.until, settings, progressForChat(job.chat, Jobs.Work.MESSAGES)) }
         } catch (e: CancellationException) {
@@ -604,13 +610,47 @@ class TranscribeService : Service() {
         }
     }
 
-    /** Pictures and documents: their text, by Gemma's vision part; a video by its middle frame. */
-    private fun readMedia(job: Jobs.ChatJob, settings: Settings, progress: (String, Float) -> Unit) {
+    /** Google documents linked in the messages (Links), opened: their text; a
+     *  Drive PDF or picture is read next, by readMedia. Not if it's turned off. */
+    private fun readLinks(job: Jobs.ChatJob, settings: Settings, progress: (String, Float) -> Unit) {
+        if (!settings.openLinks) return
         val chats = job.chat?.let { listOfNotNull(Chats.load(this, it)) } ?: Chats.all(this)
         val todo = chats.flatMap { c ->
+            c.messages.filter { m -> m.time >= job.since && m.media == null && m.voice == null }
+                .mapNotNull { m -> Links.find(m.text)?.let { Triple(c.name, m, it) } }
+        }
+        todo.forEachIndexed { i, (name, m, url) ->
+            progress("פותחים קישורים (${i + 1} מתוך ${todo.size})…", i.toFloat() / todo.size)
+            val note = Links.open(this, m.time, url)
+            Chats.updateMessage(this, name, m) { it.copy(media = note) }
+            Jobs.changes.value++
+        }
+    }
+
+    /** Pictures and documents: their text, by Gemma's vision part; a video by
+     *  its middle frame; Word, Excel and PowerPoint files without it (Documents). */
+    private fun readMedia(job: Jobs.ChatJob, settings: Settings, progress: (String, Float) -> Unit) {
+        val chats = job.chat?.let { listOfNotNull(Chats.load(this, it)) } ?: Chats.all(this)
+        val all = chats.flatMap { c ->
             c.messages.filter { m ->
                 m.time >= job.since && m.media?.file != null && m.media.text == null && m.media.error == null
             }.map { c.name to it }
+        }
+        val (texts, todo) = all.partition { (_, m) -> Documents.canRead(m.media!!.file!!) }
+        texts.forEach { (name, m) ->
+            val f = java.io.File(Chats.mediaDir(this), m.media!!.file!!)
+            val text = runCatching { Documents.read(f) }.onFailure { Log.w(TAG, "couldn't read ${f.name}", it) }.getOrNull()
+            Chats.updateMessage(this, name, m) {
+                it.copy(media = it.media!!.copy(
+                    text = text?.takeIf { t -> t.isNotBlank() },
+                    error = when {
+                        text == null -> Chats.UNREADABLE
+                        text.isBlank() -> "אין בו טקסט לקרוא"
+                        else -> null
+                    },
+                ))
+            }
+            Jobs.changes.value++
         }
         if (todo.isEmpty()) return
         val model = Models.summaryModelFile(this) ?: return
@@ -660,7 +700,11 @@ class TranscribeService : Service() {
         val open = Chats.openItems(chat, source = "", from = messages.first().time, to = messages.last().time)
         // A group about family members: what's for them is the user's.
         val family = if (chat.group) Family.of(this, name) else emptyList()
-        val (header, lines) = Chats.summaryInput(chat, messages, hebrew, profile.about, open, MyVoice.load(this).name, profile.shopping, Family.describe(family))
+        // Whose lines of a long document come first: the user's, their family's.
+        val names = MyVoice.load(this).name.split(' ') + family.ifEmpty { Family.all(this) }.flatMap { it.names }
+        val (header, lines) = Chats.summaryInput(
+            chat, messages, hebrew, profile.about, open, MyVoice.load(this).name, profile.shopping, Family.describe(family), names,
+        )
         val s = Summarizer(this, modelFile, Device.summaryThreads())
         summarizer = s
         val r = s.summarizeChat(header, lines, hebrew, profile.focus, profile.remind, progress, changes = open.isNotEmpty(), group = chat.group)

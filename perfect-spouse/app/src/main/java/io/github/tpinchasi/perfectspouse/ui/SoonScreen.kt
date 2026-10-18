@@ -77,6 +77,8 @@ private data class SoonData(
     val missing: List<Health.Item> = emptyList(),
     /** WhatsApp read directly, not linked nor turned down: offered here, it was only in Settings. */
     val offerWhatsApp: Boolean = false,
+    /** Calls and chats waiting for the summary model (Backlog). */
+    val waitingForModel: Int = 0,
     /** A call has "דובר 1" in it and the app doesn't know the user's voice. */
     val offerVoice: Boolean = false,
     val tourSeen: Boolean = true,
@@ -115,6 +117,7 @@ private fun load(context: android.content.Context): SoonData {
         later = dated.count { whenOf(it)!! >= start(today.plusDays(8)) },
         openTasks = items.count { !it.task.event && it.task.due == null },
         missing = missing,
+        waitingForModel = io.github.tpinchasi.perfectspouse.Backlog.waitingChats(context).size + io.github.tpinchasi.perfectspouse.Backlog.waitingCalls(context).size,
         offerWhatsApp = !WhatsAppLink.linked(context) && !WhatsAppLink.declined(context) &&
             listOf("com.whatsapp", "com.whatsapp.w4b").any { runCatching { context.packageManager.getPackageInfo(it, 0) }.isSuccess },
         offerVoice = !voice.hasVoice && !context.getSharedPreferences("onboarding", 0).getBoolean("voiceOfferDismissed", false) &&
@@ -207,6 +210,13 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
             }
         }
         status?.takeIf { !it.ready }?.let { s -> item { DownloadLine(s, Modifier.padding(horizontal = 20.dp)) { Models.allowMobileData(context) } } }
+        // What asked for meanwhile waits for it, and says so.
+        if (data.waitingForModel > 0 && status?.ready != true) item {
+            QuietLine(
+                Dates.plural(data.waitingForModel, "סיכום אחד מחכה להורדה", "2 סיכומים מחכים להורדה", "{n} סיכומים מחכים להורדה"),
+                "לפרטים", { nav.work() }, Modifier.padding(horizontal = 20.dp),
+            )
+        }
         running?.takeIf { it.recordingId != Jobs.LIVE_CALL }?.let { job ->
             item {
                 WorkLine(Jobs.title(job), job.fraction, queue.count { it != Jobs.LIVE_CALL } + chats.size, Modifier.padding(horizontal = 20.dp)) { nav.work() }

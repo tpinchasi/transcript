@@ -1,0 +1,155 @@
+package io.github.tpinchasi.perfectspouse
+
+import android.content.Context
+import android.util.Log
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLDecoder
+
+/**
+ * Links to Google Docs, Sheets and Slides, and to files on Google Drive, in
+ * messages ("טבלת התורות לנשק וסע: docs.google.com/spreadsheets/…"): opened,
+ * if anyone with the link may open them, and read like a document sent — a
+ * sheet by Documents (every tab, its dates as dates), a doc or slides as
+ * their text, a Drive file by what it is (a PDF or a picture by ImageReader).
+ * Google sends the document as a file (its "export") without signing in:
+ * nothing of the user's leaves the phone, only the request for that
+ * document. One shared only with people by name would need their Google
+ * account: it's said so, with how to share it into the app instead (a copy,
+ * as a PDF). Settings.openLinks turns it off. (18.10.2026)
+ */
+object Links {
+    private const val TAG = "Links"
+    /** MediaNote.kind of a link's note (its `source` is the link). */
+    const val KIND = "link"
+    private const val MAX_BYTES = 20L * 1024 * 1024
+
+    enum class Type(val label: String) { DOC("מסמך"), SHEET("גיליון"), SLIDES("מצגת"), FILE("קובץ") }
+
+    const val PRIVATE = "המסמך פתוח רק למי ששותף איתו, אז לא פתחנו אותו. אפשר לשלוח ממנו עותק לאפליקציה (״שיתוף וייצוא״ ← ״שליחת עותק״)."
+    const val NOT_FOUND = "המסמך לא נמצא — אולי נמחק"
+    const val OFFLINE = "לא הצלחנו לפתוח את הקישור (אין אינטרנט?). ״לסכם מחדש״ ינסה שוב."
+
+    private val DOCS = Regex("""https?://docs\.google\.com/(document|spreadsheets|presentation)/(?:u/\d+/)?d/(e/)?([A-Za-z0-9_-]{20,})\S*""")
+    private val DRIVE = Regex("""https?://drive\.google\.com/(?:file/(?:u/\d+/)?d/([A-Za-z0-9_-]{20,})|(?:open|uc)\?(?:\S*?&)?id=([A-Za-z0-9_-]{20,}))\S*""")
+
+    /** The first Google document or Drive file linked in `text`. */
+    fun find(text: String): String? =
+        listOfNotNull(DOCS.find(text), DRIVE.find(text)).minByOrNull { it.range.first }?.value?.trimEnd('.', ',', ')', '!', '?', '״', '"', '\'')
+
+    fun type(url: String): Type? = DOCS.find(url)?.let {
+        when (it.groupValues[1]) {
+            "spreadsheets" -> Type.SHEET
+            "document" -> Type.DOC
+            else -> Type.SLIDES
+        }
+    } ?: DRIVE.find(url)?.let { Type.FILE }
+
+    /** Where Google sends `url`'s document as a file: a sheet as Excel (all its tabs), a doc or slides as text. */
+    internal fun export(url: String): String? {
+        DOCS.find(url)?.let { m ->
+            val (what, published, id) = m.destructured
+            return when {
+                // Published to the web ("/d/e/…"): only a sheet's has a file to fetch.
+                published.isNotEmpty() -> if (what == "spreadsheets") "https://docs.google.com/spreadsheets/d/e/$id/pub?output=xlsx" else null
+                what == "spreadsheets" -> "https://docs.google.com/spreadsheets/d/$id/export?format=xlsx"
+                what == "document" -> "https://docs.google.com/document/d/$id/export?format=txt"
+                else -> "https://docs.google.com/presentation/d/$id/export/txt"
+            }
+        }
+        DRIVE.find(url)?.let { m ->
+            val id = m.groupValues[1].ifEmpty { m.groupValues[2] }
+            return "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t"
+        }
+        return null
+    }
+
+    private class NotOpened(message: String) : Exception(message)
+
+    /**
+     * Opens `url` (a message's, at `time`): a note (kind KIND) with the
+     * document's name and text; or, a Drive PDF or picture, its file in
+     * Chats.mediaDir, read after (TranscribeService.readMedia); or why it
+     * couldn't be opened. Over the network: off the main thread.
+     */
+    fun open(context: Context, time: Long, url: String): MediaNote {
+        val note = MediaNote(KIND, null, source = url)
+        val type = type(url)
+        val export = export(url) ?: return note.copy(error = "אי אפשר לפתוח קישור כזה")
+        val tmp = File(context.cacheDir, "link-$time")
+        return try {
+            val fileName = download(export, tmp)
+            val title = fileName?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+            when (type) {
+                Type.SHEET -> note.copy(name = title, text = Documents.read(tmp, "sheet.xlsx"))
+                Type.DOC, Type.SLIDES -> note.copy(name = title, text = Documents.read(tmp, "doc.txt"))
+                else -> {
+                    val name = fileName ?: "file"
+                    when {
+                        Documents.canRead(name) -> note.copy(name = name, text = Documents.read(tmp, name))
+                        Chats.canRead(name) -> {
+                            val copy = "$time-" + name.substringAfterLast('/').filter { it !in "\u0000:*?\"<>|\\" }
+                            tmp.copyTo(File(Chats.mediaDir(context), copy), overwrite = true)
+                            note.copy(name = name, file = copy)
+                        }
+                        else -> note.copy(name = name, error = Chats.UNSUPPORTED)
+                    }
+                }
+            }
+        } catch (e: NotOpened) {
+            note.copy(error = e.message)
+        } catch (e: IOException) {
+            Log.w(TAG, "couldn't open a link: ${e.message}")
+            note.copy(error = OFFLINE)
+        } catch (e: Exception) {
+            Log.w(TAG, "couldn't read a linked document", e)
+            note.copy(error = Chats.UNREADABLE)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /** Fetches `url` into `into`; returns the file's name, as Google gives it. */
+    private fun download(url: String, into: File): String? {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 20_000
+        c.readTimeout = 60_000
+        c.instanceFollowRedirects = true
+        try {
+            val code = c.responseCode
+            // Not open to anyone with the link: Google asks to sign in.
+            if (code == 401 || code == 403 || c.url.host == "accounts.google.com") throw NotOpened(PRIVATE)
+            if (code == 404) throw NotOpened(NOT_FOUND)
+            if (code !in 200..299) throw IOException("HTTP $code")
+            if (c.contentType.orEmpty().startsWith("text/html")) throw NotOpened(PRIVATE)
+            if (c.contentLengthLong > MAX_BYTES) throw NotOpened("הקובץ גדול מדי")
+            c.inputStream.use { input ->
+                into.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_BYTES) throw NotOpened("הקובץ גדול מדי")
+                        out.write(buf, 0, n)
+                    }
+                }
+            }
+            return fileName(c.getHeaderField("Content-Disposition"))
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** `attachment; filename="a.xlsx"; filename*=UTF-8''Class%20Data.xlsx` → "Class Data.xlsx". */
+    internal fun fileName(disposition: String?): String? {
+        disposition ?: return null
+        Regex("""filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)""").find(disposition)?.let {
+            return runCatching { URLDecoder.decode(it.groupValues[1].trim().replace("+", "%2B"), "UTF-8") }.getOrNull()
+        }
+        return Regex("""filename\s*=\s*"([^"]*)"""").find(disposition)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
+    }
+}

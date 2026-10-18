@@ -209,6 +209,20 @@ fun SettingsScreen() {
 
             SectionTitle("פרטיות")
             Text(PRIVACY, style = MaterialTheme.typography.bodyMedium)
+            ListItem(
+                headlineContent = { Text("לפתוח קישורים למסמכים של Google") },
+                supportingContent = {
+                    Text(
+                        "כשנשלח קישור ל-Google Docs, Sheets או Slides — למשל טבלת תורנויות בקבוצת ההורים — נוריד את המסמך ונקרא אותו כאן, " +
+                            "אם הוא פתוח לכל מי שיש לו את הקישור. יוצאת רק הבקשה להוריד אותו, בלי שום דבר שלך.",
+                    )
+                },
+                trailingContent = {
+                    Switch(settings.openLinks, onCheckedChange = { on ->
+                        settings = Settings.update(context) { it.copy(openLinks = on) }
+                    })
+                },
+            )
             Text("שבוע אחורה", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
             Text(
                 "ההודעות, הסיכומים והתמלולים של כל אדם נשמרים שבוע ונמחקים. תזכורות פתוחות, אירועים ופרטים ששווה לזכור " +

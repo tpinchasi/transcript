@@ -45,6 +45,10 @@ import androidx.compose.ui.unit.dp
 import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.Device
 import io.github.tpinchasi.perfectspouse.Jobs
+import io.github.tpinchasi.perfectspouse.Backlog
+import io.github.tpinchasi.perfectspouse.Models
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import io.github.tpinchasi.perfectspouse.Recording
 import io.github.tpinchasi.perfectspouse.Recordings
 import io.github.tpinchasi.perfectspouse.Settings
@@ -84,6 +88,13 @@ fun WorkScreen() {
         saving = Device.powerSaving()
     }
     val recordings by loaded(queue.toList() to current, emptyMap<Long, Recording>()) { Recordings.list(context).associateBy { it.id } }
+    // Before the summary model is in: what waits for it (Backlog).
+    val refresh = rememberRefresh()
+    val forModel by loaded(refresh, Pair(emptyList<Jobs.ChatJob>(), emptyList<Recording>())) {
+        Backlog.waitingChats(context) to Backlog.waitingCalls(context)
+    }
+    var status by remember { mutableStateOf<Models.Status?>(null) }
+    Ticker(2000) { status = withContext(Dispatchers.IO) { Models.status(context) } }
     val settings = remember { Settings.load(context) }
     fun who(r: Recording) = settings.personFor(r.contact ?: r.title)
 
@@ -118,6 +129,26 @@ fun WorkScreen() {
         }
     }
 
+    val forDownload = buildList {
+        for (c in forModel.first) add(
+            Waiting("w" + c.key, Jobs.chatTitle(c), Jobs.chatDetail(c), Icons.AutoMirrored.Filled.Chat) {
+                Backlog.forget(context, c.key)
+                nav.tell("הוצא מהתור")
+            },
+        )
+        for (r in forModel.second) add(
+            Waiting(
+                "wr${r.id}", "השיחה עם " + Dates.bidi(who(r)),
+                listOf(Dates.dayAndTime(r.time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()), "תומללה, תסוכם אחרי ההורדה").joinToString(" · "),
+                Icons.Default.Call,
+            ) {
+                Jobs.skip(context, listOf(r.id))
+                Jobs.changes.value++
+                nav.tell("הוצא מהתור")
+            },
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -132,7 +163,7 @@ fun WorkScreen() {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val job = running
-            if (job == null && waiting.isEmpty()) {
+            if (job == null && waiting.isEmpty() && forDownload.isEmpty()) {
                 item {
                     EmptyState(
                         Icons.Default.HourglassEmpty, "אין עבודה כרגע",
@@ -157,6 +188,16 @@ fun WorkScreen() {
             if (waiting.isNotEmpty()) {
                 item { SectionTitle("בתור (${waiting.size})") }
                 items(waiting, key = { it.key }) { w -> WaitingRow(w) }
+            }
+            if (forDownload.isNotEmpty()) {
+                item { SectionTitle("מחכים להורדה (${forDownload.size})") }
+                item {
+                    SmallNote(
+                        "יתחילו לבד כשההורדה תסתיים" +
+                            (status?.takeIf { !it.ready && !it.waitingForWifi && !it.waitingForNetwork }?.let { " (כרגע ${(it.fraction * 100).toInt()}%)" } ?: "") + ".",
+                    )
+                }
+                items(forDownload, key = { it.key }) { w -> WaitingRow(w) }
             }
             item {
                 Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

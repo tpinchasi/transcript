@@ -555,7 +555,7 @@ object WhatsAppLink {
                 val file = o.optString("file_name").ifEmpty { null }
                 val error = when {
                     media == null -> "הקובץ לא זמין"
-                    file != null && !Chats.canRead(file) -> "אפשר לקרוא רק תמונות וקובצי PDF"
+                    file != null && !Chats.canRead(file) -> Chats.UNSUPPORTED
                     else -> null
                 }
                 listOfNotNull(

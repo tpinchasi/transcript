@@ -170,7 +170,7 @@ ${lines.joinToString("\n")}
         if (members.isEmpty() || about.isEmpty()) return emptyList()
         val file = Models.summaryModelFile(context) ?: return emptyList()
         val asked = about.takeLast(MAX_ASKED)
-        val (_, lines) = Chats.summaryInput(group, asked, true)
+        val (_, lines) = Chats.summaryInput(group, asked, true, names = members.flatMap { it.names })
         val today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd", java.util.Locale.forLanguageTag("he")))
         val (system, user) = prompt(members, group.name, today, lines.filterNot { it.startsWith("---") })
         val reply = Summarizer(context, file, Device.summaryThreads()).ask(system, user, maxTokens = 300)

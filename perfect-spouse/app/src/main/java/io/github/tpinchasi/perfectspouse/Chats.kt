@@ -37,11 +37,14 @@ data class VoiceNote(
 /** A picture, document or short video. The notification says "📷 Photo"
  *  (with any caption), "📄 name.pdf" or "🎥 Video"; the file is the one
  *  WhatsApp saves (or one shared into the app), read by Gemma's vision part
- *  (ImageReader) — a video by its middle frame, and its sound transcribed. */
+ *  (ImageReader) — a video by its middle frame, and its sound transcribed;
+ *  a Word, Excel or PowerPoint file by Documents. Or a Google document
+ *  linked in the message (Links): its `source` is the link. */
 data class MediaNote(
-    /** "image", "document" or "video". */
+    /** "image", "document", "video", or "link" (Links.KIND). */
     val kind: String,
-    /** A document's file name, or a picture's or video's caption, from the notification. */
+    /** A document's file name, or a picture's or video's caption, from the
+     *  notification; a linked document's name, from Google. */
     val name: String? = null,
     /** WhatsApp's file, once matched (so it isn't matched twice); or, from
      *  WhatsAppLink, what to fetch it with ("whatsapp:…"). */
@@ -56,6 +59,7 @@ data class MediaNote(
 ) {
     val isImage: Boolean get() = kind == "image"
     val isVideo: Boolean get() = kind == "video"
+    val isLink: Boolean get() = kind == Links.KIND
 }
 
 /** A message as its notification showed it. `sender` null: the phone's
@@ -457,9 +461,11 @@ object Chats {
     fun redone(chat: Chat, from: Long, to: Long, fresh: List<ChatMessage>?): Chat {
         fun key(m: ChatMessage) = Triple(m.time, m.sender, m.text)
         val old = chat.messages.filter { it.time in from..to }
+        // A linked document is opened again: it may have changed (a sheet of turns filled in).
         val now = if (fresh.isNullOrEmpty()) {
             old.map { m ->
-                if (m.linked || m.voice != null || m.media != null) m
+                if (m.media?.isLink == true) m.copy(media = null)
+                else if (m.linked || m.voice != null || m.media != null) m
                 else message(m.time, m.sender, m.text).let { p -> m.copy(voice = p.voice, media = p.media) }
             }
         } else {
@@ -470,11 +476,11 @@ object Chats {
                 (old.firstOrNull { same(it, m) } ?: old.firstOrNull { reworded(it, m) })?.let { o ->
                     m.copy(
                         voice = o.voice?.takeIf { it.file != null || it.transcript != null } ?: m.voice,
-                        media = o.media?.takeIf { it.file != null || it.text != null || it.speech != null } ?: m.media,
+                        media = o.media?.takeIf { !it.isLink && (it.file != null || it.text != null || it.speech != null) } ?: m.media,
                     )
                 } ?: m
             }
-            again + old.filter { o -> incoming.none { same(o, it) || reworded(o, it) } }
+            again + old.filter { o -> incoming.none { same(o, it) || reworded(o, it) } }.map { if (it.media?.isLink == true) it.copy(media = null) else it }
         }
         val stale = chat.summaries.filter { it.to >= from && it.from <= to }
         fun within(a: Long, b: Long) = (a >= from && b <= to) || stale.any { a >= it.from && b <= it.to }
@@ -670,12 +676,11 @@ object Chats {
         return ChatMessage(time, sender, text, voice, media)
     }
 
-    /** A picture or document shared into the app, for `name`'s chat
-     *  (ShareActivity): read and summarized with their messages. */
-    fun addShared(context: Context, name: String, kind: String, file: String, label: String?): ChatMessage {
-        val m = ChatMessage(System.currentTimeMillis(), null, "📎 ${label ?: file}", media = MediaNote(kind, label, source = "shared", file = file))
-        update(context, name) { chat -> chat.copy(messages = (chat.messages + m).sortedBy { it.time }) }
-        return m
+    /** Shared into the app for `name`'s chat (SharedFiles): read and
+     *  summarized with their messages, as theirs, not as something the user
+     *  sent (which is only background: Summarizer.MINE_SENT_HE). */
+    fun addShared(context: Context, name: String, messages: List<ChatMessage>) {
+        update(context, name) { chat -> chat.copy(messages = (chat.messages + messages).sortedBy { it.time }) }
     }
 
     // Chats seen in notifications but not followed: names only, to offer them.
@@ -786,7 +791,7 @@ object Chats {
     fun waitingForVoice(chat: Chat, since: Long): Boolean = chat.messages.any { m ->
         m.time >= since && System.currentTimeMillis() - m.time < VOICE_GRACE_MS &&
             ((m.voice != null && m.voice.file == null && m.voice.error == null) ||
-                (m.media != null && m.media.file == null && m.media.error == null))
+                (m.media != null && !m.media.isLink && m.media.file == null && m.media.error == null))
     }
 
     /** Where WhatsApp saves pictures and documents it receives: Private/
@@ -815,11 +820,17 @@ object Chats {
         "WhatsApp/Media/WhatsApp Video",
     )
     private val VIDEO_EXTENSIONS = setOf("mp4", "3gp", "mov", "mkv", "webm")
-    private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
-    /** Documents the app can read: PDFs (page by page) and pictures. */
-    private val READABLE_DOCUMENTS = IMAGE_EXTENSIONS + "pdf"
+    private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "heic", "heif")
+    /** Documents the app can read: PDFs (page by page) and pictures, by the
+     *  vision part; Word, Excel and PowerPoint files, and text (Documents). */
+    private val READABLE_DOCUMENTS = IMAGE_EXTENSIONS + "pdf" + Documents.EXTENSIONS
 
     fun canRead(fileName: String): Boolean = fileName.substringAfterLast('.', "").lowercase() in READABLE_DOCUMENTS
+
+    /** Read with the vision part (ImageReader), not as text. */
+    fun isPicture(fileName: String): Boolean = fileName.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
+
+    const val UNSUPPORTED = "אפשר לקרוא רק תמונות, PDF וקובצי Word, Excel ו-PowerPoint"
 
     /** A picture or document the vision part couldn't read. */
     const val UNREADABLE = "לא הצלחנו לקרוא את הקובץ הזה"
@@ -878,7 +889,7 @@ object Chats {
         for ((name, m) in pending) {
             val media = m.media!!
             if (media.kind == "document" && media.name != null && !canRead(media.name)) {
-                updateMessage(context, name, m) { it.copy(media = media.copy(error = "אפשר לקרוא רק תמונות וקובצי PDF")) }
+                updateMessage(context, name, m) { it.copy(media = media.copy(error = UNSUPPORTED)) }
                 continue
             }
             val window = (m.time - VOICE_EARLY_MS)..(m.time + VOICE_WAIT_MS)
@@ -968,9 +979,10 @@ object Chats {
     /** `shopping`: the user marked them (ContactProfile.shopping): a list
      *  they sent is on the shopping list already, and only said here. */
     /** `family`: a group's, who of the user's family it's about (Family.describe). */
+    /** `names`: the user's and their family's, whose lines of a long document come first (Documents.condense). */
     fun summaryInput(
         chat: Chat, messages: List<ChatMessage>, hebrew: Boolean, about: String = "", open: List<ChatTask> = emptyList(), owner: String = "",
-        shopping: Boolean = false, family: String = "",
+        shopping: Boolean = false, family: String = "", names: List<String> = emptyList(),
     ): Pair<String, List<String>> {
         val zone = ZoneId.systemDefault()
         fun day(t: Long) = Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
@@ -1025,9 +1037,31 @@ object Chats {
             lastDay = d
             val who = m.sender ?: me
             val media = m.media
+            // A document read as text (Word, Excel, a linked sheet): a line
+            // each, quoted, so a sheet's rows stay rows; of a sheet, the rows
+            // naming the user or their family (Documents.sheetPart).
+            if (media?.text != null && isText(media)) {
+                // The link itself is only long: what it is says more.
+                val said = if (media.isLink) m.text.replace(media.source.orEmpty(), "").replace('\n', ' ').trim() + " " else ""
+                val sheet = if (isSheet(media)) Documents.sheetPart(media.text, names) else null
+                val part = when {
+                    sheet == null || sheet.total == 0 -> ""
+                    sheet.named -> if (hebrew) " — רק השורות שמופיעים בהן אני או המשפחה שלי, מתוך ${sheet.total}" else " — only the rows naming me or my family, of ${sheet.total}"
+                    names.isEmpty() -> if (hebrew) ": ${sheet.total} שורות. הכותרות שלו" else ": ${sheet.total} rows. Its headings"
+                    else -> if (hebrew) ": ${sheet.total} שורות, ואני והמשפחה שלי לא מופיעים באף אחת. הכותרות שלו" else ": ${sheet.total} rows, none naming me or my family. Its headings"
+                }
+                lines += "$who: " + annotateDates(said + "[" + documentName(media, hebrew) + part + "]", d)
+                (sheet?.lines ?: Documents.condense(media.text, names, DOCUMENT_CHARS).lines()).filter { it.isNotBlank() }.forEach { l ->
+                    pieces(annotateDates(l, d)).forEach { lines += "> $it" }
+                }
+                continue
+            }
             val (label, text) = when {
                 // Its subject, then its first lines.
                 m.email -> who to (if (hebrew) "[מייל] " else "[email] ") + m.text.lines().filter { it.isNotBlank() }.joinToString(" — ")
+                media?.isLink == true && media.error != null ->
+                    who to m.text.replace(media.source.orEmpty(), if (hebrew) "[קישור שלא נפתח]" else "[a link that couldn't be opened]")
+                media?.isLink == true -> who to m.text
                 media != null -> who to mediaLine(media, hebrew)
                 m.voice == null && shopping && m.sender != null && m.media == null -> who to (
                     Shopping.readList(m.text)?.let { list ->
@@ -1188,6 +1222,25 @@ object Chats {
         val out = StringBuilder(text)
         for ((r, d) in kept.asReversed()) out.insert(r.last + 1, " [$d]")
         return out.toString()
+    }
+
+    /** Of a document read as text, this much goes into a summary (Documents.condense). */
+    private const val DOCUMENT_CHARS = 4000
+
+    /** Read as text (Documents, Links), not by the vision part: shown a line at a time. */
+    private fun isText(d: MediaNote): Boolean = d.isLink || (d.kind == "document" && Documents.canRead(d.file ?: d.name ?: ""))
+
+    /** A sheet: a linked one, or an Excel or CSV file. */
+    private fun isSheet(d: MediaNote): Boolean =
+        if (d.isLink) Links.type(d.source.orEmpty()) == Links.Type.SHEET || d.name.orEmpty().substringAfterLast('.', "").lowercase() in setOf("xlsx", "csv")
+        else (d.file ?: d.name ?: "").substringAfterLast('.', "").lowercase() in setOf("xlsx", "csv")
+
+    /** "גיליון ״תורות נשק וסע״ מהקישור", "מסמך הזמנה.docx". */
+    private fun documentName(d: MediaNote, hebrew: Boolean): String {
+        if (!d.isLink) return (if (hebrew) "מסמך" else "document") + (d.name?.let { " $it" } ?: "")
+        val type = Links.type(d.source.orEmpty())
+        val what = if (hebrew) type?.label ?: "מסמך" else type?.name?.lowercase() ?: "document"
+        return what + (d.name?.let { if (hebrew) " ״$it״" else " \"$it\"" } ?: "") + (if (hebrew) " מהקישור" else " from the link")
     }
 
     /** A picture, document or video as the model sees it: marked, with its text. */

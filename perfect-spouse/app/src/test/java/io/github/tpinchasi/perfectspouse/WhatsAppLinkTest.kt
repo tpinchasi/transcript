@@ -87,8 +87,11 @@ class WhatsAppLinkTest {
         // The caption is a message of its own: the summary reads documents by their text.
         assertEquals("אישור הגעה עד שישי", caption.text)
         assertEquals(t + 1, caption.time)
+        // Excel is read too (Documents); an old .xls isn't.
         val sheet = WhatsAppLink.toMessages(msg("kind" to "document", "file_name" to "budget.xlsx", "media" to "m"), "דנה", false).single()
-        assertEquals("אפשר לקרוא רק תמונות וקובצי PDF", sheet.media!!.error)
+        assertNull(sheet.media!!.error)
+        val old = WhatsAppLink.toMessages(msg("kind" to "document", "file_name" to "budget.xls", "media" to "m"), "דנה", false).single()
+        assertEquals(Chats.UNSUPPORTED, old.media!!.error)
     }
 
     @Test

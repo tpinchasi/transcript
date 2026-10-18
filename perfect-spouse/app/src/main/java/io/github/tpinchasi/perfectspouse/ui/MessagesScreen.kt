@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -57,6 +58,7 @@ import io.github.tpinchasi.perfectspouse.Chats
 import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.Health
 import io.github.tpinchasi.perfectspouse.Jobs
+import io.github.tpinchasi.perfectspouse.Links
 import io.github.tpinchasi.perfectspouse.MediaNote
 import io.github.tpinchasi.perfectspouse.MyVoice
 import io.github.tpinchasi.perfectspouse.People
@@ -197,10 +199,13 @@ private fun MessageView(m: ChatMessage, refresh: Int, playing: Boolean, onPlay: 
             }
         }
         m.media?.let { d ->
+            // A link's message: its words, then what's in the document.
+            if (d.isLink) Text(m.text, style = MaterialTheme.typography.bodyLarge)
             MediaView(d)
             when {
                 d.text != null -> {}
                 d.error != null -> Pending(d.error, error = true)
+                d.isLink && d.file == null -> SmallNote("ייפתח עם הסיכום הבא.")
                 d.file == null && !canRead -> needFiles()
                 d.file == null -> SmallNote("מחכים שוואטסאפ יוריד את הקובץ.")
                 else -> SmallNote("ייקרא עם הסיכום הבא.")
@@ -267,9 +272,13 @@ private fun MediaView(d: MediaNote) {
         d.name?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }  // the caption
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Description, null, Modifier.size(18.dp))
+            Icon(if (d.isLink) Icons.Default.Link else Icons.Default.Description, null, Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
-            Text("מסמך: " + (d.name ?: ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val what = if (d.isLink) Links.type(d.source.orEmpty())?.label ?: "מסמך" else "מסמך"
+            Text(
+                what + (d.name?.let { ": $it" } ?: if (d.isLink) " של Google" else ""),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
     d.speech?.takeIf { it.isNotBlank() }?.let {
@@ -285,9 +294,21 @@ private fun MediaView(d: MediaNote) {
             },
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp),
         )
-        Text(it, style = MaterialTheme.typography.bodyMedium)
+        // A document may be long (a whole sheet): its beginning, and the rest on asking.
+        var whole by rememberSaveable(it) { mutableStateOf(false) }
+        val lines = it.lines()
+        val long = lines.size > SHOWN_LINES || it.length > SHOWN_CHARS
+        Text(
+            if (whole || !long) it else lines.take(SHOWN_LINES).joinToString("\n").take(SHOWN_CHARS) + "…",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        if (long) TextButton(onClick = { whole = !whole }) { Text(if (whole) "להציג פחות" else "להציג הכול") }
     }
 }
+
+/** Of a document's text, this much is shown before "להציג הכול". */
+private const val SHOWN_LINES = 12
+private const val SHOWN_CHARS = 800
 
 /** A video's middle frame, scaled down to about 400px, for the preview. */
 private fun videoPreviewOf(f: File): Bitmap? = runCatching {

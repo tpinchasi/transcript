@@ -97,7 +97,7 @@ object WhatsAppExport {
     fun kindOf(file: String): String? = when (file.substringAfterLast('.', "").lowercase()) {
         "opus", "ogg", "m4a", "aac", "mp3", "amr" -> "voice"
         "jpg", "jpeg", "png", "webp", "heic" -> "image"
-        "pdf" -> "document"
+        "pdf", "docx", "xlsx", "pptx" -> "document"
         else -> null
     }
 }

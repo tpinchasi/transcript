@@ -115,8 +115,9 @@ fun RelationshipSheet(name: String, onDone: () -> Unit) {
     val context = LocalContext.current
     val group = remember(name) { Chats.isGroup(context, name) }
     var other by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = onDone) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Open all the way: half open, "לדלג" was below the screen's edge (17.10.2026).
+    ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (group) "איזו קבוצה זו?" else "מי ${Dates.bidi(name)} בשבילך?", style = MaterialTheme.typography.titleLarge)
             Text(
                 "לפי זה נגדיר מה לסכם, על מה להזכיר ומתי להתריע. אפשר לשנות הכול בהגדרות של ${Dates.bidi(name)}.",

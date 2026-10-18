@@ -89,7 +89,12 @@ left off, and every step can be skipped.
    Android's DownloadManager, which carries on with the app closed. Calls and
    voice messages are transcribed meanwhile (the speech model is in the APK);
    what waited for the summary model is summarized when it's done
-   (`Backlog.kt`).
+   (`Backlog.kt`). Summaries asked for meanwhile, such as "להביא מה שכבר
+   היה" right after adding someone, are kept as asked, with their days, and
+   done first when it is; until then they're under "מחכים להורדה" in "מה
+   קורה עכשיו", with the calls waiting, and בקרוב says how many. They used to
+   be dropped unseen, and history brought in before the first summary was
+   never summarized (17.10.2026).
 2. **Three permissions, by what they're worth.** Each page: "שלב N מתוך 3",
    what it's for, an example of what it brings, what Android is going to say
    (its exact words, before it says them), what the app won't do, and
@@ -123,7 +128,11 @@ The designer's screens (17.10.2026), in their look (`Theme.kt`, `Look.kt`):
 an off-white ground, one colour (terracotta) only for what can be pressed,
 section titles small and grey, one line per item with its time on the side,
 where it came from as a small icon, an event's date as a block, and anything
-missing as one quiet line instead of a red banner.
+missing as one quiet line instead of a red banner. With the phone dark
+(Samsung's power saving turns it dark) the same look in dark colours: text
+and icons without a colour of their own take the theme's (they were black,
+unseen, on first start's pages), and Android doesn't darken it again
+(`Theme.EasyLife`, `forceDarkAllowed` off; 17.10.2026).
 
 **Tabs.** In RTL order, from the right: **בקרוב · אנשים · משימות**. The round
 mic button is on בקרוב and משימות; the gear is on בקרוב.
@@ -775,6 +784,71 @@ invitation (`ChatsTest.writeInvitationPrompt`, `INVITE_PROMPT_OUT`):
 E4B doesn't follow the allergies rule. Such a reminder can be removed by
 hand.
 
+## Documents, Google links, and sharing into the app
+
+Since 18.10.2026 the app reads three more kinds of things:
+
+**Word, Excel and PowerPoint files** (docx, xlsx, pptx), and text and CSV
+files, read on the phone without a model (`Documents.kt`). The Office formats
+are zipped XML.
+- A table comes out a row per line, cells between " | ".
+- Excel's dates (numbers with a date format) come out as "20.10.2026", and
+  the summary writes the full date next to them, as it does in messages.
+- Every tab that isn't hidden is read.
+- Old binary files (doc, xls, ppt) aren't read; they're marked "אפשר לקרוא
+  רק תמונות, PDF וקובצי Word, Excel ו-PowerPoint".
+- They're read when sent in WhatsApp (from notifications, read directly, or
+  in an export), or shared into the app.
+
+**Google Docs, Sheets and Slides linked in a message**, and files on Google
+Drive (`Links.kt`). They're opened when the chat is summarized, if anyone
+with the link may open them:
+- Google sends the document as a file, without signing in: a sheet as
+  Excel (every tab), a doc or slides as text, a Drive file as itself.
+- Nothing of the user's leaves the phone, only the request for that document.
+- A document shared only with people by name needs their Google account.
+  It's marked so, with how to send a copy into the app instead.
+- Settings → פרטיות → "לפתוח קישורים למסמכים של Google" turns it off.
+- "לסכם מחדש" opens them again, so a sheet that was filled in since is read
+  as it is now.
+
+**A sheet in a summary: only the family's rows.** Tried with llama.cpp on the
+Mac, on a class group whose committee shared a month of נשק וסע turns (22
+rows, נועה in two):
+- Given the whole sheet, Gemma made every row an event (22 of them) and gave
+  the user a turn that wasn't theirs.
+- Given its first 10 rows, said to be others', it made those 10 events.
+- Given only the rows naming the user or their family (with the tab's name
+  and its headings), it made the two right events, on both runs. These are
+  the user's name (from "הקול שלך"), and the family members the group is
+  linked to, or all of them (`Documents.sheetPart`).
+- When no row names them, only the headings go in, with how many rows there
+  are. The summary then says the family isn't in it, and makes no events.
+
+Other documents go in whole, a line at a time, up to 4,000 characters. A
+longer one keeps its lines that name the family, then its beginning
+(`Documents.condense`).
+
+**Sharing into the app.** A picture, a PDF, a Word, Excel or PowerPoint file,
+a link or some text can be shared into EasyLife from any app
+(`SharedFiles.kt`, `SharedFileSheet`). Examples: an attachment from Gmail, a
+file from Drive or Files, a Google doc sent as a PDF ("שליחת עותק"), or a link
+from the browser.
+- The sheet asks whose it is: a person or a group, followed or new.
+- It's kept in their chat as theirs, read, and summarized with their
+  messages. Something the user sends themselves is only background to a
+  summary, so it isn't kept as the user's.
+- Text that isn't a WhatsApp chat goes there too, after the export check.
+
+Tried on the emulator:
+- A message with a public sheet's link: the sheet was opened, and only the
+  linked family member's row went into the summary.
+- A shared Word file about a class trip: the trip became an event (4.11,
+  08:00), and the signed form a reminder (by 30.10).
+- A shared Slides link was opened and read.
+- A link to a document that doesn't exist was marked "המסמך לא נמצא — אולי
+  נמחק".
+
 ## Whose a reminder is, and what goes with an event
 
 From a bug list on 14.10.2026, each traced on the phone's own data
@@ -1086,12 +1160,15 @@ The UX review suggested these follow-ups:
   `WhatsAppExport.kt`: bringing in what was said before (above).
 - `WhatsAppLink.kt`, `ui/LinkWhatsApp.kt`, and `whatsapp/` (Go): WhatsApp as
   a linked device (above).
+- `Documents.kt`, `Links.kt`, `SharedFiles.kt`, `ui/SharedFileSheet.kt`:
+  Word, Excel and PowerPoint files, Google links, and sharing into the app
+  (above).
 - `People.kt`: the people-centered views over the stores.
 - `Reminders.kt`: alarms and notifications.
 - `Dates.kt`: Hebrew dates.
 - `Summaries.kt`: reads a summary's sections.
 - `ui/`: the screens.
-  - `Setup.kt`: each permission step, shared by first start and "לתקן".
+  - `Setup.kt`: each permission step, shared by first start and "לאפשר".
   - `Theme.kt`: the warm palette and Rubik.
 - **Copied from Call Transcripts and adapted:** the pipeline, live call
   transcription, WhatsApp listener, chats and summarizer. Their README

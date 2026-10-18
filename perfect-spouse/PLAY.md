@@ -236,6 +236,14 @@ encrypted, which the form doesn't count either. So:
 - Every other type (messages, audio, photos, contacts, calendar, location,
   app activity, device IDs): not collected.
 
+**Since 0.9.2, Google links:** the app opens Google Docs, Sheets and Slides
+links found in messages, when anyone with the link may open them (Settings
+switch, on by default). It downloads the document from Google with no
+account and sends nothing of the user's. Only the document's address goes
+out, as when a browser opens a link. That's not "collected" or "shared" by
+the form's definitions, so the answers above stay. The privacy policy
+(`perfect-spouse/privacy.md` in tpinchasi/general) should say it in a line.
+
 If you'd rather declare nothing collected, that's defensible too (the number
 goes to WhatsApp, at the user's request), but declaring it is the safer side
 of Google's review.

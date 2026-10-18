@@ -1,6 +1,7 @@
 package io.github.tpinchasi.perfectspouse.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -88,11 +89,22 @@ private val Type = Typography(
     labelSmall = style(12, 16, 500),
 )
 
-/** The app's look, in Hebrew right-to-left whatever the phone's language. */
+/**
+ * The app's look, in Hebrew right-to-left whatever the phone's language.
+ * Text and icons without a colour of their own take the theme's, not
+ * Compose's black: outside a Surface (first start's pages) they were black
+ * on the dark ground, gone, with the phone dark (Samsung's power saving
+ * turns it dark; 17.10.2026).
+ */
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, typography = Type) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl, content = content)
+    val colors = if (isSystemInDarkTheme()) Dark else Light
+    MaterialTheme(colorScheme = colors, typography = Type) {
+        CompositionLocalProvider(
+            LocalLayoutDirection provides LayoutDirection.Rtl,
+            LocalContentColor provides colors.onBackground,
+            content = content,
+        )
     }
 }
 

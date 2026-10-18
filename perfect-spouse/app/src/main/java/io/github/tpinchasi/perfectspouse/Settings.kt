@@ -40,6 +40,9 @@ data class Settings(
     /** WhatsApp's messages are read directly, with WhatsApp linked
      *  (WhatsAppLink), rather than from its notifications (MessageListener). */
     val whatsAppDirect: Boolean = false,
+    /** Google Docs, Sheets and Slides linked in messages are opened and read,
+     *  if anyone with the link may (Links). */
+    val openLinks: Boolean = true,
 ) {
     /** Whether a service's messages (not followed) are read at all: by SMS or by email. */
     val serviceReminders: Boolean get() = smsReminders || emailReminders
@@ -109,6 +112,7 @@ data class Settings(
                 emailReminders = p.getBoolean("emailReminders", true),
                 ignoredSenders = p.getStringSet("ignoredSenders", emptySet())!!.toSet(),
                 whatsAppDirect = p.getBoolean("whatsAppDirect", false),
+                openLinks = p.getBoolean("openLinks", true),
             )
         }
 
@@ -125,6 +129,7 @@ data class Settings(
                 .putBoolean("emailReminders", s.emailReminders)
                 .putStringSet("ignoredSenders", s.ignoredSenders)
                 .putBoolean("whatsAppDirect", s.whatsAppDirect)
+                .putBoolean("openLinks", s.openLinks)
                 .apply()
         }
 
