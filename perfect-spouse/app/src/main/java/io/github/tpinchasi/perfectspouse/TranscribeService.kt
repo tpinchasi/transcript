@@ -447,8 +447,6 @@ class TranscribeService : Service() {
 
     /** Transcribes the call that's going on now (see LiveSession). */
     private fun transcribeLive() {
-        // A call is going on: don't hold gigabytes of memory meanwhile.
-        SummaryModel.freeIfIdle()
         val settings = Settings.load(this)
         val model = Models.speech(this) ?: return
         val p = Pipeline(this)

@@ -1122,7 +1122,8 @@ Samsung's Phone app keeps its auto-record switch in Android's settings
 - setup's step stays open until it's on (checked on coming back);
 - בקרוב has the line "הקלטת השיחות כבויה — אין שיחות לסכם · לתקן";
 - a call that starts says "השיחה לא מוקלטת", while it can still be recorded
-  (`CallReceiver`), at most once a day.
+  (`CallReceiver`), at most once a day; and no recording is waited for
+  during it.
 
 Where the switch can't be read, the app infers it while it follows a call
 (so on Samsung phones only: see "Other phones"). A call that lasts over 90
@@ -1146,7 +1147,10 @@ Calls were read from Samsung's recorder only. Now (`Recorders.kt`,
 `Recordings.kt`, `PhoneCalls.kt`, ROADMAP §9):
 
 - **Which Phone app records** (`Recorders.kind`):
-  - Samsung's: as before, transcribed as the call goes.
+  - Samsung's: as before, transcribed as the call goes. Every call starts
+    a session, as who it's with shows only once its recording appears;
+    a recording of no one followed ends it within seconds
+    (`LiveSession.OTHERS_MS`), so nothing waits for that call to end.
   - Another maker's own (Xiaomi, OPPO, OnePlus, Realme, Huawei, Honor,
     vivo, Asus…, mostly on models sold in China and India): read from its
     folder once the call is over. Setup gives that maker's own steps to
@@ -1196,7 +1200,10 @@ Calls were read from Samsung's recorder only. Now (`Recorders.kt`,
 
 ## What's being done now ("מה קורה עכשיו")
 
-From Today's work card and the progress notification (`ui/WorkScreen.kt`):
+From the progress notification, בקרוב's work line, and, on every tab, the
+sync icon beside the gear while the app is at work, a call going on
+included (`ui/WorkScreen.kt`, `Look.WorkButton`; 18.10.2026: the
+notification showed work the app had no way to):
 - **The job being done:** what and for whom, its stage, how far along, for
   how long, and about how much longer (once a tenth is done). And why it's
   slow when it's held back: work from before (a quarter of the cores),

@@ -24,11 +24,16 @@ class CallReceiver : BroadcastReceiver() {
         }
         if (intent.getStringExtra(TelephonyManager.EXTRA_STATE) != TelephonyManager.EXTRA_STATE_OFFHOOK) return
         // Samsung's auto-record is off: no recording, no summary. Said now,
-        // while this call can still be recorded.
-        if (Health.autoRecord(context) == false) Health.callStartedNotRecorded(context)
+        // while this call can still be recorded; and no recording to wait for.
+        // (One started by hand is picked up after the call.)
+        if (Health.autoRecord(context) == false) {
+            Health.callStartedNotRecorded(context)
+            return
+        }
         // Every call while anything is automatic: which contact it is only
-        // shows once the recording appears (LiveSession checks then). Not
-        // with Battery Saver on: the call is picked up after it ends.
+        // shows once the recording appears (LiveSession checks then, and
+        // stops at once if it's no one followed). Not with Battery Saver on:
+        // the call is picked up after it ends.
         // Other makers' recorders: picked up after the call (NewRecordingJob).
         if (!s.liveDuringCalls || !Recorders.live(context)) return
         if (context.getSystemService(android.os.PowerManager::class.java).isPowerSaveMode) return

@@ -25,8 +25,10 @@ import java.util.concurrent.CancellationException
  * need the index, and only reads what's new) and transcribes it about a
  * minute at a time, cutting at the quietest moment so words aren't split.
  *
- * A session lasts as long as the phone is in a call, and follows every
- * recording made meanwhile — with call waiting there can be several:
+ * A session lasts as long as the phone is in a call with someone followed
+ * (one whose recording is of no one followed ends it a few seconds in),
+ * and follows every recording made meanwhile — with call waiting there can
+ * be several:
  *  - a recording that stops growing (its call put on hold) has everything
  *    so far transcribed and saved, and picks up from there if it resumes;
  *  - a recording that's finished (its call ended) gets the rest
@@ -62,6 +64,9 @@ class LiveSession(
         private const val STALE_MS = 24 * 60 * 60 * 1000L
         /** A call this long that left no recording means auto-record is off. */
         private const val NOT_RECORDED_MS = 90_000L
+        /** How long a call whose recording isn't one to transcribe is looked
+         *  at, in case it's a waiting call's turn and its recording is coming. */
+        private const val OTHERS_MS = 5_000L
     }
 
     data class Result(val recording: Recording, val transcript: Transcript)
@@ -116,13 +121,21 @@ class LiveSession(
     fun run(callStartMs: Long, progress: (String, Float) -> Unit, onDone: (Result) -> Unit) {
         this.progress = progress
         cleanUpStale()
-        progress("שיחה פעילה — מחכים להקלטה…", 0f)
+        progress("שיחה פעילה — בודקים עם מי היא…", 0f)
         try {
             // During the call.
             var everTracked = false
+            val began = SystemClock.elapsedRealtime()
             while (true) {
                 discover(callStartMs)
                 everTracked = everTracked || tracks.isNotEmpty()
+                // The call is recorded, and with no one followed: nothing to
+                // wait for, and the rest of the work goes on. Switching to a
+                // waiting call starts a session of its own (CallReceiver).
+                if (!everTracked && sawRecording && SystemClock.elapsedRealtime() - began >= OTHERS_MS) {
+                    Log.i(TAG, "a call with no one followed")
+                    return
+                }
                 if (tracks.isNotEmpty()) step(onDone)
                 // Look for the recording often until it's there.
                 val until = SystemClock.elapsedRealtime() + if (everTracked) POLL_MS else 3_000
@@ -207,9 +220,14 @@ class LiveSession(
             Health.callRecorded(context)
             // Only calls to transcribe automatically (all, or chosen contacts).
             if (!settings.autoForContact(Recording(0, Uri.EMPTY, f.name, 0, 0).contact)) continue
-            if (tracks.isEmpty()) audioConfig(f)
+            if (tracks.isEmpty()) {
+                // A call to transcribe: don't hold gigabytes of memory meanwhile.
+                SummaryModel.freeIfIdle()
+                audioConfig(f)
+            }
             Log.i(TAG, "live-transcribing ${f.name}")
             tracks += Track(f)
+            progress("השיחה מוקלטת — מתמללים אותה תוך כדי" + if (tracks.size > 1) " (${tracks.last().title})" else "", 0f)
         }
     }
 

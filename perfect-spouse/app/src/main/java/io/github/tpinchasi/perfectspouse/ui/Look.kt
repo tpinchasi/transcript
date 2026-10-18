@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -37,6 +38,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -46,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.tpinchasi.perfectspouse.ChatTask
+import io.github.tpinchasi.perfectspouse.Jobs
 import io.github.tpinchasi.perfectspouse.People
 import io.github.tpinchasi.perfectspouse.Reminders
 import java.time.Instant
@@ -154,7 +158,8 @@ fun Pill(text: String, onClick: () -> Unit, icon: ImageVector? = null) {
     }
 }
 
-/** A tab's header: the date and a greeting (or the tab's name), the gear, and whatever goes beside it. */
+/** A tab's header: the date and a greeting (or the tab's name), the gear, and whatever goes beside it;
+ *  while the app is at work, the way to what it's doing. */
 @Composable
 fun TabHeader(title: String, onSettings: (() -> Unit)?, date: Boolean = false, extra: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
@@ -167,9 +172,25 @@ fun TabHeader(title: String, onSettings: (() -> Unit)?, date: Boolean = false, e
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             extra?.invoke()
+            WorkButton()
             onSettings?.let { IconButton(onClick = it) { Icon(Icons.Outlined.Settings, "הגדרות", tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
         }
     }
+}
+
+/**
+ * While the app's ongoing notification is up (TranscribeService at work, a
+ * call going on too): "מה קורה עכשיו", from every tab. בקרוב's line about it
+ * was the only way there from the app, and not during a call.
+ */
+@Composable
+private fun WorkButton() {
+    val nav = LocalNav.current
+    val running by Jobs.running.collectAsState()
+    val queue by Jobs.queue.collectAsState()
+    val chats by Jobs.chats.collectAsState()
+    if (running == null && queue.isEmpty() && chats.isEmpty()) return
+    IconButton(onClick = { nav.work() }) { Icon(Icons.Default.Sync, "מה קורה עכשיו", tint = MaterialTheme.colorScheme.primary) }
 }
 
 /** An event's day: the weekday's letter over the day of the month. */
