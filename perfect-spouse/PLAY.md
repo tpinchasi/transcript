@@ -73,7 +73,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "EasyLife" (the one before it, "שמתי לב", is kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.1), each earlier one in `release-notes-<version>.txt` |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.2), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -117,6 +117,19 @@ com.android.vending <apk>` (Play stays the installer).
 
 0.5 adds linking a family member to their contact; its release notes cover
 everything since 0.3, for the closed testers, who are still on 0.3.
+
+0.9.2 (18.10.2026), on top of 0.9.1: Word, Excel and PowerPoint files
+read on the phone; Google Docs, Sheets and Slides links opened when anyone
+with the link may, a sheet's rows naming the family only going into a
+summary; pictures, documents, links and text shared into the app from any
+app, for a chosen person or group (README: "Documents, Google links, and
+sharing into the app"); history asked for before the summary model is in
+waits for it; dark mode's missing text (Samsung's power saving). Adds a
+share target for pictures, PDFs and Office files, and opening Google links
+(see "Data safety": the answers stay). What's been tried: on the emulator
+from the Play build, a sheet's link, a shared Word file, a shared Slides
+link, a missing document; the sheet's rows against the model on the Mac.
+Not yet tried: a real class sheet.
 
 0.9.1 (17.10.2026), on top of 0.9: what someone is to the user (אשתי, עמית/ה
 לעבודה, הורי הכיתה…) sets their settings by default, and "מה יגיע אליך"
