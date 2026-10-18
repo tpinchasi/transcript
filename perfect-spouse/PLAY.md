@@ -74,7 +74,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "IFocus" (the ones before it, "EasyLife" and "שמתי לב", are kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.3), each earlier one in `release-notes-<version>.txt` |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.4), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -118,6 +118,12 @@ com.android.vending <apk>` (Play stays the installer).
 
 0.5 adds linking a family member to their contact; its release notes cover
 everything since 0.3, for the closed testers, who are still on 0.3.
+
+0.9.4 (18.10.2026), on top of 0.9.3: a person's page crashed when a
+chat had two summaries of the same messages (חיים שלי's, on the S25); a
+summary is notified only if it brought a reminder or an event, or changed
+one. Tried: the crash reproduced on the emulator, and gone with the fix.
+No new permissions.
 
 0.9.3 (18.10.2026), on top of 0.9.2: the app is called **IFocus** (change
 the store listing's name, feature graphic and full description with it:
