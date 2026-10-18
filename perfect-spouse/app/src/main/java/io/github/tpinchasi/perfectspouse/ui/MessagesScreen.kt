@@ -57,6 +57,7 @@ import io.github.tpinchasi.perfectspouse.ChatMessage
 import io.github.tpinchasi.perfectspouse.Chats
 import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.Health
+import io.github.tpinchasi.perfectspouse.GoogleSheets
 import io.github.tpinchasi.perfectspouse.Jobs
 import io.github.tpinchasi.perfectspouse.Links
 import io.github.tpinchasi.perfectspouse.MediaNote
@@ -81,6 +82,8 @@ fun MessagesScreen(name: String, to: Long) {
     val summary = chat?.summaries?.let { list -> if (to == 0L) null else list.firstOrNull { it.to == to } ?: list.lastOrNull { it.to <= to } }
     var showMessages by rememberSaveable { mutableStateOf(to == 0L) }
     var sheet by remember { mutableStateOf<People.Item?>(null) }
+    /** A linked sheet of turns, to sign up in (SignUpSheet). */
+    var signUp by remember { mutableStateOf<ChatMessage?>(null) }
 
     // Voice messages: the one playing, if any.
     var playing by remember { mutableStateOf<String?>(null) }
@@ -172,17 +175,18 @@ fun MessagesScreen(name: String, to: Long) {
             }
             if (showMessages) {
                 items(messages.asReversed(), key = { m -> "m" + m.time + m.sender + m.text.hashCode() }) { m ->
-                    MessageView(m, refresh, playing = playing != null && playing == m.voice?.file, onPlay = ::play)
+                    MessageView(m, refresh, playing = playing != null && playing == m.voice?.file, onPlay = ::play, onSignUp = { signUp = m })
                     HorizontalDivider(Modifier.padding(top = 8.dp))
                 }
             }
         }
     }
     sheet?.let { ReminderSheet(it) { sheet = null } }
+    signUp?.let { SignUpSheet(name, it) { signUp = null } }
 }
 
 @Composable
-private fun MessageView(m: ChatMessage, refresh: Int, playing: Boolean, onPlay: (String) -> Unit) {
+private fun MessageView(m: ChatMessage, refresh: Int, playing: Boolean, onPlay: (String) -> Unit, onSignUp: () -> Unit) {
     val nav = LocalNav.current
     val context = LocalContext.current
     val canRead = remember(refresh) { Health.ok(context, Health.Item.FILES) }
@@ -202,6 +206,10 @@ private fun MessageView(m: ChatMessage, refresh: Int, playing: Boolean, onPlay: 
             // A link's message: its words, then what's in the document.
             if (d.isLink) Text(m.text, style = MaterialTheme.typography.bodyLarge)
             MediaView(d)
+            // A linked sheet one can write in: signing up (a turn, something to bring).
+            if (d.isLink && d.text != null && GoogleSheets.id(d.source.orEmpty()) != null) {
+                TextButton(onClick = onSignUp) { Text(if ((d.free ?: 0) > 0) "להירשם בגיליון (${d.free} מקומות פנויים)" else "להירשם בגיליון") }
+            }
             when {
                 d.text != null -> {}
                 d.error != null -> Pending(d.error, error = true)

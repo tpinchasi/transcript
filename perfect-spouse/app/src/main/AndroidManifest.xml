@@ -15,6 +15,11 @@
     <uses-permission android:name="android.permission.READ_SMS" />
     <!-- Only to record the user's voice once (to tell them apart in calls). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Events into the user's calendar, for the people and groups they
+         chose, and kept up to date with them (CalendarSync). Only the
+         entries the app made are changed or deleted. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -50,7 +55,7 @@
         android:supportsRtl="true"
         android:largeHeap="true"
         android:localeConfig="@xml/locales_config"
-        android:theme="@style/Theme.EasyLife">
+        android:theme="@style/Theme.IFocus">
 
         <!-- "לא לקרוא יותר מ…" on a service's notification (BlockSender). -->
         <receiver android:name=".BlockSender" android:exported="false" />

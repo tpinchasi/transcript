@@ -188,7 +188,7 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
 
         when {
             deniedForGood -> {
-                Text("כדי לשנות את זה: הגדרות הטלפון ← אפליקציות ← EasyLife ← הרשאות", style = MaterialTheme.typography.bodyMedium)
+                Text("כדי לשנות את זה: הגדרות הטלפון ← אפליקציות ← IFocus ← הרשאות", style = MaterialTheme.typography.bodyMedium)
                 Button(onClick = { open(Health.appDetailsIntent(context)) }, Modifier.fillMaxWidth()) { Text("לפתוח את ההגדרות") }
             }
             step == SetupStep.NOTIFICATIONS -> Button(onClick = {
@@ -307,7 +307,7 @@ internal fun copyFor(step: SetupStep, names: String, recorder: Recorders.Kind = 
                 "אז שיחה שרוצים לסכם — שולחים לנו אותה, בכמה לחיצות.",
             note = "פעם אחת: בהגדרות השיחות (בכפתור כאן למטה) ← ״הקלטת שיחות״ ← ״להקליט תמיד״, ולבחור את האנשים. " +
                 "(אם אין שם הקלטת שיחות, היא לא זמינה בטלפון הזה. כשמקליטים, שני הצדדים שומעים הודעה על כך.)\n\n" +
-                "אחרי שיחה: באפליקציית הטלפון, לפתוח את השיחה ← ▶ ← שיתוף ← EasyLife.",
+                "אחרי שיחה: באפליקציית הטלפון, לפתוח את השיחה ← ▶ ← שיתוף ← IFocus.",
         )
     }
     SetupStep.WHATSAPP -> StepCopy(
@@ -317,7 +317,7 @@ internal fun copyFor(step: SetupStep, names: String, recorder: Recorders.Kind = 
         note = "אנדרואיד יזהיר שהאפליקציה תוכל לקרוא את כל ההתראות. נשמרות ומסוכמות רק הודעות מהאנשים שבחרת, ותורים ומועדים משירותים; מאחרים לא נשמר כלום, " +
             "חוץ מהשם (כדי להציע אותו כשמוסיפים מישהו). מהתראה של שיחת טלפון נשמר רק עם מי השיחה, אם זה מישהו שבחרת. " +
             "שום דבר לא יוצא מהטלפון. " +
-            "במסך שייפתח: לבחור ב-EasyLife ולהפעיל.",
+            "במסך שייפתח: לבחור ב-IFocus ולהפעיל.",
         denied = "בלי זה לא נוכל לסכם הודעות מוואטסאפ, SMS ומייל.",
     )
     // Its own screen (LinkWhatsAppStep).
@@ -344,7 +344,7 @@ internal fun copyFor(step: SetupStep, names: String, recorder: Recorders.Kind = 
     SetupStep.BATTERY -> StepCopy(
         Icons.Default.BatteryChargingFull, "לעבוד ברקע",
         "כדי שהסיכומים והתזכורות יגיעו לבד, גם כשהאפליקציה סגורה, צריך לאפשר שימוש בסוללה ללא הגבלה.",
-        note = if (io.github.tpinchasi.perfectspouse.BuildConfig.PLAY) "במסך שייפתח: לבחור ״כל האפליקציות״, למצוא את EasyLife ולבחור ״לא לבצע אופטימיזציה״." else null,
+        note = if (io.github.tpinchasi.perfectspouse.BuildConfig.PLAY) "במסך שייפתח: לבחור ״כל האפליקציות״, למצוא את IFocus ולבחור ״לא לבצע אופטימיזציה״." else null,
         denied = "בלי זה נשלח לך התראה ״ללחוץ כדי לסכם״ אחרי כל שיחה.",
     )
 }

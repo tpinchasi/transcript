@@ -172,7 +172,7 @@ object WhatsAppLink {
         val app = context.applicationContext
         synchronized(this) {
             val lock = wakeLock ?: app.getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PerfectSpouse:WhatsApp").apply { setReferenceCounted(false) }
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "IFocus:WhatsApp").apply { setReferenceCounted(false) }
             wakeLock = lock
             lock.acquire(WAKE_MS)
         }

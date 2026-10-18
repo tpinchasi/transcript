@@ -56,6 +56,9 @@ data class MediaNote(
     val error: String? = null,
     /** What's said in a video (its sound, transcribed); "" if nothing is. */
     val speech: String? = null,
+    /** A linked sign-up sheet: its free rows (turns, things to bring) when it
+     *  was opened, the user's family not down in it yet (SignUps); 0 once they are. */
+    val free: Int? = null,
 ) {
     val isImage: Boolean get() = kind == "image"
     val isVideo: Boolean get() = kind == "video"
@@ -202,6 +205,7 @@ data class Chat(
                             put("text", d.text ?: JSONObject.NULL)
                             put("error", d.error ?: JSONObject.NULL)
                             d.speech?.let { put("speech", it) }
+                            d.free?.let { put("free", it) }
                         })
                     }
                 })
@@ -272,7 +276,10 @@ data class Chat(
                             )
                         },
                         m.optJSONObject("media")?.let { d ->
-                            MediaNote(d.getString("kind"), d.str("name"), d.str("source"), d.str("file"), d.str("text"), d.str("error"), d.optString("speech", null))
+                            MediaNote(
+                                d.getString("kind"), d.str("name"), d.str("source"), d.str("file"), d.str("text"), d.str("error"), d.optString("speech", null),
+                                if (d.has("free")) d.optInt("free") else null,
+                            )
                         },
                         m.optBoolean("sms"),
                         m.optBoolean("history"),

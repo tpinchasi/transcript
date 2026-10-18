@@ -1,7 +1,8 @@
-# Publishing Perfect Spouse (EasyLife) on Google Play
+# Publishing Perfect Spouse (IFocus) on Google Play
 
-The app is called **EasyLife** on the phone and in the store since 15.10.2026
-(it was "שמתי לב"); "Perfect Spouse" is the project's name in this repo. The
+The app is called **IFocus** on the phone and in the store from 0.9.3
+(18.10.2026; it was EasyLife from 15.10.2026, and "שמתי לב" before);
+"Perfect Spouse" is the project's name in this repo. The
 package name, `io.github.tpinchasi.perfectspouse`, stays: Play doesn't let it change.
 
 The Play version is the `play` flavor of the app: the same code as the one
@@ -71,7 +72,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `easylife-0.3-3.aab` | the bundle to upload now (versionCode 3, versionName 0.3), signed with the upload key: named EasyLife, R8, and 15.10's fixes (BUGS.md 13–17). Code 2 was taken by a 0.2 uploaded before the rename. |
 | `shamti-lev-0.1-1.aab` | the first bundle (versionCode 1), uploaded on 14.10 |
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
-| `graphics/feature-graphic-1024x500.png` | Feature graphic, "EasyLife" (the one before it, "שמתי לב", is kept beside it) |
+| `graphics/feature-graphic-1024x500.png` | Feature graphic, "IFocus" (the ones before it, "EasyLife" and "שמתי לב", are kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
 | `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.2), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
@@ -190,7 +191,7 @@ restart), the voice sheet recording, and the family section, with R8 on.
 ## In the Play Console, field by field
 
 ### Create app
-- **App name:** EasyLife
+- **App name:** IFocus (from 0.9.3; EasyLife before)
 - **Default language:** Hebrew – iw-IL
 - **App or game:** App · **Free or paid:** Free
 - Tick the Developer Program Policies and US export laws declarations.
@@ -201,7 +202,7 @@ restart), the voice sheet recording, and the family section, with R8 on.
 - **Contact details:** your email (required); website and phone optional.
 
 ### Main store listing (Grow → Store presence → Main store listing)
-- **App name:** `listing/title.txt`: EasyLife
+- **App name:** `listing/title.txt`: IFocus (EasyLife's is kept as `title-easylife.txt`). Change it in Main store listing when 0.9.3 goes up, with the feature graphic and the full description (`full-description.txt`)
 - **Short description:** `listing/short-description.txt` (67 of 80)
 - **Full description:** `listing/full-description.txt` (1,307 of 4,000)
 - **App icon:** `graphics/icon-512.png`
@@ -249,6 +250,12 @@ encrypted, which the form doesn't count either. So:
 - Every other type (messages, audio, photos, contacts, calendar, location,
   app activity, device IDs): not collected.
 
+**From 0.9.3, the calendar:** the app asks for the calendar
+(READ_CALENDAR, WRITE_CALENDAR; not restricted by Play, no declaration) to
+add events to the calendars the user picks, and keep them up to date. It
+writes on the phone; the calendar's own app syncs it to the user's account.
+Nothing reaches us: Calendar events stay "not collected".
+
 **Since 0.9.2, Google links:** the app opens Google Docs, Sheets and Slides
 links found in messages, when anyone with the link may open them (Settings
 switch, on by default). It downloads the document from Google with no
@@ -294,6 +301,78 @@ Testers' phones: the app is for arm64 phones with Android 10+, and needs
 about 5.3 GB free for its models (4.8 GB, and room to spare). A phone with
 the earlier models needs the same free beside them while the new ones
 download; then the old ones are deleted, which frees 6.1 GB.
+
+## Google sign-in (signing up in shared sheets)
+
+From 0.9.3, "לרשום" in a shared sheet writes the user's name into it with
+their Google account's permission (`GoogleAccess`, `GoogleSheets`). The
+permission is "see, edit, create and delete all your Google Sheets"
+(`https://www.googleapis.com/auth/spreadsheets`), a *sensitive* scope: Google
+reviews the app, but no paid security assessment is needed.
+
+**Setting it up (once, in the Google Cloud console, with your account):**
+1. https://console.cloud.google.com → project picker → **New project** →
+   name: `IFocus` → Create. No billing account is needed.
+2. **APIs & Services → Library** → "Google Sheets API" → **Enable**.
+3. **Google Auth Platform** (https://console.cloud.google.com/auth/overview)
+   → **Get started**: app name `IFocus`; user support email: yours;
+   audience: **External**; contact email: yours → Create.
+4. **Audience → Test users → Add users**: your Gmail, and anyone else who
+   should try it (up to 100). Leave the publishing status on **Testing**.
+5. **Data Access → Add or remove scopes** → find
+   `.../auth/spreadsheets` ("See, edit, create, and delete all your Google
+   Sheets spreadsheets") → tick it → Update → **Save**.
+6. **Clients → Create client → Android**, package name
+   `io.github.tpinchasi.perfectspouse`, one client for each signing
+   certificate:
+   - `IFocus (Play)`, Play's app signing key: SHA-1
+     `C7:60:B2:F4:47:D0:B0:FF:44:49:49:0D:D4:4A:F0:D6:C4:9C:F5:DC`
+     (read from Play's 0.9.1 APK; the same as Play Console → App integrity →
+     App signing key certificate);
+   - `IFocus (upload key)`, for the emulator's builds: SHA-1
+     `83:3B:9F:33:17:5A:35:53:00:FF:25:9F:4E:B4:9E:E9:92:F8:84:17`;
+   - optionally, `IFocus (full)`, the sideloaded version (`deploy.sh`,
+     signed with the debug key): SHA-1
+     `1E:D1:E1:DB:6E:25:25:E5:5A:0D:C4:B3:E9:33:E7:D2:CA:9D:43:69`.
+
+Nothing goes back into the app: Google matches an Android client by the
+package name and the certificate.
+
+**Then, to try it** (the code is written, not committed yet; 18.10.2026):
+1. Upload `~/Desktop/PerfectSpouse-Play/test-sign-up.xlsx` to Google
+   Drive, open it with Google Sheets (File → Save as Google Sheets if it
+   opens as Excel), and Share → General access → "Anyone with the link" →
+   **Editor**.
+2. Tell Claude the console is set up: it builds 0.9.3 (versionCode 12) with
+   the sign-up, for Play.
+3. Upload it, install Play's universal APK on the S25, and send the test
+   sheet's link in a WhatsApp chat you follow.
+4. On that chat's page, "להירשם": pick a date on the first tab, and a
+   thing to bring on the second; check your name appears in the sheet, the
+   event and the task in the app, and "לבטל".
+
+**While it's in Testing:**
+- Only the listed test users can give the permission. Anyone else is
+  blocked on Google's screen; the app then offers opening the sheet with the
+  name copied.
+- Google says the app isn't verified (Advanced → continue).
+- The permission lasts 7 days, then Google asks again.
+
+**For everyone (Google's review, under Google Auth Platform → Verification
+center):**
+- a homepage and privacy policy on a domain you own (a GitHub Pages site,
+  `tpinchasi.github.io`, should do; github.com itself can't be verified);
+- the privacy policy saying what the app does with Google data (writes only
+  a cell the user chose, only if empty; keeps and sends nothing), with
+  Google's "Limited Use" statement;
+- a YouTube video of the consent screen and a sign-up;
+- why the whole-of-Sheets scope: the sheet arrives as a link in a message,
+  and Google's per-file permission needs its file picker, which Android
+  apps don't have.
+
+**Data safety:** the sheet's cells go from the phone to Google, the user's
+own data to its own place, on the user's tap; nothing reaches us. The
+answers above can stay.
 
 ## Tried, and not yet
 

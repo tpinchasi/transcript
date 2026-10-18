@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">EasyLife</string>
+    <string name="app_name">IFocus</string>
     <string name="download_description">מורידים את מה שהאפליקציה צריכה כדי לעבוד בלי אינטרנט</string>
     <string name="widget_voice_label">תזכורת קולית</string>
     <string name="widget_voice_description">ללחוץ ולהגיד מה להזכיר לך</string>

@@ -109,8 +109,44 @@ object Documents {
     // ---- Excel ----
 
     private fun xlsx(zip: ZipFile, out: Text) {
+        val tabs = tabs(zip)
+        for (grid in grids(zip, tabs)) {
+            if (grid.rows.isEmpty()) continue
+            if (tabs.size > 1 || grid.title.isNotBlank()) out.line("גיליון: ${grid.title}")
+            grid.rows.values.forEach { cells -> out.line(row((0..cells.lastKey()).map { cells[it].orEmpty() })) }
+            out.line("")
+        }
+    }
+
+    /**
+     * A tab of a sheet, cell by cell: its rows by their number in the sheet
+     * (from 1), each one's cells by column (from 0), only those with
+     * something in them; and its merged cells, as (rows, columns). For
+     * writing into one (SignUps): where it is, and that it's empty.
+     */
+    class Grid(val title: String, val rows: java.util.SortedMap<Int, java.util.SortedMap<Int, String>>, val merged: List<Pair<IntRange, IntRange>>) {
+        fun isMerged(row: Int, column: Int) = merged.any { (r, c) -> row in r && column in c }
+    }
+
+    /** An Excel file's tabs that aren't hidden, cell by cell. Throws if it can't be read. */
+    fun grids(f: File): List<Grid> = ZipFile(f).use { zip -> grids(zip, tabs(zip)) }
+
+    private fun grids(zip: ZipFile, tabs: List<Pair<String, String>>): List<Grid> {
         val strings = sharedStrings(zip)
         val formats = numberFormats(zip)
+        val out = mutableListOf<Grid>()
+        var chars = 0
+        for ((title, path) in tabs) {
+            if (chars > MAX_CHARS) break
+            val grid = sheet(zip, path, title, strings, formats)
+            chars += grid.rows.values.sumOf { r -> r.values.sumOf { it.length + 3 } }
+            out += grid
+        }
+        return out
+    }
+
+    /** The tabs that aren't hidden: (name, path in the zip). */
+    private fun tabs(zip: ZipFile): List<Pair<String, String>> {
         val targets = mutableMapOf<String, String>()
         parse(zip, "xl/_rels/workbook.xml.rels", object : Handler() {
             override fun start(name: String, a: Attributes) {
@@ -125,13 +161,7 @@ object Documents {
                 sheets += (a.value("name") ?: "") to (if (target.startsWith("/")) target.drop(1) else "xl/$target")
             }
         })
-        for ((title, path) in sheets) {
-            val rows = sheet(zip, path, strings, formats)
-            if (rows.isEmpty()) continue
-            if (sheets.size > 1 || title.isNotBlank()) out.line("גיליון: $title")
-            rows.forEach(out::line)
-            out.line("")
-        }
+        return sheets
     }
 
     private fun sharedStrings(zip: ZipFile): List<String> {
@@ -207,12 +237,14 @@ object Documents {
         }
     }
 
-    /** A sheet's rows, each "a | b | c", without empty rows or empty cells at their end. */
-    private fun sheet(zip: ZipFile, path: String, strings: List<String>, formats: List<Shown>): List<String> {
-        val rows = mutableListOf<String>()
+    /** A tab's cells (as Grid), up to about MAX_CHARS of them. */
+    private fun sheet(zip: ZipFile, path: String, title: String, strings: List<String>, formats: List<Shown>): Grid {
+        val rows = sortedMapOf<Int, java.util.SortedMap<Int, String>>()
+        val merged = mutableListOf<Pair<IntRange, IntRange>>()
         var chars = 0
         parse(zip, path, object : Handler() {
-            val cells = sortedMapOf<Int, String>()
+            var cells = sortedMapOf<Int, String>()
+            var number = 0
             var column = 0
             var type = ""
             var style = 0
@@ -220,7 +252,8 @@ object Documents {
             var value: String? = null
             override fun start(name: String, a: Attributes) {
                 when (name) {
-                    "row" -> { cells.clear(); column = 0 }
+                    "row" -> { cells = sortedMapOf(); column = 0; number = a.value("r")?.toIntOrNull() ?: (number + 1) }
+                    "mergeCell" -> a.value("ref")?.let(::rangeOf)?.let { merged += it }
                     "c" -> {
                         column = a.value("r")?.let(::columnOf) ?: column
                         type = a.value("t").orEmpty()
@@ -246,14 +279,25 @@ object Documents {
                         column++
                     }
                     "row" -> if (cells.isNotEmpty()) {
-                        rows += row((0..cells.lastKey()).map { cells[it].orEmpty() })
-                        chars += rows.last().length
+                        rows[number] = cells
+                        chars += cells.values.sumOf { it.length + 3 }
                         if (chars > MAX_CHARS) throw Enough()
                     }
                 }
             }
         })
-        return rows
+        return Grid(title, rows, merged)
+    }
+
+    /** "C9:D10" → (9..10, 2..3). */
+    private fun rangeOf(ref: String): Pair<IntRange, IntRange>? {
+        val (a, b) = ref.split(':').let { it.first() to it.last() }
+        fun rowOf(r: String) = r.dropWhile { it.isLetter() }.toIntOrNull()
+        val r1 = rowOf(a) ?: return null
+        val r2 = rowOf(b) ?: return null
+        val c1 = columnOf(a) ?: return null
+        val c2 = columnOf(b) ?: return null
+        return (r1..r2) to (c1..c2)
     }
 
     /** "C12" → 2. */

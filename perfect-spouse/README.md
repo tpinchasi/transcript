@@ -1,6 +1,7 @@
-# EasyLife — Perfect Spouse (Android)
+# IFocus — Perfect Spouse (Android)
 
-The app is called EasyLife (until 15.10.2026, "שמתי לב"); Perfect Spouse is
+The app is called IFocus (since 18.10.2026; before that EasyLife, and until
+15.10.2026 "שמתי לב"); Perfect Spouse is
 the project's name here.
 
 A Hebrew app that keeps track of what the people who matter to you say and
@@ -132,7 +133,7 @@ missing as one quiet line instead of a red banner. With the phone dark
 (Samsung's power saving turns it dark) the same look in dark colours: text
 and icons without a colour of their own take the theme's (they were black,
 unseen, on first start's pages), and Android doesn't darken it again
-(`Theme.EasyLife`, `forceDarkAllowed` off; 17.10.2026).
+(`Theme.IFocus`, `forceDarkAllowed` off; 17.10.2026).
 
 **Tabs.** In RTL order, from the right: **בקרוב · אנשים · משימות**. The round
 mic button is on בקרוב and משימות; the gear is on בקרוב.
@@ -598,7 +599,7 @@ first start for the people chosen there.
   comes only from an export, and SMS only from the phone's SMS.
 - **WhatsApp from notifications, or from before linking:** export the chat from WhatsApp
   (⋮ → More → Export chat, with media to include voice messages) and share
-  it to EasyLife (`ChatImport.kt`, `WhatsAppExport.kt`). The app reads the
+  it to IFocus (`ChatImport.kt`, `WhatsAppExport.kt`). The app reads the
   text file, a .zip, or the files shared together, in the date formats
   Android and iPhone use. It asks whose chat it is and how far back, then
   adds the messages, transcribes the voice messages, reads the pictures, and
@@ -830,7 +831,7 @@ longer one keeps its lines that name the family, then its beginning
 (`Documents.condense`).
 
 **Sharing into the app.** A picture, a PDF, a Word, Excel or PowerPoint file,
-a link or some text can be shared into EasyLife from any app
+a link or some text can be shared into IFocus from any app
 (`SharedFiles.kt`, `SharedFileSheet`). Examples: an attachment from Gmail, a
 file from Drive or Files, a Google doc sent as a PDF ("שליחת עותק"), or a link
 from the browser.
@@ -848,6 +849,76 @@ Tried on the emulator:
 - A shared Slides link was opened and read.
 - A link to a document that doesn't exist was marked "המסמך לא נמצא — אולי
   נמחק".
+
+## Signing up in a shared sheet
+
+A sign-up sheet linked in a chat — turns on dates (נשק וסע), things to bring
+to a party, roles — can be signed up in from the app (`SignUps.kt`,
+`ui/SignUpSheet.kt`):
+- **Finding where to sign up.** In the sheet as Excel gives it
+  (`Documents.grids`, cell by cell, with merged cells), the columns for
+  names are found by their headings ("מי מביא", "שם", "הורה מלווה"; in a
+  sheet of dates, any heading that isn't the date's, a weekday's, a time's
+  or a note's). A row is what its date says, or its first column's words
+  with the rest ("עוגה · 2"). Its empty, unmerged name cells are free. A
+  layout without such columns (names across the top, marks) finds nothing,
+  and the sheet is offered to open instead.
+- **Offered** on the chat's page ("אפשר להירשם בגיליון ״…״: 14 מקומות
+  פנויים"), when the user's family isn't down in it yet, and under the
+  link on the messages page.
+- **Picking.** The free rows, with who else is down on each, and, on a
+  date, what the user already has that day; what will be written (the
+  child's name with the family name, in a group about one child; else the
+  user's), editable; where it goes.
+- **"לרשום"** asks Google for the permission the first time (`GoogleAccess`,
+  Google Play services: the token stays on the phone). The cell is read,
+  written only if it's empty, and read back (`GoogleSheets`). Someone faster
+  is reported, and the list is read again. A turn on a date becomes an
+  event, reminded of the evening before; anything else a task. "לבטל" clears
+  the cell only if it still holds what was written.
+- **Without the permission** (refused, a user Google doesn't allow yet, an
+  account the sheet doesn't let edit), "לפתוח את הגיליון ולכתוב בעצמי"
+  copies the name and opens the sheet.
+- Settings → פרטיות shows the account, with "לנתק", which takes the
+  permission back from Google too.
+
+What's needed from Google, and while it's in testing: PLAY.md, "Google
+sign-in". Tried on the emulator up to Google's screen, with a sheet of
+November's turns: 14 free days, who's with whom, a clash with a saved event.
+Not tried yet: writing, which needs the console set up.
+
+## Events in your calendar
+
+Events can go into the user's calendar by themselves (`CalendarSync.kt`),
+through the phone's calendar. Google Calendar syncs them on its own: no
+Google sign-in, no Google review. Samsung's calendar works the same.
+- **Per person or group:** their settings, "להוסיף אירועים ליומן"
+  (`ContactProfile.calendar`). The first time, Android asks for the
+  calendar; then the calendar picked last, or the only one, or a choice.
+  Turned on, their events from today on go in; "מה יגיע אליך" says so.
+- **Which calendar:** every calendar on the phone the user can add to, by
+  account (`ui/CalendarPicker.kt`): a work account's apart from the personal
+  one, a family calendar shared with them, the phone's own marked as not
+  synced. An account's main calendar, which Google names by the address,
+  shows as "היומן הראשי". Each person or group can have their own; Settings
+  → יומן holds the one picked last.
+- **One at a time:** an event's "להוסיף ליומן" adds it to that calendar
+  directly (without one picked yet, the calendar app's own screen, as
+  before); "להסיר מהיומן" takes it out, for good.
+- **Kept in sync:** each entry made is remembered with its event. After
+  every change of a chat's events (`Reminders.sync`), an entry is changed
+  when its event moves or is renamed, and deleted when it's cancelled,
+  done or deleted in the app. An entry the user deleted in the calendar
+  isn't made again. Turning a person off stops adding; what was added keeps
+  following.
+- **No alerts on the entries:** the app reminds already.
+- All-day events are all-day in the calendar; one at an hour lasts an hour.
+  The description says where it came from ("מ-IFocus · הורי כיתה ג׳2").
+
+Tried on the emulator, with three calendars in two accounts: switching
+רונית on added her 2 coming events to "משפחה"; moving one in the app moved
+its entry; deleting one deleted it; one deleted in the calendar wasn't
+made again when its event moved.
 
 ## Whose a reminder is, and what goes with an event
 
@@ -1083,7 +1154,7 @@ Calls were read from Samsung's recorder only. Now (`Recorders.kt`,
   - Google's (Pixels, and most other phones sold here): it keeps its
     recordings where no other app can read them. A recording is shared
     into the app by hand: in the Phone app, the call ← ▶ ← Share ←
-    EasyLife.
+    IFocus.
 - **Folders:** any folder with "call" and "rec" in its path, plus
   Samsung's old `Call/` and OnePlus's `PhoneRecord`. That covers Samsung's
   `Recordings/Call/`, OPPO's `Music/Recordings/Call Recordings/`, Huawei's
@@ -1162,6 +1233,10 @@ The UX review suggested these follow-ups:
   a linked device (above).
 - `Documents.kt`, `Links.kt`, `SharedFiles.kt`, `ui/SharedFileSheet.kt`:
   Word, Excel and PowerPoint files, Google links, and sharing into the app
+  (above).
+- `SignUps.kt`, `GoogleSheets.kt`, `GoogleAccess.kt`, `ui/SignUpSheet.kt`:
+  signing up in a shared sheet (above).
+- `CalendarSync.kt`, `ui/CalendarPicker.kt`: events in the user's calendar
   (above).
 - `People.kt`: the people-centered views over the stores.
 - `Reminders.kt`: alarms and notifications.

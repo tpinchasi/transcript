@@ -74,6 +74,8 @@ fun SettingsScreen() {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmUnlink by remember { mutableStateOf(false) }
     val linked = remember(refresh) { WhatsAppLink.linked(context) }
+    /** The Google account that let the app write in sheets (GoogleAccess), if one did. */
+    var google by remember(refresh) { mutableStateOf(io.github.tpinchasi.perfectspouse.GoogleAccess.account(context)) }
     // As chosen, once linked (WhatsAppLink.active, but shown even when it's down).
     val direct = remember(refresh) { linked && WhatsAppLink.direct(context) }
     val linkState by WhatsAppLink.state.collectAsState()
@@ -196,6 +198,9 @@ fun SettingsScreen() {
                 )
             }
 
+            SectionTitle("יומן")
+            CalendarDefault()
+
             SectionTitle("התראות")
             ListItem(
                 headlineContent = { Text("להודיע כשיש סיכום חדש") },
@@ -223,6 +228,26 @@ fun SettingsScreen() {
                     })
                 },
             )
+            google?.let { account ->
+                ListItem(
+                    headlineContent = { Text("רישום בגיליונות של Google") },
+                    supportingContent = {
+                        Text(
+                            "מחובר: ${io.github.tpinchasi.perfectspouse.Dates.bidi(account)}. האפליקציה כותבת בגיליון רק כשלוחצים ״לרשום״ על תאריך, " +
+                                "ורק בתא ריק. ״לנתק״ מבטל את האישור גם אצל Google.",
+                        )
+                    },
+                    trailingContent = {
+                        TextButton(onClick = {
+                            scope.launch {
+                                io.github.tpinchasi.perfectspouse.GoogleAccess.disconnect(context)
+                                google = null
+                                nav.tell("נותק מ-Google")
+                            }
+                        }) { Text("לנתק") }
+                    },
+                )
+            }
             Text("שבוע אחורה", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
             Text(
                 "ההודעות, הסיכומים והתמלולים של כל אדם נשמרים שבוע ונמחקים. תזכורות פתוחות, אירועים ופרטים ששווה לזכור " +
@@ -254,9 +279,9 @@ fun SettingsScreen() {
             )
             Text("למה חלק מההודעות בוואטסאפ חסרות?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
             Text(
-                if (direct) "ההודעות נקראות ישירות מוואטסאפ, אז נשמרות כולן. הודעות מלפני שחיברת אפשר להביא בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← EasyLife."
+                if (direct) "ההודעות נקראות ישירות מוואטסאפ, אז נשמרות כולן. הודעות מלפני שחיברת אפשר להביא בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← IFocus."
                 else "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ. " +
-                    "כדי שיישמרו כל ההודעות, אפשר לקרוא אותן ישירות מוואטסאפ (למעלה). את כל הצ׳אט אפשר להביא גם בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← EasyLife.",
+                    "כדי שיישמרו כל ההודעות, אפשר לקרוא אותן ישירות מוואטסאפ (למעלה). את כל הצ׳אט אפשר להביא גם בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← IFocus.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             SmallNote("גרסה ${BuildConfig.VERSION_NAME}")
@@ -441,3 +466,32 @@ fun VoiceRecordDialog(onDone: () -> Unit) {
     )
 }
 
+/**
+ * The calendar events go into, unless a person's or group's own says
+ * otherwise (their settings, "להוסיף אירועים ליומן"): the one picked last.
+ */
+@Composable
+private fun CalendarDefault() {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    var picking by remember { mutableStateOf(false) }
+    var chosen by remember { mutableStateOf(io.github.tpinchasi.perfectspouse.CalendarSync.defaultCalendar(context)) }
+    val cal = remember(chosen) { io.github.tpinchasi.perfectspouse.CalendarSync.calendar(context, chosen) }
+    val ask = rememberCalendarAccess { ok -> if (ok) picking = true else nav.tell("בלי גישה ליומן אי אפשר להוסיף אליו. אפשר לאפשר אותה בהגדרות הטלפון.") }
+    ListItem(
+        headlineContent = { Text("היומן לאירועים") },
+        supportingContent = {
+            Text(
+                (cal?.let { "אירועים נכנסים ל" + calendarName(it) + "." } ?: "עוד לא נבחר יומן.") +
+                    " מה נכנס ליומן — בהגדרות של כל אדם או קבוצה (״להוסיף אירועים ליומן״), ואפשר לבחור שם יומן אחר לכל אחד. " +
+                    "מה שנוסף מתעדכן ונמחק ביומן כשהאירוע משתנה כאן.",
+            )
+        },
+        trailingContent = { TextButton(onClick = ask) { Text(if (cal == null) "לבחור" else "לשנות") } },
+    )
+    if (picking) CalendarPicker(chosen, onDismiss = { picking = false }) { c ->
+        io.github.tpinchasi.perfectspouse.CalendarSync.setDefault(context, c.id)
+        chosen = c.id
+        picking = false
+    }
+}

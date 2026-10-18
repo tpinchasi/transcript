@@ -180,7 +180,7 @@ private fun Welcome(onStart: () -> Unit) = Page(buttons = {
     Spacer(Modifier.height(24.dp))
     Text("לדעת בדיוק מה קורה ומתי", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, fontWeight = FontWeight.Bold))
     Text(
-        "EasyLife אוספת אירועים ומשימות משיחות, וואטסאפ והודעות SMS, מכניסה ליומן ומזכירה לך בזמן.",
+        "IFocus אוספת אירועים ומשימות משיחות, וואטסאפ והודעות SMS, מכניסה ליומן ומזכירה לך בזמן.",
         style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp),
     )
     val tomorrow = LocalDate.now().plusDays(1)
@@ -359,8 +359,8 @@ internal fun MessagesAccess(status: Models.Status?, onDone: () -> Unit, onSkip: 
             Arrow()
             ExampleTask("לקנות חלב", "היום, 18:45")
         },
-        android = listOf("EasyLife תוכל לקרוא את כל ההתראות, כולל מידע אישי כמו שמות של אנשי קשר וטקסט של הודעות."),
-        after = "במסך שייפתח יש להפעיל את EasyLife ולחזור לכאן.",
+        android = listOf("IFocus תוכל לקרוא את כל ההתראות, כולל מידע אישי כמו שמות של אנשי קשר וטקסט של הודעות."),
+        after = "במסך שייפתח יש להפעיל את IFocus ולחזור לכאן.",
         promise = "לא נשלח כלום בשמך, וההודעות שאותן ננטר יישארו במצב ׳לא נקרא׳.",
         inFlow = inFlow, onAllow = ::allow, onLater = { later = true },
         extra = if (tried) ({ Spacer(Modifier.height(12.dp)); RestrictedHelpCard { runCatching { context.startActivity(Health.appDetailsIntent(context)) } } }) else null,
@@ -412,8 +412,8 @@ internal fun CallsAccess(status: Models.Status?, onDone: () -> Unit, onSkip: () 
             Hairline()
             ExampleTask("להתקשר לדודה מלכה", "")
         },
-        android = if (google) listOf("לאפשר ל-EasyLife לבצע ולנהל שיחות טלפון?")
-        else listOf("לאפשר ל-EasyLife גישה למוזיקה ולאודיו במכשיר הזה?", "לאפשר ל-EasyLife לבצע ולנהל שיחות טלפון?"),
+        android = if (google) listOf("לאפשר ל-IFocus לבצע ולנהל שיחות טלפון?")
+        else listOf("לאפשר ל-IFocus גישה למוזיקה ולאודיו במכשיר הזה?", "לאפשר ל-IFocus לבצע ולנהל שיחות טלפון?"),
         after = if (google) "אנחנו רק יודעים מתי שיחה מתחילה ונגמרת: לא מתקשרים, לא מנתקים ולא רואים מספרים."
         else "ההקלטות נשמרות כקובצי אודיו במכשיר שלך. כדי להקליט שיחות צריך להפעיל את אפשרות הקלטת השיחות בהגדרות המכשיר",
         promise = if (google) "נסכם רק שיחות ששולחים לנו. הכול נשאר בטלפון." else "נתמלל רק שיחות עם אנשי הקשר שבחרת. ההקלטות נשמרות רק על המכשיר שלך",
@@ -496,7 +496,7 @@ internal fun NotifyAccess(status: Models.Status?, onDone: () -> Unit, onSkip: ()
             Spacer(Modifier.height(8.dp))
             NotificationExample("אתמול, 20:00", "אסיפת הורים", "שישי, 19:00, בבית הספר")
         },
-        android = listOf("לאפשר ל-EasyLife לשלוח לך התראות?"),
+        android = listOf("לאפשר ל-IFocus לשלוח לך התראות?"),
         after = null,
         promise = null,
         inFlow = inFlow, onAllow = ::allow, onLater = { later = true },
@@ -526,7 +526,7 @@ private fun ForGoodSheet(what: String, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.background) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
             Text(
-                "אנדרואיד כבר לא שואל על זה, כי סירבת לו קודם. אפשר לאפשר בהגדרות הטלפון: אפליקציות ← EasyLife ← הרשאות ← $what.",
+                "אנדרואיד כבר לא שואל על זה, כי סירבת לו קודם. אפשר לאפשר בהגדרות הטלפון: אפליקציות ← IFocus ← הרשאות ← $what.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(20.dp))
@@ -545,7 +545,7 @@ private fun NotificationExample(time: String, title: String, text: String) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(16.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(5.dp)))
             Spacer(Modifier.width(6.dp))
-            Text("EasyLife", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("IFocus", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 4.dp))

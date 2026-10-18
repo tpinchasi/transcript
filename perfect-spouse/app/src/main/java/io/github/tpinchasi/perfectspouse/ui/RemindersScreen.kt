@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Restore
@@ -57,6 +58,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.tpinchasi.perfectspouse.CalendarSync
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import io.github.tpinchasi.perfectspouse.Chats
 import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.Jobs
@@ -217,6 +222,7 @@ fun ReminderSheet(item: People.Item, onDismiss: () -> Unit) {
     var snoozing by remember { mutableStateOf(false) }
     var repeating by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
+    val inCalendar = remember { CalendarSync.isIn(context, item.person, t) }
     val rule = io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeat)
     val suggested = io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeatSuggested)
     fun changed() {
@@ -272,8 +278,20 @@ fun ReminderSheet(item: People.Item, onDismiss: () -> Unit) {
                 if (!t.event && !t.done) Action(Icons.Default.Snooze, "להזכיר לי מאוחר יותר") { snoozing = true }
                 Action(Icons.Default.EditCalendar, "לשנות מועד") { picking = true }
                 if (!t.event && !t.done) Action(Icons.Default.Repeat, rule?.let { "חוזר " + it.text + " · לשנות" } ?: "לחזור על התזכורת") { repeating = true }
-                if (t.event && t.at != null) Action(Icons.Default.CalendarMonth, "להוסיף ליומן") {
-                    runCatching {
+                // In the calendar: it follows the event (CalendarSync); taken out, it isn't added again.
+                if (t.event && t.at != null && inCalendar) Action(Icons.Default.EventBusy, "להסיר מהיומן") {
+                    calendarScope.launch {
+                        withContext(Dispatchers.IO) { CalendarSync.remove(context, item.person, t) }
+                        nav.tell("הוסר מהיומן")
+                    }
+                    onDismiss()
+                } else if (t.event && t.at != null) Action(Icons.Default.CalendarMonth, "להוסיף ליומן") {
+                    val usual = CalendarSync.defaultCalendar(context)?.takeIf { CalendarSync.calendar(context, it) != null }
+                    if (usual != null) calendarScope.launch {
+                        val ok = withContext(Dispatchers.IO) { CalendarSync.add(context, item.person, t, usual) }
+                        nav.tell(if (ok) "נוסף ליומן, ויתעדכן איתו" else "לא הצלחנו להוסיף ליומן")
+                    } else runCatching {
+                        // No calendar chosen yet (Settings → יומן): the calendar app's own screen.
                         context.startActivity(
                             Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
                                 .putExtra(CalendarContract.Events.TITLE, t.what)
@@ -401,3 +419,6 @@ fun AddReminderDialog(person: String, onDismiss: () -> Unit) {
     )
     if (picking) DueTimePicker(due, onDismiss = { picking = false }) { due = it; picking = false }
 }
+
+/** Adding or taking out an event from the calendar outlives the sheet. */
+private val calendarScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)

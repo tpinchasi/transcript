@@ -24,8 +24,10 @@ data class ContactProfile(
     /** A group's: the family members it's about (Family), by name: "הורי
      *  כיתה ג׳2" is נועה's class. */
     val family: List<String> = emptyList(),
+    /** The calendar their events go into (CalendarSync), by its id on the phone; null: none. */
+    val calendar: Long? = null,
 ) {
-    val isEmpty: Boolean get() = about.isBlank() && focus.isBlank() && remind.isBlank() && show == Show.ALL && !shopping && family.isEmpty()
+    val isEmpty: Boolean get() = about.isBlank() && focus.isBlank() && remind.isBlank() && show == Show.ALL && !shopping && family.isEmpty() && calendar == null
 
     /** No reminders or events from them: chosen ("רק סיכומים", an alert), or
      *  said in "על מה להזכיר לך" ("בלי התראות", "לא להזכיר כלום"). */
@@ -68,6 +70,7 @@ object Profiles {
                 if (!o.optBoolean("chosen") && show == ContactProfile.Show.ALL && focus.isNotBlank() && Watch.asksForAlert(focus)) ContactProfile.Show.ALERT else show,
                 o.optBoolean("shopping"),
                 (o.optJSONArray("family") ?: org.json.JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } },
+                if (o.has("calendar")) o.optLong("calendar") else null,
             )
         }
     }.getOrNull()
@@ -75,7 +78,7 @@ object Profiles {
     internal fun json(p: ContactProfile): String =
         JSONObject().put("about", p.about.trim()).put("focus", p.focus.trim()).put("remind", p.remind.trim())
             .put("relationship", p.relationship.trim()).put("show", p.show.name).put("chosen", true).put("shopping", p.shopping)
-            .put("family", org.json.JSONArray(p.family)).toString()
+            .put("family", org.json.JSONArray(p.family)).apply { p.calendar?.let { put("calendar", it) } }.toString()
 
     fun save(context: Context, name: String, p: ContactProfile) {
         val e = prefs(context).edit()

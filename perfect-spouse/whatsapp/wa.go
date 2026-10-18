@@ -1,4 +1,4 @@
-// Package wa links Perfect Spouse to the user's WhatsApp as a linked device
+// Package wa links IFocus (Perfect Spouse) to the user's WhatsApp as a linked device
 // (like WhatsApp Web), with whatsmeow, so the app gets every message — the
 // user's own too, muted chats too, with voice messages and pictures. It's
 // bound for Android with gomobile (build.sh); the app's side is WhatsAppLink.kt.
@@ -141,7 +141,7 @@ func (l logger) Sub(module string) waLog.Logger { return logger{l.module + "/" +
 
 // How the app appears in WhatsApp's "Linked devices".
 func setDeviceProps() {
-	store.SetOSInfo("Perfect Spouse", [3]uint32{0, 1, 0})
+	store.SetOSInfo("IFocus", [3]uint32{0, 1, 0})
 	store.DeviceProps.PlatformType = waCompanionReg.DeviceProps_CHROME.Enum()
 }
 

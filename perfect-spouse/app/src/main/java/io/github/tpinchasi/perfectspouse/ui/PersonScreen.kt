@@ -76,7 +76,9 @@ import androidx.compose.ui.unit.dp
 import io.github.tpinchasi.perfectspouse.Chat
 import io.github.tpinchasi.perfectspouse.Chats
 import io.github.tpinchasi.perfectspouse.ContactProfile
+import io.github.tpinchasi.perfectspouse.ChatMessage
 import io.github.tpinchasi.perfectspouse.Dates
+import io.github.tpinchasi.perfectspouse.GoogleSheets
 import io.github.tpinchasi.perfectspouse.Health
 import io.github.tpinchasi.perfectspouse.Jobs
 import io.github.tpinchasi.perfectspouse.Models
@@ -122,6 +124,8 @@ fun PersonScreen(name: String) {
     var settings by rememberSaveable { mutableStateOf(false) }
     var notesOpen by remember { mutableStateOf(false) }
     var addReminder by remember { mutableStateOf(false) }
+    /** A linked sheet of turns, to sign up in (SignUpSheet). */
+    var signUp by remember { mutableStateOf<ChatMessage?>(null) }
     val preparing = remember(refresh) { Models.summaryModelFile(context) == null }
     val tasks = d.chat?.tasks.orEmpty()
     // What's for an event is in the event's row.
@@ -165,7 +169,7 @@ fun PersonScreen(name: String) {
                         val mode = when (d.profile.show) {
                             ContactProfile.Show.ALL -> null
                             ContactProfile.Show.SUMMARIES -> "רק סיכומים, בלי תזכורות"
-                            else -> io.github.tpinchasi.perfectspouse.Kinds.outcome(d.profile, d.group, true).last().second
+                            else -> io.github.tpinchasi.perfectspouse.Kinds.outcome(d.profile, d.group, true).first { it.first == io.github.tpinchasi.perfectspouse.Kinds.Line.NOTIFY }.second
                         }
                         if (!service && mode != null) Text(
                             mode, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
@@ -190,6 +194,16 @@ fun PersonScreen(name: String) {
                         modifier = Modifier.padding(top = 6.dp).clickable { nav.about(name) }.padding(vertical = 6.dp),
                     )
                 }
+            }
+            // A sign-up sheet shared lately (turns, things to bring), with free rows and the family not down in it yet.
+            val turns = d.chat?.messages?.lastOrNull { m ->
+                m.media?.isLink == true && (m.media.free ?: 0) > 0 && now - m.time < 21 * 24 * 3600_000L && GoogleSheets.id(m.media.source.orEmpty()) != null
+            }
+            if (turns != null) item {
+                QuietLine(
+                    "אפשר להירשם בגיליון ״${turns.media?.name ?: "שנשלח"}״: " + Dates.plural(turns.media?.free ?: 0, "מקום פנוי אחד", "2 מקומות פנויים", "{n} מקומות פנויים"),
+                    "להירשם", { signUp = turns }, Modifier.padding(top = 10.dp),
+                )
             }
             if (!d.following && !service) item { Pending("לא עוקבים יותר אחרי ${Dates.bidi(name)}: שיחות והודעות חדשות לא נשמרות.") }
             if (service && ignored) item { Pending("הודעות חדשות מ-${Dates.bidi(name)} לא נקראות.") }
@@ -277,6 +291,7 @@ fun PersonScreen(name: String) {
     if (addReminder) AddReminderDialog(name) { addReminder = false }
     if (notesOpen) NotesSheet(name, notes) { notesOpen = false }
     if (settings) PersonSettingsSheet(name, d, service, ignored) { settings = false }
+    signUp?.let { SignUpSheet(name, it) { signUp = null } }
 }
 
 /** "וואטסאפ, SMS": where what's kept from them came from. */

@@ -17,6 +17,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Notifications
@@ -29,7 +30,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.tpinchasi.perfectspouse.CalendarSync
 import io.github.tpinchasi.perfectspouse.ContactProfile
 import io.github.tpinchasi.perfectspouse.ContactProfile.Show
 import io.github.tpinchasi.perfectspouse.Dates
@@ -55,11 +60,13 @@ internal fun saveProfile(context: Context, name: String, edit: ContactProfile) {
     val now = Profiles.load(context, name)
     val next = now.copy(
         relationship = edit.relationship, about = edit.about, focus = edit.focus, remind = edit.remind,
-        show = edit.show, shopping = edit.shopping,
+        show = edit.show, shopping = edit.shopping, calendar = edit.calendar,
     )
     if (next != now) {
         Profiles.save(context, name, next)
         Jobs.changes.value++
+        // Into the calendar now: their events from today on.
+        if (next.calendar != now.calendar) io.github.tpinchasi.perfectspouse.CalendarSync.later(context, name)
     }
 }
 
@@ -157,6 +164,53 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             }
             Switch(checked = p.shopping, onCheckedChange = null)
         }
+
+        CalendarRow(p.calendar) { onChange(p.copy(calendar = it)) }
+    }
+}
+
+/**
+ * Their events into a calendar: on, the calendar picked last (or the only
+ * one), else which; the calendar shown, to change. Android's permission
+ * first, the first time.
+ */
+@Composable
+private fun CalendarRow(selected: Long?, onChange: (Long?) -> Unit) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    var picking by remember { mutableStateOf(false) }
+    val cal = remember(selected) { CalendarSync.calendar(context, selected) }
+    val ask = rememberCalendarAccess { ok ->
+        if (!ok) {
+            nav.tell("בלי גישה ליומן אי אפשר להוסיף אליו. אפשר לאפשר אותה בהגדרות הטלפון.")
+            return@rememberCalendarAccess
+        }
+        val all = CalendarSync.calendars(context)
+        val usual = all.firstOrNull { it.id == CalendarSync.defaultCalendar(context) } ?: all.singleOrNull()
+        if (usual != null) onChange(usual.id) else picking = true
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(selected != null, role = Role.Switch) { on -> if (on) ask() else onChange(null) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("להוסיף אירועים ליומן", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                when {
+                    selected == null -> "אירועים שעולים כאן ייכנסו גם ליומן שלך, ויתעדכנו או יימחקו שם כשהם משתנים כאן."
+                    cal == null -> "היומן שנבחר לא נמצא בטלפון."
+                    else -> "ליומן " + calendarName(cal) + ". מתעדכן ונמחק שם כשמשתנה כאן."
+                },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = selected != null, onCheckedChange = null)
+    }
+    if (selected != null) TextButton(onClick = { picking = true }) { Text("לבחור יומן אחר") }
+    if (picking) CalendarPicker(selected, onDismiss = { picking = false }) { c ->
+        CalendarSync.setDefault(context, c.id)
+        onChange(c.id)
+        picking = false
     }
 }
 
@@ -173,6 +227,7 @@ private fun Outcome(lines: List<Pair<Kinds.Line, String>>) {
                             Kinds.Line.SUMMARY -> Icons.Default.Forum
                             Kinds.Line.REMINDERS -> Icons.Default.Checklist
                             Kinds.Line.NOTIFY -> Icons.Default.Notifications
+                            Kinds.Line.CALENDAR -> Icons.Default.CalendarMonth
                         },
                         null, Modifier.padding(top = 2.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

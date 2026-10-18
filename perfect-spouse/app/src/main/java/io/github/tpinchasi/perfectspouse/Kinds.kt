@@ -86,7 +86,7 @@ object Kinds {
     fun changed(p: ContactProfile, k: Kind): Boolean =
         p.focus.trim() != k.focus || p.remind.trim() != k.remind || p.show != k.show || (!k.group && p.shopping != k.shopping)
 
-    enum class Line { SUMMARY, REMINDERS, NOTIFY }
+    enum class Line { SUMMARY, REMINDERS, NOTIFY, CALENDAR }
 
     /**
      * What will come of someone's messages and calls, as TranscribeService
@@ -101,11 +101,11 @@ object Kinds {
             Line.SUMMARY to "סיכומים, בדף הזה",
             Line.REMINDERS to "בלי תזכורות",
             Line.NOTIFY to "בלי התראות, עד שיהיה כתוב על מה להתריע",
-        ) else listOf(
+        ) + calendar(p) else listOf(
             Line.SUMMARY to "בלי סיכומים",
             Line.REMINDERS to "בלי תזכורות",
             Line.NOTIFY to "התראה רק כשעולה: ״$focus״",
-        )
+        ) + calendar(p)
         val what = if (group) "סיכום של ההודעות" else "סיכום של כל שיחה והודעות"
         val reminders = when {
             p.show == Show.SUMMARIES -> "בלי תזכורות"
@@ -124,6 +124,10 @@ object Kinds {
             Line.SUMMARY to (if (focus.isEmpty()) what else "$what, בעיקר על: ״$focus״"),
             Line.REMINDERS to reminders,
             Line.NOTIFY to notify,
-        )
+        ) + calendar(p)
     }
+
+    /** Their events in the user's calendar, if they go there. */
+    private fun calendar(p: ContactProfile): List<Pair<Line, String>> =
+        if (p.calendar == null) emptyList() else listOf(Line.CALENDAR to "אירועים נכנסים גם ליומן שבחרת")
 }

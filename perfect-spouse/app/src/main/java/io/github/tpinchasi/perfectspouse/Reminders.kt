@@ -87,6 +87,8 @@ object Reminders {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t.due!!, pi)
             }
         }
+        // Their events in the user's calendar, if they go there, follow too.
+        CalendarSync.later(context, chat)
     }
 
     /** After a restart, or the user's name changed: set every person's alarms again. */

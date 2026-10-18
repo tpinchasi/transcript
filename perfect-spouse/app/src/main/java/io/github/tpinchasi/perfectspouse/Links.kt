@@ -66,7 +66,8 @@ object Links {
         return null
     }
 
-    private class NotOpened(message: String) : Exception(message)
+    /** Why a document couldn't be opened, in the user's words. */
+    class NotOpened(message: String) : IOException(message)
 
     /**
      * Opens `url` (a message's, at `time`): a note (kind KIND) with the
@@ -83,7 +84,7 @@ object Links {
             val fileName = download(export, tmp)
             val title = fileName?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
             when (type) {
-                Type.SHEET -> note.copy(name = title, text = Documents.read(tmp, "sheet.xlsx"))
+                Type.SHEET -> note.copy(name = title, text = Documents.read(tmp, "sheet.xlsx"), free = free(context, tmp))
                 Type.DOC, Type.SLIDES -> note.copy(name = title, text = Documents.read(tmp, "doc.txt"))
                 else -> {
                     val name = fileName ?: "file"
@@ -109,6 +110,24 @@ object Links {
         } finally {
             tmp.delete()
         }
+    }
+
+    /** A linked sheet's free rows to sign up in (SignUps), if the user's family isn't down in it yet. */
+    private fun free(context: Context, xlsx: File): Int = runCatching {
+        val found = SignUps.find(Documents.grids(xlsx), java.time.LocalDate.now(), names(context))
+        if (found.mine.isEmpty()) SignUps.rows(found).size else 0
+    }.getOrDefault(0)
+
+    /** Whose rows in a sheet are the user's: their name's words, their family's names. */
+    fun names(context: Context, family: List<FamilyMember> = Family.all(context)): List<String> =
+        MyVoice.load(context).name.split(' ').filter { it.isNotBlank() } + family.flatMap { it.names }
+
+    /** A linked sheet as it is now, as an Excel file in the cache (the caller deletes it), and its name. Throws NotOpened or IOException. */
+    fun fetchSheet(context: Context, url: String): Pair<File, String?> {
+        val export = export(url)?.takeIf { type(url) == Type.SHEET } ?: throw NotOpened("אי אפשר לפתוח קישור כזה")
+        val f = File(context.cacheDir, "sheet-${System.nanoTime()}.xlsx")
+        val title = download(export, f)?.substringBeforeLast('.')
+        return f to title
     }
 
     /** Fetches `url` into `into`; returns the file's name, as Google gives it. */

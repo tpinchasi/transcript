@@ -223,7 +223,7 @@ fun ExportHelp(name: String?) {
             "1. לפתוח את הצ׳אט" + (name?.let { " עם ${Dates.bidi(it)}" } ?: "") + " בוואטסאפ\n" +
                 "2. ⋮ ← עוד ← ייצוא צ׳אט\n" +
                 "3. ״לצרף מדיה״ — כדי שנשמע גם הודעות קוליות\n" +
-                "4. בחלון השיתוף: EasyLife",
+                "4. בחלון השיתוף: IFocus",
             style = MaterialTheme.typography.bodyMedium,
         )
         OutlinedButton(onClick = { openWhatsApp(context, name) }) { Text("לפתוח את וואטסאפ") }

@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.EasyLife" parent="@android:style/Theme.Material.NoActionBar">
+    <style name="Theme.IFocus" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ground</item>
         <item name="android:forceDarkAllowed">false</item>
     </style>
