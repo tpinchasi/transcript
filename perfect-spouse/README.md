@@ -1151,6 +1151,9 @@ Calls were read from Samsung's recorder only. Now (`Recorders.kt`,
     a session, as who it's with shows only once its recording appears;
     a recording of no one followed ends it within seconds
     (`LiveSession.OTHERS_MS`), so nothing waits for that call to end.
+    Only the phone's own calls: a WhatsApp call (or another app's) also
+    puts the phone off hook, but isn't recorded, so `CallReceiver` leaves
+    it alone (Telecom's `isInManagedCall`: apps' calls are self-managed).
   - Another maker's own (Xiaomi, OPPO, OnePlus, Realme, Huawei, Honor,
     vivo, Asus…, mostly on models sold in China and India): read from its
     folder once the call is over. Setup gives that maker's own steps to
