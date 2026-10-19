@@ -113,6 +113,11 @@ data class ChatTask(
     /** The messages said it repeats ("כל יום שלישי"): waits for the user's
      *  yes (ReminderSheet) before it does. */
     val repeatSuggested: String? = null,
+    /** The heads-up before it, in minutes, chosen for this one (ReminderSheet);
+     *  null: Settings' (eventLeadMinutes, taskLeadMinutes); 0: none. */
+    val lead: Int? = null,
+    /** An event the user wants no reminders of (ReminderSheet). */
+    val quiet: Boolean = false,
 ) {
     val event: Boolean get() = at != null
 }
@@ -243,6 +248,8 @@ data class Chat(
                     put("of", t.of ?: JSONObject.NULL)
                     t.repeat?.let { put("repeat", it) }
                     t.repeatSuggested?.let { put("repeatSuggested", it) }
+                    t.lead?.let { put("lead", it) }
+                    if (t.quiet) put("quiet", true)
                 })
             }
         })
@@ -314,6 +321,8 @@ data class Chat(
                         if (t.isNull("of")) null else t.optLong("of"),
                         t.str("repeat"),
                         t.str("repeatSuggested"),
+                        if (t.has("lead")) t.optInt("lead") else null,
+                        t.optBoolean("quiet"),
                     ) to t.has("of")
                 }.filterNot { Chats.isNothing(it.first.what) }.let { all ->
                     val list = all.map { it.first }
@@ -1614,7 +1623,7 @@ object Chats {
                 if (t.event && t.due != null) {
                     ChatTask("", t.what, from, to, due = eventReminder(t.due, t.timed), id = ids + i, source = source, at = t.due, timed = t.timed)
                 } else {
-                    ChatTask(t.who, t.what, from, to, due = t.due, id = ids + i, source = source, repeatSuggested = t.repeat)
+                    ChatTask(t.who, t.what, from, to, due = t.due, id = ids + i, source = source, timed = t.timed && t.due != null, repeatSuggested = t.repeat)
                 }
             }
         val events = kept + new
@@ -1718,7 +1727,7 @@ object Chats {
      *  it has started. */
     fun forEvents(tasks: List<ParsedTask>): List<ParsedTask> {
         val events = tasks.filter { it.event && it.due != null && it.timed }.mapNotNull { it.due }.toSet()
-        return tasks.map { t -> if (!t.event && t.due != null && t.timed && t.due in events) t.copy(due = eventReminder(t.due, true)) else t }
+        return tasks.map { t -> if (!t.event && t.due != null && t.timed && t.due in events) t.copy(due = eventReminder(t.due, true), timed = false) else t }
     }
 
     private val GO = Regex("""(?i)^\s*(?:ל?הגיע|ללכת|להיות\s+ב|attend|go\s+to|be\s+at)""")
@@ -1726,27 +1735,54 @@ object Chats {
 
     /** A new time for a reminder (snoozed, or the date fixed: the model's
      *  dates can be wrong). For an event, `at` is when it is, and the
-     *  reminder follows (eventReminder). */
-    fun setDue(context: Context, name: String, task: ChatTask, at: Long, timed: Boolean = true) {
+     *  reminder follows (eventReminder). For a task, `ownTime`: `at` is when
+     *  it's to be done (a heads-up rings before it, Reminders.aheadOf), not
+     *  only when to be reminded ("בעוד שעה", "מחר ב-9:00"). */
+    fun setDue(context: Context, name: String, task: ChatTask, at: Long, timed: Boolean = true, ownTime: Boolean = false) {
+        editTask(context, name, task) {
+            if (it.event) it.copy(at = at, timed = timed, due = eventReminder(at, timed))
+            else it.copy(due = at, done = false, timed = ownTime)
+        }
+    }
+
+    /** A task's reminder taken away ("להסיר את התזכורת"): it's in משימות again. */
+    fun clearDue(context: Context, name: String, task: ChatTask) = editTask(context, name, task) { it.copy(due = null, timed = false) }
+
+    /** The heads-up before it, for this one: minutes, 0 for none, null for Settings'. */
+    fun setLead(context: Context, name: String, task: ChatTask, minutes: Int?) = editTask(context, name, task) { it.copy(lead = minutes) }
+
+    /** An event with no reminders at all, or with them again. */
+    fun setQuiet(context: Context, name: String, task: ChatTask, quiet: Boolean) = editTask(context, name, task) { it.copy(quiet = quiet) }
+
+    /** One task changed by `edit`, its alarms following. */
+    private fun editTask(context: Context, name: String, task: ChatTask, edit: (ChatTask) -> ChatTask) {
         var before = emptyList<ChatTask>()
         val after = update(context, name) { chat ->
             before = chat.tasks
-            chat.copy(tasks = chat.tasks.map {
-                when {
-                    it.id != task.id -> it
-                    it.event -> it.copy(at = at, timed = timed, due = eventReminder(at, timed))
-                    else -> it.copy(due = at, done = false)
-                }
-            })
+            chat.copy(tasks = chat.tasks.map { if (it.id == task.id) edit(it) else it })
         }.tasks
         Reminders.sync(context, name, before, after)
     }
 
-    /** A reminder the user adds by hand. */
-    /** Adds a reminder (or, without `due`, a task) of the user's own; returns it. */
-    fun addTask(context: Context, name: String, what: String, due: Long?, repeat: Repeat? = null): ChatTask {
+    /** An event of the user's own (said, VoiceReminder), at `at`; returns it. */
+    fun addEvent(context: Context, name: String, what: String, at: Long, timed: Boolean): ChatTask {
         val now = System.currentTimeMillis()
-        val task = ChatTask("", what.trim(), now, now, due = due, id = now * 100, source = Reminders.MANUAL, repeat = repeat?.encode())
+        val event = ChatTask("", what.trim(), now, now, due = eventReminder(at, timed), id = now * 100, source = Reminders.MANUAL, at = at, timed = timed)
+        var before = emptyList<ChatTask>()
+        val after = update(context, name) { chat ->
+            before = chat.tasks
+            chat.copy(tasks = chat.tasks + event)
+        }.tasks
+        Reminders.sync(context, name, before, after)
+        return event
+    }
+
+    /** A reminder the user adds by hand. */
+    /** Adds a reminder (or, without `due`, a task) of the user's own; returns it.
+     *  `timed`: `due` is when it's to be done, said (a heads-up rings before). */
+    fun addTask(context: Context, name: String, what: String, due: Long?, repeat: Repeat? = null, timed: Boolean = false): ChatTask {
+        val now = System.currentTimeMillis()
+        val task = ChatTask("", what.trim(), now, now, due = due, id = now * 100, source = Reminders.MANUAL, repeat = repeat?.encode(), timed = timed && due != null)
         var before = emptyList<ChatTask>()
         val after = update(context, name) { chat ->
             before = chat.tasks

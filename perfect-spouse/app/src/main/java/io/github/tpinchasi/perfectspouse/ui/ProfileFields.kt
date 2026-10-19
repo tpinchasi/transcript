@@ -86,10 +86,12 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
     val notifySummaries = remember { Settings.load(context).notifySummaries }
     val kind = Kinds.of(p.relationship)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(if (group) "איזו קבוצה זו?" else "מי ${Dates.bidi(name)} בשבילך?", style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            (if (group) Kinds.GROUPS else Kinds.PEOPLE).forEach { k ->
-                FilterChip(selected = kind == k, onClick = { if (kind != k) onChange(Kinds.apply(p, k)) }, label = { Text(k.label) })
+        Column(Modifier.spot("person:kind"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(if (group) "איזו קבוצה זו?" else "מי ${Dates.bidi(name)} בשבילך?", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (if (group) Kinds.GROUPS else Kinds.PEOPLE).forEach { k ->
+                    FilterChip(selected = kind == k, onClick = { if (kind != k) onChange(Kinds.apply(p, k)) }, label = { Text(k.label) })
+                }
             }
         }
         SmallNote(
@@ -101,12 +103,13 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
         }
 
         OutlinedTextField(
-            p.about, { onChange(p.copy(about = it)) }, Modifier.fillMaxWidth(), minLines = 2,
+            p.about, { onChange(p.copy(about = it)) }, Modifier.fillMaxWidth().spot("person:about"), minLines = 2,
             label = { Text(if (group) "על מה הקבוצה" else "במילים שלך") },
             placeholder = { Text(if (group) "קבוצת ההורים של כיתה ג׳2" else "אשתי. עובדת בהייטק, ויש לנו שני ילדים: נועה ואיתי") },
             supportingText = { Text("כדי שנבין מי אומר מה, ולמי כל בקשה.") },
         )
 
+        Column(Modifier.spot("person:show"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("מה להראות לך", style = MaterialTheme.typography.titleSmall)
         listOf(
             Show.ALL to "הכול", Show.MINE to "רק מה שקשור אליי",
@@ -128,11 +131,12 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
                 }
             }
         }
+        }
         Outcome(Kinds.outcome(p, group, notifySummaries))
 
         val alert = p.show == Show.ALERT
         OutlinedTextField(
-            p.focus, { onChange(p.copy(focus = it)) }, Modifier.fillMaxWidth(), minLines = 2,
+            p.focus, { onChange(p.copy(focus = it)) }, Modifier.fillMaxWidth().spot("person:focus"), minLines = 2,
             label = { Text(if (alert) "על מה להתריע לך?" else "מה חשוב לך לדעת? (לא חובה)") },
             placeholder = { Text(if (alert) "למשל: שיח אלים, מי מוכר אופניים" else "למשל: הבית, הילדים וקניות") },
             isError = alert && p.focus.isBlank(),
@@ -146,7 +150,7 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
         val reminders = p.show == Show.ALL || p.show == Show.MINE
         // Hidden where there are no reminders, unless something's written: "בלי התראות" there still counts.
         if (reminders || p.remind.isNotBlank()) OutlinedTextField(
-            p.remind, { onChange(p.copy(remind = it)) }, Modifier.fillMaxWidth(), minLines = 2,
+            p.remind, { onChange(p.copy(remind = it)) }, Modifier.fillMaxWidth().spot("person:remind"), minLines = 2,
             label = { Text("על מה להזכיר לך? (לא חובה)") },
             placeholder = { Text("למשל: תורים, תשלומים וימי הולדת") },
             supportingText = {
@@ -155,7 +159,7 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
         )
 
         if (!group) Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(p.shopping, role = Role.Switch) { onChange(p.copy(shopping = it)) },
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).spot("person:shopping").toggleable(p.shopping, role = Role.Switch) { onChange(p.copy(shopping = it)) },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -165,7 +169,7 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             Switch(checked = p.shopping, onCheckedChange = null)
         }
 
-        CalendarRow(p.calendar) { onChange(p.copy(calendar = it)) }
+        Box(Modifier.spot("person:calendar")) { CalendarRow(p.calendar) { onChange(p.copy(calendar = it)) } }
     }
 }
 

@@ -108,10 +108,13 @@ object VoiceReminder {
         reply.lines().map { it.replace("**", "").trim().replace(Regex("""^(?:[-*•]|\d{1,2}[.)])\s*"""), "").trim() }
             .filter { it.isNotEmpty() && !Chats.isNothing(it) }.distinct()
 
-    /** Saves it (a task, without `due`); returns where, and what, for "לבטל". */
-    fun save(context: Context, d: Draft): Pair<String, ChatTask> {
+    /** Saves it: a task (without `due`, none to ring; with it, rung then,
+     *  and before it if `timed`: its time was said), or an `event` at `due`;
+     *  returns where, and what, for "לבטל". */
+    fun save(context: Context, d: Draft, event: Boolean = false): Pair<String, ChatTask> {
         val where = d.person ?: Reminders.SELF
-        val t = Chats.addTask(context, where, d.what, d.due, d.repeat)
+        val t = if (event && d.due != null) Chats.addEvent(context, where, d.what, d.due, d.timed)
+        else Chats.addTask(context, where, d.what, d.due, d.repeat, timed = d.timed)
         Jobs.changes.value++
         return where to t
     }

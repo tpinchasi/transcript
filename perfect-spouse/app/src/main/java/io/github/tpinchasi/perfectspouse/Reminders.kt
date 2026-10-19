@@ -16,7 +16,9 @@ import java.time.LocalDate
 /**
  * Notifications for reminders with a due time (ChatTask.due): an alarm per
  * open reminder of the user's own (see [isMine]) and per event, which
- * [ReminderReceiver] turns into a notification with "בוצע" and "בעוד שעה".
+ * [ReminderReceiver] turns into a notification with "בוצע" and "בעוד שעה";
+ * and a heads-up before an event with a time, or a task whose time was
+ * said ([aheadOf]). An event the user quieted rings neither.
  * Others' tasks ("Dana: bring the cake") are listed, never rung. Alarms are
  * exact (USE_EXACT_ALARM, granted at install; in the Google Play version,
  * SCHEDULE_EXACT_ALARM, which the user allows: until then, about on time);
@@ -31,6 +33,8 @@ object Reminders {
     const val ACTION_SNOOZE = "io.github.tpinchasi.perfectspouse.REMINDER_SNOOZE"
     const val EXTRA_CHAT = "chat"
     const val EXTRA_ID = "id"
+    /** The heads-up before it, not the reminder itself. */
+    const val EXTRA_AHEAD = "ahead"
     const val SNOOZE_MS = 60 * 60_000L
 
     fun createChannel(context: Context) {
@@ -51,44 +55,79 @@ object Reminders {
         return me.isNotEmpty() && (w == me || w.substringBefore(' ') == me.substringBefore(' '))
     }
 
-    private fun intent(context: Context, action: String, chat: String, id: Long) =
+    private fun intent(context: Context, action: String, chat: String, id: Long, ahead: Boolean = false) =
         Intent(context, ReminderReceiver::class.java)
             .setAction(action)
-            // Distinct data per reminder, so each gets its own PendingIntent.
-            .setData(Uri.parse("reminder://$id"))
+            // Distinct data per reminder (and its heads-up), so each gets its own PendingIntent.
+            .setData(Uri.parse("reminder://$id" + if (ahead) "/ahead" else ""))
             .putExtra(EXTRA_CHAT, chat)
             .putExtra(EXTRA_ID, id)
+            .putExtra(EXTRA_AHEAD, ahead)
 
-    private fun alarm(context: Context, chat: String, id: Long, flags: Int): PendingIntent? =
-        PendingIntent.getBroadcast(context, 0, intent(context, ACTION_FIRE, chat, id), flags or PendingIntent.FLAG_IMMUTABLE)
+    private fun alarm(context: Context, chat: String, id: Long, flags: Int, ahead: Boolean = false): PendingIntent? =
+        PendingIntent.getBroadcast(context, 0, intent(context, ACTION_FIRE, chat, id, ahead), flags or PendingIntent.FLAG_IMMUTABLE)
+
+    /**
+     * When to give a heads-up before `t`, if at all: an event with a time,
+     * its lead (the event's own, or Settings.eventLeadMinutes) before it, if
+     * that's after its reminder that morning or the evening before; a task
+     * whose time was said (`timed`), its lead (Settings.taskLeadMinutes)
+     * before that time. Not for a quieted event, nor a reminder the user set
+     * only as when to be reminded ("בעוד שעה").
+     */
+    internal fun aheadOf(t: ChatTask, settings: Settings): Long? {
+        if (t.quiet || !t.timed) return null
+        return if (t.event) {
+            val lead = t.lead ?: settings.eventLeadMinutes
+            if (lead <= 0) null else (t.at!! - lead * 60_000L).takeIf { it > (t.due ?: 0L) }
+        } else {
+            val lead = t.lead ?: settings.taskLeadMinutes
+            if (lead <= 0) null else t.due?.let { it - lead * 60_000L }
+        }
+    }
 
     /** Sets alarms for the user's open reminders in `after` that are due
-     *  later, and cancels the rest of `before`'s. */
+     *  later, and their heads-ups, and cancels the rest of `before`'s. */
     fun sync(context: Context, chat: String, before: List<ChatTask>, after: List<ChatTask>) {
         val am = context.getSystemService(AlarmManager::class.java)
         val now = System.currentTimeMillis()
         val owner = MyVoice.load(context).name
+        val settings = Settings.load(context)
         // What's for an event is reminded of with it (Chats.eventFor), not on its own.
-        val wanted = after.filter { !it.done && it.due != null && it.due > now && isMine(it, owner) && Chats.eventOf(it, after)?.done != false }
+        val open = after.filter { !it.done && !it.quiet && isMine(it, owner) && Chats.eventOf(it, after)?.done != false }
+        val wanted = open.filter { it.due != null && it.due > now }.associate { it.id to it.due!! }
+        val ahead = open.mapNotNull { t -> aheadOf(t, settings)?.takeIf { it > now }?.let { t.id to it } }.toMap()
         for (t in before + after) {
-            if (wanted.none { it.id == t.id }) {
-                alarm(context, chat, t.id, PendingIntent.FLAG_NO_CREATE)?.let { am.cancel(it); it.cancel() }
-            }
+            if (t.id !in wanted) alarm(context, chat, t.id, PendingIntent.FLAG_NO_CREATE)?.let { am.cancel(it); it.cancel() }
+            if (t.id !in ahead) alarm(context, chat, t.id, PendingIntent.FLAG_NO_CREATE, ahead = true)?.let { am.cancel(it); it.cancel() }
         }
-        for (t in wanted) {
-            val pi = alarm(context, chat, t.id, PendingIntent.FLAG_UPDATE_CURRENT)!!
+        fun set(at: Long, pi: PendingIntent) {
             try {
                 if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
-                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t.due!!, pi)
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
                 } else {
-                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t.due!!, pi)
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
                 }
             } catch (e: SecurityException) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t.due!!, pi)
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
             }
         }
+        wanted.forEach { (id, at) -> set(at, alarm(context, chat, id, PendingIntent.FLAG_UPDATE_CURRENT)!!) }
+        ahead.forEach { (id, at) -> set(at, alarm(context, chat, id, PendingIntent.FLAG_UPDATE_CURRENT, ahead = true)!!) }
         // Their events in the user's calendar, if they go there, follow too.
         CalendarSync.later(context, chat)
+    }
+
+    /** "בעוד שעה", "בעוד שעתיים", "בעוד 15 דק׳". */
+    fun inText(minutes: Int): String = "בעוד " + leadText(minutes)
+
+    /** "שעה", "שעתיים", "15 דק׳"; "בלי" for none. */
+    fun leadText(minutes: Int): String = when {
+        minutes <= 0 -> "בלי"
+        minutes == 60 -> "שעה"
+        minutes == 120 -> "שעתיים"
+        minutes % 60 == 0 -> "${minutes / 60} שעות"
+        else -> "$minutes דק׳"
     }
 
     /** After a restart, or the user's name changed: set every person's alarms again. */
@@ -133,7 +172,8 @@ object Reminders {
         return sentences.firstOrNull { s -> forms.any { it.containsMatchIn(s) } && !Chats.sameNote(s, task.what) }
     }
 
-    fun notify(context: Context, chat: String, task: ChatTask) {
+    /** `ahead`: the heads-up before it ("בעוד שעה: …"); the reminder itself replaces it. */
+    fun notify(context: Context, chat: String, task: ChatTask, ahead: Boolean = false) {
         createChannel(context)
         val c = Chats.load(context, chat)
         val via = Chats.via(c, task)
@@ -156,10 +196,18 @@ object Reminders {
             .setAutoCancel(true)
             .setContentIntent(open)
             .setCategory(if (task.event) Notification.CATEGORY_EVENT else Notification.CATEGORY_REMINDER)
-        if (task.at != null) {
-            // An event: "היום: החתונה של דני" / "מחר: …" (the evening before an early one).
+        val lead = if (ahead) (task.lead ?: Settings.load(context).let { if (task.event) it.eventLeadMinutes else it.taskLeadMinutes }) else 0
+        if (ahead && task.at == null) {
+            // A task's heads-up: "בעוד 15 דק׳: להתקשר לרופא".
+            b.setContentTitle(inText(lead) + ": " + task.what)
+                .setContentText(Dates.time(task.due ?: 0) + " · " + origin(chat, task, via))
+                .setStyle(Notification.BigTextStyle().bigText(listOfNotNull(task.what, more, Dates.time(task.due ?: 0) + " · " + origin(chat, task, via)).joinToString("\n")))
+                .addAction(Notification.Action.Builder(null, "בוצע", action(ACTION_DONE)).build())
+        } else if (task.at != null) {
+            // An event: "היום: החתונה של דני" / "מחר: …" (the evening before an
+            // early one); its heads-up, "בעוד שעה: …".
             val day = Dates.zoned(task.at).toLocalDate()
-            val title = when (day) {
+            val title = if (ahead) inText(lead) + ": " + task.what else when (day) {
                 LocalDate.now() -> "היום: "
                 LocalDate.now().plusDays(1) -> "מחר: "
                 else -> Dates.dayTitle(task.at) + ": "
@@ -189,8 +237,8 @@ class ReminderReceiver : BroadcastReceiver() {
         val nm = context.getSystemService(NotificationManager::class.java)
         when (intent.action) {
             // One for an event (set before it went with it) rings with the event.
-            Reminders.ACTION_FIRE -> if (!task.done && Chats.load(context, chat)?.let { Chats.eventOf(task, it.tasks) }?.done != false) {
-                Reminders.notify(context, chat, task)
+            Reminders.ACTION_FIRE -> if (!task.done && !task.quiet && Chats.load(context, chat)?.let { Chats.eventOf(task, it.tasks) }?.done != false) {
+                Reminders.notify(context, chat, task, ahead = intent.getBooleanExtra(Reminders.EXTRA_AHEAD, false))
             }
             Reminders.ACTION_DONE -> {
                 Chats.setTask(context, chat, task, true)

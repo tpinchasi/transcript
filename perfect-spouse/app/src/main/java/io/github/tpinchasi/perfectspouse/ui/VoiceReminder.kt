@@ -2,7 +2,7 @@ package io.github.tpinchasi.perfectspouse.ui
 
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Surface
-import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -79,18 +79,20 @@ private val CLOSABLE = setOf(Stage.FAILED, Stage.NO_MIC)
 /** What was said for the shopping list: the things, and the words heard. */
 private class ForList(val things: List<String>, val heard: String)
 
-/** Saved as a task (no day) or a reminder (with one). */
-private enum class Kind { TASK, REMINDER }
+/** Saved as a task (rung only with a time: said, or chosen) or an event
+ *  (with a day: reminded of that day, and before it). */
+private enum class Kind { TASK, EVENT }
 
 /**
  * The voice button (the designer's, 17.10.2026). It records what the user
  * says, writes it down and reads it (VoiceReminder); then:
- *  - from בקרוב: while listening, "מה ליצור?" — a task or a reminder, if
- *    the user picks; a day and a time said: a reminder, saved at once, with
- *    "לבטל"; else, if not picked: "איך לשמור את זה?" — a task (shown once
- *    more before saving) or a reminder ("מתי להזכיר?");
+ *  - from בקרוב: while listening, "מה ליצור?" — a task or an event, if
+ *    the user picks; a day and a time said: saved at once (a task rung
+ *    then, and before; or the event), with "לבטל"; else a task, shown once
+ *    more with "להזכיר לך?" (no reminder unless one is picked), or an event
+ *    ("מתי?"); if not picked, "איך לשמור את זה?" first;
  *  - from משימות (`fromTasks`): no date said, a task at once; a date said:
- *    a task, or a reminder at that time?
+ *    a task then, an event, or a task without it?
  * Also from the home screen's widget (VoiceReminderWidget), recording at
  * once. `list`: from the shopping list: what's said is things to buy;
  * elsewhere too, if it says so ("תוסיף לרשימה חלב").
@@ -119,16 +121,23 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
     var heardForList by remember { mutableStateOf("") }
     DisposableEffect(Unit) { onDispose { gone = true; stop = true } }
 
-    /** Saves it as a task or a reminder, says so with "לבטל", and closes. */
-    fun save(kind: Kind, at: Long? = due) {
+    /** Saves it as a task or an event, says so with "לבטל", and closes. A
+     *  task: `at`, when to remind of it (none: it waits in משימות); `said`,
+     *  that's its own time, said (a heads-up rings before it). */
+    fun save(kind: Kind, at: Long? = due, said: Boolean = false) {
         val d = draft ?: return
         val now = System.currentTimeMillis()
-        val saved = if (kind == Kind.TASK) d.copy(what = what.trim(), due = null, repeat = null)
-        else d.copy(what = what.trim(), timed = true, due = d.repeat?.first(at ?: Repeat.defaultFrom(now), now) ?: at)
-        val (where, task) = VoiceReminder.save(context, saved)
+        val saved = if (kind == Kind.TASK) {
+            if (at == null) d.copy(what = what.trim(), due = null, repeat = null, timed = false)
+            else d.copy(what = what.trim(), timed = said, due = d.repeat?.first(at, now) ?: at)
+        } else {
+            d.copy(what = what.trim(), timed = said || at != d.due || d.timed, due = at, repeat = null)
+        }
+        val (where, task) = VoiceReminder.save(context, saved, event = kind == Kind.EVENT)
         nav.tell(
-            if (kind == Kind.TASK) "נוספה משימה: ${saved.what}"
-            else "נוצרה תזכורת: ${saved.what}" + (VoiceReminder.whenText(saved)?.let { " · $it" } ?: ""),
+            (if (kind == Kind.TASK) "נוספה משימה: " else "נוסף אירוע: ") + saved.what +
+                // A task's reminder is at a time, whether said or picked.
+                (VoiceReminder.whenText(if (kind == Kind.TASK) saved.copy(timed = true) else saved)?.let { " · $it" } ?: ""),
         ) {
             io.github.tpinchasi.perfectspouse.Chats.setTask(context, where, task, null)
             Jobs.changes.value++
@@ -178,13 +187,13 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                 draft = d
                 what = d.what
                 due = d.due
-                // A day and a time said (or "כל יום שלישי ב-…"): a reminder.
+                // A day and a time said (or "כל יום שלישי ב-…"): saved then.
                 val dated = d.due != null && (d.timed || d.repeat != null)
                 stage = when {
-                    fromTasks -> if (d.due == null) { save(Kind.TASK); return@onSuccess } else Stage.ASK_TASKS
+                    fromTasks -> if (d.due == null) { save(Kind.TASK, null); return@onSuccess } else Stage.ASK_TASKS
+                    wanted == Kind.EVENT -> if (dated) { save(Kind.EVENT, d.due, said = true); return@onSuccess } else Stage.WHEN
+                    dated -> { save(Kind.TASK, d.due, said = d.timed); return@onSuccess }
                     wanted == Kind.TASK -> Stage.TASK
-                    wanted == Kind.REMINDER -> if (dated) { save(Kind.REMINDER); return@onSuccess } else Stage.WHEN
-                    dated -> { save(Kind.REMINDER); return@onSuccess }
                     else -> Stage.CHOOSE
                 }
             }.onFailure {
@@ -234,13 +243,13 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                     )
                     if (!list && !fromTasks) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         KindCard(Kind.TASK, Modifier.weight(1f), wanted == Kind.TASK) { wanted = Kind.TASK; stop = true }
-                        KindCard(Kind.REMINDER, Modifier.weight(1f), wanted == Kind.REMINDER) { wanted = Kind.REMINDER; stop = true }
+                        KindCard(Kind.EVENT, Modifier.weight(1f), wanted == Kind.EVENT) { wanted = Kind.EVENT; stop = true }
                     }
                     Listening(
                         when {
                             list -> "מקשיבים… למשל: ״חלב, לחם ושתי חבילות ביצים״."
                             fromTasks -> "מקשיבים… למשל: ״לקנות מתנה לדן״."
-                            else -> "מקשיבים… אפשר גם פשוט לדבר. אם תגידו יום ושעה, נשמור כתזכורת."
+                            else -> "מקשיבים… אפשר גם פשוט לדבר. אם תגידו יום ושעה, נזכיר בהם."
                         },
                         level, elapsed,
                     ) { stop = true }
@@ -267,44 +276,38 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                     Text("איך לשמור את זה?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         KindCard(Kind.TASK, Modifier.weight(1f)) { stage = Stage.TASK }
-                        KindCard(Kind.REMINDER, Modifier.weight(1f)) { stage = Stage.WHEN }
+                        KindCard(Kind.EVENT, Modifier.weight(1f)) { stage = Stage.WHEN }
                     }
                     QuietButton("ביטול", onDone)
                 }
-                // A task: once more before saving (VoiceTaskToast).
+                // A task: once more before saving, and whether to be reminded (VoiceTaskToast).
                 Stage.TASK -> {
                     Text("משימה חדשה", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(what, { what = it }, Modifier.fillMaxWidth(), label = { Text("מה לעשות") })
-                    PrimaryButton("שמירה", { save(Kind.TASK) }, enabled = what.isNotBlank())
+                    Text("להזכיר לך?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    WhenChoices(due, withNone = true, onPick = { due = it }) { picking = true }
+                    PrimaryButton("שמירה", { save(Kind.TASK, due) }, enabled = what.isNotBlank())
                     QuietButton("ביטול", onDone)
                 }
-                // A reminder: when? (VoiceWhen)
+                // An event: when? (VoiceWhen)
                 Stage.WHEN -> {
-                    Text("תזכורת", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("אירוע", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(what, { what = it }, Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.titleMedium)
-                    Text("מתי להזכיר?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val options = remember { whenOptions() }
-                    options.chunked(2).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { (title, at) ->
-                                WhenCard(title, whenLabel(at, week = title == "בשבוע הבא"), due == at, Modifier.weight(1f)) { due = at }
-                            }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                    val custom = due?.takeIf { d -> options.none { it.second == d } }
-                    WhenCard("יום ושעה אחרים", custom?.let { whenLabel(it, week = true) } ?: "לבחור", custom != null, Modifier.fillMaxWidth()) { picking = true }
-                    PrimaryButton("שמירת תזכורת", { save(Kind.REMINDER) }, enabled = what.isNotBlank() && due != null)
+                    Text("מתי?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    WhenChoices(due, withNone = false, onPick = { due = it }) { picking = true }
+                    PrimaryButton("שמירת אירוע", { save(Kind.EVENT, due, said = true) }, enabled = what.isNotBlank() && due != null)
                     QuietButton("חזרה", { stage = Stage.CHOOSE })
                 }
-                // From משימות, with a date said: a task anyway, or a reminder then?
+                // From משימות, with a date said: a task then, an event, or a task without it?
                 Stage.ASK_TASKS -> {
                     Heard(draft?.heard ?: what) { }
                     Text("שמענו יום ושעה. איך לשמור את זה?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val heardWhen = due?.let { whenLabel(it, week = true) }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KindCard(Kind.TASK, Modifier.weight(1f)) { save(Kind.TASK) }
-                        KindCard(Kind.REMINDER, Modifier.weight(1f), sub = due?.let { whenLabel(it, week = true) }) { save(Kind.REMINDER) }
+                        KindCard(Kind.TASK, Modifier.weight(1f), sub = heardWhen?.let { "נזכיר $it" }) { save(Kind.TASK, due, said = draft?.timed == true) }
+                        KindCard(Kind.EVENT, Modifier.weight(1f), sub = heardWhen) { save(Kind.EVENT, due, said = draft?.timed == true) }
                     }
+                    QuietButton("משימה בלי מועד", { save(Kind.TASK, null) })
                     QuietButton("ביטול", onDone)
                 }
                 Stage.CONFIRM_LIST -> {
@@ -343,7 +346,24 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
     if (picking) DueTimePicker(due, onDismiss = { picking = false }) { at -> due = at; picking = false }
 }
 
-/** "משימה" / "תזכורת", to pick. */
+/** The quick times (and "בלי": no reminder, for a task), and "יום ושעה אחרים". */
+@Composable
+private fun WhenChoices(due: Long?, withNone: Boolean, onPick: (Long?) -> Unit, onOther: () -> Unit) {
+    val options = remember { whenOptions() }
+    val cards: List<Pair<String, Long?>> = (if (withNone) listOf<Pair<String, Long?>>("בלי תזכורת" to null) else emptyList()) + options
+    cards.chunked(2).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { (title, at) ->
+                WhenCard(title, at?.let { whenLabel(it, week = title == "בשבוע הבא") } ?: "תחכה במשימות", due == at, Modifier.weight(1f)) { onPick(at) }
+            }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+    val custom = due?.takeIf { d -> options.none { it.second == d } }
+    WhenCard("יום ושעה אחרים", custom?.let { whenLabel(it, week = true) } ?: "לבחור", custom != null, Modifier.fillMaxWidth(), onOther)
+}
+
+/** "משימה" / "אירוע", to pick. */
 @Composable
 private fun KindCard(kind: Kind, modifier: Modifier = Modifier, selected: Boolean = false, sub: String? = null, onClick: () -> Unit) {
     Surface(
@@ -353,10 +373,10 @@ private fun KindCard(kind: Kind, modifier: Modifier = Modifier, selected: Boolea
         modifier = modifier.heightIn(min = 112.dp).clickable(onClick = onClick),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(if (kind == Kind.TASK) Icons.Default.Checklist else Icons.Default.NotificationsNone, null, Modifier.size(20.dp))
-            Text(if (kind == Kind.TASK) "משימה" else "תזכורת", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+            Icon(if (kind == Kind.TASK) Icons.Default.Checklist else Icons.Default.Event, null, Modifier.size(20.dp))
+            Text(if (kind == Kind.TASK) "משימה" else "אירוע", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
             Text(
-                sub ?: if (kind == Kind.TASK) "נכנסת לרשימת המשימות, בלי מועד." else "נזכיר לך ביום ובשעה שתבחר.",
+                sub ?: if (kind == Kind.TASK) "משהו לעשות. אם תגידו שעה, נזכיר בה ועוד קודם." else "משהו שקורה ביום ובשעה. נזכיר באותו יום ועוד קודם.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

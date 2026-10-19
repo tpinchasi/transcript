@@ -64,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -395,47 +396,91 @@ private fun PersonSettingsSheet(name: String, d: PersonData, service: Boolean, i
     val context = LocalContext.current
     val nav = LocalNav.current
     var edit by rememberSaveable(stateSaver = ProfileSaver) { mutableStateOf(Profiles.load(context, name)) }
+    fun close() { saveProfile(context, name, edit); onDismiss() }
+    ModalBottomSheet(onDismissRequest = ::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.background) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp).verticalScroll(rememberScrollState()).imePadding()) {
+            Text("ההגדרות של ${Dates.bidi(name)}", style = MaterialTheme.typography.titleLarge)
+            PersonSettingsContent(name, d, service, ignored, edit, { edit = it }, onClose = ::close, onGone = { onDismiss(); nav.back() })
+        }
+    }
+}
+
+/**
+ * A person's settings as a screen of their own: the sheet's, for the help's
+ * guides ("קח אותי לשם", the tour of a person's settings), which light its
+ * parts and can't over a sheet. Saved on leaving.
+ */
+@Composable
+fun PersonSettingsScreen(name: String) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    val refresh = rememberRefresh()
+    val d by loaded(refresh to name, PersonData()) {
+        PersonData(
+            Chats.load(context, name), Profiles.load(context, name), emptyList(), MyVoice.load(context).name,
+            Chats.isGroup(context, name), name in Settings.load(context).autoContacts,
+        )
+    }
+    var edit by rememberSaveable(stateSaver = ProfileSaver) { mutableStateOf(Profiles.load(context, name)) }
+    val latest by androidx.compose.runtime.rememberUpdatedState(edit)
+    DisposableEffect(name) { onDispose { saveProfile(context, name, latest) } }
+    val ignored = remember(refresh) { name in Settings.load(context).ignoredSenders }
+    BackScreen("ההגדרות של ${Dates.bidi(name)}") { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()).imePadding().padding(bottom = 32.dp)) {
+            PersonSettingsContent(name, d, d.chat?.service == true, ignored, edit, { edit = it }, onClose = { nav.back() }, onGone = { nav.back() })
+        }
+    }
+}
+
+/** What's in a person's settings, for the sheet and the screen: `onClose`
+ *  when done, `onGone` when they're no longer followed or kept. */
+@Composable
+private fun PersonSettingsContent(
+    name: String, d: PersonData, service: Boolean, ignored: Boolean,
+    edit: ContactProfile, onEdit: (ContactProfile) -> Unit, onClose: () -> Unit, onGone: () -> Unit,
+) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
     var catchUp by remember { mutableStateOf(false) }
     var redo by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
     val preparing = remember { Models.summaryModelFile(context) == null }
     val inFamily = remember { io.github.tpinchasi.perfectspouse.Family.withContact(context, name) }
-    fun save() = saveProfile(context, name, edit)
-    fun close() { save(); onDismiss() }
-    ModalBottomSheet(onDismissRequest = ::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.background) {
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp).verticalScroll(rememberScrollState()).imePadding()) {
-            Text("ההגדרות של ${Dates.bidi(name)}", style = MaterialTheme.typography.titleLarge)
-            if (!service) {
-                Box(Modifier.padding(top = 16.dp)) { ProfileFields(name, d.group, edit) { edit = it } }
-                if (d.group) SettingSwitch(
-                    "להסתיר את ההתראות של הקבוצה", "ההודעות עדיין יישמרו ויסוכמו כאן",
-                    remember { mutableStateOf(name in Settings.load(context).quietChats) },
-                ) { on -> Settings.update(context) { it.copy(quietChats = if (on) it.quietChats + name else it.quietChats - name) } }
-                if (d.group) Box(Modifier.padding(top = 8.dp)) { GroupFamilyRow(name) }
-                inFamily?.let { m -> SettingLink("במשפחה", "קבוצות ההורים של הילדים") { close(); nav.family(m.name) } }
-            } else {
-                SettingSwitch(
-                    "לשמור ולסכם את כל ההודעות שלהם", "בלי זה נשמרים רק תורים, תשלומים ומשלוחים",
-                    remember { mutableStateOf(d.following) },
-                ) { on ->
-                    if (on) follow(context, name) else People.unfollow(context, name)
-                    Jobs.changes.value++
-                }
-            }
-            SettingLink(if (service || d.group) "להביא הודעות קודמות" else "להביא שיחות והודעות קודמות", null) { catchUp = true }
-            if (d.chat?.summaries?.isNotEmpty() == true && !preparing) SettingLink("לסכם מחדש", null) { redo = true }
-            Spacer(Modifier.height(10.dp))
-            when {
-                service -> if (!ignored) DangerLink("להפסיק לקרוא ולמחוק") { confirm = "stopReading" }
-                d.following -> DangerLink("להפסיק לעקוב אחרי ${Dates.bidi(name)}") { confirm = "unfollow" }
-                else -> DangerLink("לעקוב שוב") {
-                    follow(context, name)
-                    Jobs.changes.value++
-                    close()
-                }
-            }
-            if (!service) DangerLink("למחוק את כל המידע על ${Dates.bidi(name)}") { confirm = "delete" }
+    if (!service) {
+        Box(Modifier.padding(top = 16.dp)) { ProfileFields(name, d.group, edit, onEdit) }
+        if (d.group) Box(Modifier.spot("person:quiet")) {
+            SettingSwitch(
+                "להסתיר את ההתראות של הקבוצה", "ההודעות עדיין יישמרו ויסוכמו כאן",
+                remember { mutableStateOf(name in Settings.load(context).quietChats) },
+            ) { on -> Settings.update(context) { it.copy(quietChats = if (on) it.quietChats + name else it.quietChats - name) } }
         }
+        if (d.group) Box(Modifier.padding(top = 8.dp).spot("person:family")) { GroupFamilyRow(name) }
+        inFamily?.let { m -> SettingLink("במשפחה", "קבוצות ההורים של הילדים") { onClose(); nav.family(m.name) } }
+    } else {
+        SettingSwitch(
+            "לשמור ולסכם את כל ההודעות שלהם", "בלי זה נשמרים רק תורים, תשלומים ומשלוחים",
+            remember { mutableStateOf(d.following) },
+        ) { on ->
+            if (on) follow(context, name) else People.unfollow(context, name)
+            Jobs.changes.value++
+        }
+    }
+    Box(Modifier.spot("person:catchup")) {
+        SettingLink(if (service || d.group) "להביא הודעות קודמות" else "להביא שיחות והודעות קודמות", null) { catchUp = true }
+    }
+    if (d.chat?.summaries?.isNotEmpty() == true && !preparing) Box(Modifier.spot("person:redo")) { SettingLink("לסכם מחדש", null) { redo = true } }
+    Spacer(Modifier.height(10.dp))
+    Column(Modifier.spot("person:stop")) {
+        when {
+            service -> if (!ignored) DangerLink("להפסיק לקרוא ולמחוק") { confirm = "stopReading" }
+            d.following -> DangerLink("להפסיק לעקוב אחרי ${Dates.bidi(name)}") { confirm = "unfollow" }
+            else -> DangerLink("לעקוב שוב") {
+                follow(context, name)
+                Jobs.changes.value++
+                onClose()
+            }
+        }
+        if (!service) DangerLink("למחוק את כל המידע על ${Dates.bidi(name)}") { confirm = "delete" }
     }
     if (catchUp) CatchUpSheet(name) { catchUp = false }
     if (redo) RedoDialog(name) { redo = false }
@@ -446,7 +491,7 @@ private fun PersonSettingsSheet(name: String, d: PersonData, service: Boolean, i
         ) {
             People.unfollow(context, name)
             Jobs.changes.value++
-            close()
+            onClose()
         }
         "stopReading" -> ConfirmDialog(
             "להפסיק לקרוא את ${Dates.bidi(name)}?",
@@ -455,8 +500,7 @@ private fun PersonSettingsSheet(name: String, d: PersonData, service: Boolean, i
         ) {
             People.stopReading(context, name)
             Jobs.changes.value++
-            onDismiss()
-            nav.back()
+            onGone()
             nav.tell("לא נקרא יותר מ-${Dates.bidi(name)}, ומה שנשמר נמחק")
         }
         "delete" -> ConfirmDialog(
@@ -466,8 +510,7 @@ private fun PersonSettingsSheet(name: String, d: PersonData, service: Boolean, i
         ) {
             People.delete(context, name)
             Jobs.changes.value++
-            onDismiss()
-            nav.back()
+            onGone()
         }
     }
 }

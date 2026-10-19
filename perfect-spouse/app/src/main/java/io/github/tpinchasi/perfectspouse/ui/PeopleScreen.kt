@@ -102,7 +102,7 @@ fun PeopleScreen(padding: PaddingValues) {
     val suggestions by loaded(refresh, emptyList<Pair<String, Int>>()) { People.frequentCallers(context, Settings.load(context), days = 7).take(3) }
 
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp)) {
-        item { TabHeader("אנשים", onSettings = null, extra = { Pill("להוסיף", { adding = true }, Icons.Default.Add) }) }
+        item { TabHeader("אנשים", onSettings = null, extra = { Box(Modifier.spot("people:add")) { Pill("להוסיף", { adding = true }, Icons.Default.Add) } }) }
         item {
             Text(
                 "נאסוף רק מהאנשים והקבוצות שכאן.", style = MaterialTheme.typography.bodySmall,

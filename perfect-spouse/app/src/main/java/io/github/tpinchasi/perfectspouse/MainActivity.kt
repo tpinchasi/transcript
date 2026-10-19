@@ -81,6 +81,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_SUMMARIZE = "summarize"
         /** Show this reminder in the list (its notification). */
         const val EXTRA_REMINDER = "reminder"
+        /** With EXTRA_REMINDER: its sheet opens asking when to remind ("להזכיר לי"). */
+        const val EXTRA_ASK = "ask"
         /** Open the fix-it screen for this Health.Item. */
         const val EXTRA_FIX = "fix"
         /** Record a voice reminder (VoiceReminderWidget). */
@@ -211,6 +213,7 @@ private fun App(pending: MutableState<Intent?>) {
             reminder >= 0 -> {
                 nav.home(Tab.SOON)
                 nav.reminders()
+                if (intent.getBooleanExtra(MainActivity.EXTRA_ASK, false)) nav.ask.value = reminder
                 highlight.value = reminder
             }
             chat != null -> {
@@ -242,6 +245,8 @@ private fun App(pending: MutableState<Intent?>) {
                     "about" -> AboutScreen(top[1])
                     "family" -> FamilyScreen(top[1])
                     "settings" -> SettingsScreen()
+                    "help" -> HelpScreen()
+                    "personSettings" -> PersonSettingsScreen(top[1])
                     "fix" -> FixScreen(SetupStep.valueOf(top[1]))
                     "work" -> WorkScreen()
                     "reminders" -> BackScreen("כל התזכורות והאירועים") { RemindersScreen(it) }
@@ -251,6 +256,7 @@ private fun App(pending: MutableState<Intent?>) {
                     "choose" -> ChoosePeopleScreen()
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+                GuideOverlay()
             }
             return@CompositionLocalProvider
         }
@@ -269,7 +275,7 @@ private fun App(pending: MutableState<Intent?>) {
                         shape = CircleShape,
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.tourTarget(TourSpot.VOICE),
+                        modifier = Modifier.tourTarget(TourSpot.VOICE).spot("soon:voice"),
                     ) { Icon(Icons.Default.Mic, if (tab.value == Tab.TASKS) "משימה בקול" else "תזכורת קולית") }
                 },
             ) { padding ->
@@ -285,6 +291,7 @@ private fun App(pending: MutableState<Intent?>) {
                     next?.let { tab.value = TOUR[it].tab }
                 })
             }
+            GuideOverlay()
         }
     }
 }

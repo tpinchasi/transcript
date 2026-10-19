@@ -111,20 +111,25 @@ fun WholeCallsDialog(calls: List<CutCalls.Call>, onDismiss: () -> Unit, onAside:
 
 /** Settings' "כמה מכל שיחה לתמלל": 2–30 minutes, or the whole call. */
 @Composable
-fun CallMinutesDialog(selected: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+fun CallMinutesDialog(selected: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) =
+    ChoiceDialog("כמה מכל שיחה לתמלל?", Settings.CALL_MINUTES.map { it to callMinutesLabel(it) }, selected, onDismiss, onPick)
+
+/** One of `options` (value to label), as radio rows. */
+@Composable
+fun ChoiceDialog(title: String, options: List<Pair<Int, String>>, selected: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("כמה מכל שיחה לתמלל?") },
+        title = { Text(title) },
         text = {
             Column {
-                Settings.CALL_MINUTES.forEach { m ->
+                options.forEach { (m, label) ->
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(m == selected, role = Role.RadioButton) { onPick(m) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected = m == selected, onClick = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(callMinutesLabel(m), style = MaterialTheme.typography.bodyLarge)
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }

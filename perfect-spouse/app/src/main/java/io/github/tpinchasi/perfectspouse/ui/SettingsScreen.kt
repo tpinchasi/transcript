@@ -74,6 +74,8 @@ fun SettingsScreen() {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmUnlink by remember { mutableStateOf(false) }
     var pickingMinutes by remember { mutableStateOf(false) }
+    var pickingEventLead by remember { mutableStateOf(false) }
+    var pickingTaskLead by remember { mutableStateOf(false) }
     val linked = remember(refresh) { WhatsAppLink.linked(context) }
     /** The Google account that let the app write in sheets (GoogleAccess), if one did. */
     var google by remember(refresh) { mutableStateOf(io.github.tpinchasi.perfectspouse.GoogleAccess.account(context)) }
@@ -102,7 +104,7 @@ fun SettingsScreen() {
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            SectionTitle("הרשאות")
+            SectionTitle("הרשאות", Modifier.spot("settings:permissions"))
             Health.Item.entries.filter { Health.applies(it) && (it != Health.Item.WHATSAPP_LINK || !Health.ok(context, it)) }.forEach { item ->
                 val ok = remember(refresh, item) { if (item == Health.Item.AUTO_RECORD) stepOk(context, SetupStep.AUTO_RECORD) else Health.ok(context, item) }
                 ListItem(
@@ -123,7 +125,7 @@ fun SettingsScreen() {
                 )
             }
 
-            SectionTitle("עליי")
+            SectionTitle("עליי", Modifier.spot("settings:me"))
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("השם שלי") })
             ListItem(
                 headlineContent = { Text("הקול שלי") },
@@ -138,7 +140,7 @@ fun SettingsScreen() {
                 }) { Text("למחוק את הקול שלי") }
             }
 
-            SectionTitle("שיחות")
+            SectionTitle("שיחות", Modifier.spot("settings:calls"))
             ListItem(
                 headlineContent = { Text("כמה מכל שיחה לתמלל") },
                 supportingContent = {
@@ -154,7 +156,7 @@ fun SettingsScreen() {
                 pickingMinutes = false
             }
 
-            SectionTitle("וואטסאפ")
+            SectionTitle("וואטסאפ", Modifier.spot("settings:whatsapp"))
             Text("מאיפה לקרוא את ההודעות", style = MaterialTheme.typography.titleSmall)
             // Directly needs the link: the first time, through linking.
             WhatsAppModeOptions(direct) { on ->
@@ -173,7 +175,7 @@ fun SettingsScreen() {
             if (linkStatus.isNotEmpty()) SmallNote(linkStatus.joinToString("\n"))
             if (linked) TextButton(onClick = { confirmUnlink = true }) { Text("לנתק את וואטסאפ") }
 
-            SectionTitle("SMS ומיילים")
+            SectionTitle("SMS ומיילים", Modifier.spot("settings:sms"))
             Text(
                 "שירותים — קופת החולים, הבנק, העירייה, חברת משלוחים — לא צריך להוסיף מראש: מכל שולח שלא בחרת אנחנו קוראים " +
                     "רק הודעות עם תור, תשלום, משלוח או מועד, ומדלגים על פרסומות וקודי אימות. שולח שלא רוצים שנקרא בכלל — חוסמים: " +
@@ -217,10 +219,49 @@ fun SettingsScreen() {
                 )
             }
 
-            SectionTitle("יומן")
+            SectionTitle("יומן", Modifier.spot("settings:calendar"))
             CalendarDefault()
 
-            SectionTitle("התראות")
+            SectionTitle("התראות", Modifier.spot("settings:notifications"))
+            ListItem(
+                headlineContent = { Text("התראה לפני אירוע") },
+                supportingContent = {
+                    Text("לאירוע עם שעה — בנוסף לתזכורת בבוקר של היום (או בערב שלפני, לאירוע מוקדם). אפשר לשנות לכל אירוע בנפרד.")
+                },
+                trailingContent = {
+                    TextButton(onClick = { pickingEventLead = true }) {
+                        Text(if (settings.eventLeadMinutes <= 0) "בלי" else io.github.tpinchasi.perfectspouse.Reminders.leadText(settings.eventLeadMinutes) + " לפני")
+                    }
+                },
+            )
+            ListItem(
+                headlineContent = { Text("התראה לפני משימה עם שעה") },
+                supportingContent = {
+                    Text(
+                        "משימה שנאמרה עם שעה (״להתקשר לרופא מחר ב-10״) מזכירה בשעה הזו, ועוד קודם. " +
+                            "משימה בלי שעה לא מזכירה, אלא אם ביקשת: ״להזכיר לי״ בהתראה עליה או בדף שלה.",
+                    )
+                },
+                trailingContent = {
+                    TextButton(onClick = { pickingTaskLead = true }) {
+                        Text(if (settings.taskLeadMinutes <= 0) "בלי" else io.github.tpinchasi.perfectspouse.Reminders.leadText(settings.taskLeadMinutes) + " לפני")
+                    }
+                },
+            )
+            if (pickingEventLead) ChoiceDialog(
+                "כמה זמן לפני אירוע להתריע?", leadOptions(Settings.EVENT_LEADS), settings.eventLeadMinutes, { pickingEventLead = false },
+            ) { m ->
+                settings = Settings.update(context) { it.copy(eventLeadMinutes = m) }
+                pickingEventLead = false
+                io.github.tpinchasi.perfectspouse.Reminders.rescheduleAll(context)
+            }
+            if (pickingTaskLead) ChoiceDialog(
+                "כמה זמן לפני משימה להתריע?", leadOptions(Settings.TASK_LEADS), settings.taskLeadMinutes, { pickingTaskLead = false },
+            ) { m ->
+                settings = Settings.update(context) { it.copy(taskLeadMinutes = m) }
+                pickingTaskLead = false
+                io.github.tpinchasi.perfectspouse.Reminders.rescheduleAll(context)
+            }
             ListItem(
                 headlineContent = { Text("להודיע כשסיכום מביא משהו בשבילך") },
                 supportingContent = { Text("תזכורת או אירוע חדשים, או שינוי באחד מהם. סיכום בלי משהו לעשות מחכה בדף של האדם, בלי התראה. התזכורות עצמן מגיעות תמיד בזמן.") },
@@ -231,7 +272,7 @@ fun SettingsScreen() {
                 },
             )
 
-            SectionTitle("פרטיות")
+            SectionTitle("פרטיות", Modifier.spot("settings:privacy"))
             Text(PRIVACY, style = MaterialTheme.typography.bodyMedium)
             ListItem(
                 headlineContent = { Text("לפתוח קישורים למסמכים של Google") },
@@ -287,12 +328,17 @@ fun SettingsScreen() {
                 style = MaterialTheme.typography.bodyMedium,
             )
 
-            SectionTitle("עזרה")
+            SectionTitle("עזרה", Modifier.spot("settings:help"))
+            ListItem(
+                headlineContent = { Text("שאלות ותשובות") },
+                supportingContent = { Text("איך עושים משהו, מה כל הגדרה עושה, וסיורים בהגדרות ובהגדרות של איש קשר.") },
+                modifier = Modifier.clickableRow { nav.help() },
+            )
             TextButton(onClick = { nav.startTour() }) { Text("סיור קצר באפליקציה") }
             Text("איך זה עובד", style = MaterialTheme.typography.titleSmall)
             Text(
-                "אחרי כל שיחה עם מישהו מהאנשים שבחרת, האפליקציה מתמללת את השיחה ומסכמת אותה — על הטלפון עצמו. " +
-                    "מה שביקשו ממך הופך למשימה, או לתזכורת אם יש לו מועד, ופרטים ששווה לזכור נשמרים בדף של אותו אדם. " +
+                "אחרי כל שיחה עם מישהו מהאנשים שבחרת, האפליקציה מתמללת את תחילת השיחה ומסכמת אותה — על הטלפון עצמו. " +
+                    "מה שביקשו ממך הופך למשימה, ומה שקורה ביום ובשעה — לאירוע עם תזכורת; פרטים ששווה לזכור נשמרים בדף של אותו אדם. " +
                     "הודעות וואטסאפ מסוכמות כמה דקות אחרי ההודעה האחרונה.",
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -514,3 +560,7 @@ private fun CalendarDefault() {
         picking = false
     }
 }
+
+/** "בלי התראה מוקדמת", "15 דק׳ לפני", "שעה לפני". */
+private fun leadOptions(minutes: List<Int>): List<Pair<Int, String>> =
+    minutes.map { it to if (it <= 0) "בלי התראה מוקדמת" else io.github.tpinchasi.perfectspouse.Reminders.leadText(it) + " לפני" }

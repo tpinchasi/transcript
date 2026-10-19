@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
@@ -162,6 +163,7 @@ fun Pill(text: String, onClick: () -> Unit, icon: ImageVector? = null) {
  *  while the app is at work, the way to what it's doing. */
 @Composable
 fun TabHeader(title: String, onSettings: (() -> Unit)?, date: Boolean = false, extra: (@Composable () -> Unit)? = null) {
+    val nav = LocalNav.current
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             if (date) Text(
@@ -173,6 +175,10 @@ fun TabHeader(title: String, onSettings: (() -> Unit)?, date: Boolean = false, e
         Row(verticalAlignment = Alignment.CenterVertically) {
             extra?.invoke()
             WorkButton()
+            // The help: "איך…?", every setting explained, the tours.
+            if (onSettings != null) IconButton(onClick = { nav.help() }) {
+                Icon(Icons.AutoMirrored.Outlined.HelpOutline, "עזרה", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             onSettings?.let { IconButton(onClick = it) { Icon(Icons.Outlined.Settings, "הגדרות", tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
         }
     }

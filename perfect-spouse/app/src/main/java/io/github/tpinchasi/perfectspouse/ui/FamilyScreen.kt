@@ -65,7 +65,7 @@ fun FamilyList(members: List<Pair<FamilyMember, Int>>) {
     val nav = LocalNav.current
     var adding by remember { mutableStateOf(false) }
     Column {
-        SectionTitle("המשפחה", Modifier.padding(horizontal = 16.dp)) {
+        SectionTitle("המשפחה", Modifier.padding(horizontal = 16.dp).spot("people:family")) {
             TextButton(onClick = { adding = true }, Modifier.padding(end = 8.dp)) { Text("להוסיף") }
         }
         if (members.isEmpty()) {

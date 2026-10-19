@@ -27,6 +27,10 @@ class Nav(
     private val snackbar: SnackbarHostState,
     private val scope: CoroutineScope,
 ) {
+    /** A task to ask when to remind of, as RemindersScreen shows it (from
+     *  "להזכיר לי" on the notification that told of it). */
+    val ask: MutableState<Long?> = androidx.compose.runtime.mutableStateOf(null)
+
     /** The short tour, at its step (Tour); null when it's not on. */
     val tour: MutableState<Int?> = androidx.compose.runtime.mutableStateOf(null)
 
@@ -36,8 +40,18 @@ class Nav(
         tour.value = 0
     }
 
+    /** A guide over the screens, under way (Guide.kt): "קח אותי לשם", a tour. */
+    val guide: MutableState<Guide?> = androidx.compose.runtime.mutableStateOf(null)
+
     private fun push(kind: String, vararg args: String) {
         stack += (listOf(kind) + args).joinToString(SEP)
+    }
+
+    /** That screen, unless it's the one shown already (a guide's steps go
+     *  where they light, and most are on the same screen). */
+    fun show(kind: String, vararg args: String) {
+        val key = (listOf(kind) + args).joinToString(SEP)
+        if (stack.lastOrNull() != key) stack += key
     }
 
     fun person(name: String) = push("person", name)
@@ -49,6 +63,10 @@ class Nav(
     /** A family member's page (Family). */
     fun family(name: String) = push("family", name)
     fun settings() = push("settings")
+    /** The help: questions, answers, tours (HelpScreen). */
+    fun help() = push("help")
+    /** A person's settings as a screen of their own (the sheet's, for the guides). */
+    fun personSettings(name: String) = push("personSettings", name)
     fun fix(step: SetupStep) = push("fix", step.name)
     /** "מה קורה עכשיו": the job being done and the queue (WorkScreen). */
     fun work() = push("work")

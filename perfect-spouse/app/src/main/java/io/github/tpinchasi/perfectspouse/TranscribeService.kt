@@ -843,7 +843,7 @@ class TranscribeService : Service() {
         val sms = those.all { it.sms }
         notifySummary(
             (if (email) "סיכום מייל · " else if (sms) "סיכום SMS · " else "סיכום וואטסאפ · ") + Dates.bidi(chat), summary.text,
-            fromThis.count { !it.event }, open, 2_000_000 + (chat.hashCode() and 0xFFFF), changed,
+            fromThis.count { !it.event }, open, 2_000_000 + (chat.hashCode() and 0xFFFF), changed, remindAction(fromThis),
         )
     }
 
@@ -886,6 +886,7 @@ class TranscribeService : Service() {
             .setStyle(Notification.BigTextStyle().bigText((added.map { "נוסף: " + line(it) } + changed + text + listOfNotNull(hint)).joinToString("\n")))
             .setAutoCancel(true)
             .setContentIntent(open)
+            .apply { remindAction(added)?.let { addAction(it) } }
             .addAction(Notification.Action.Builder(null, "להפסיק לקרוא ולמחוק", block).build())
             .build()
         getSystemService(NotificationManager::class.java).notify(id, n)
@@ -1024,12 +1025,30 @@ class TranscribeService : Service() {
         if (Watch.saysNoNotifications(profile.remind)) return
         if (mine.isEmpty() && changed.isEmpty()) return
         val newTasks = mine.count { !it.event }
-        notifySummary("סיכום שיחה · " + Dates.bidi(person), summary.text, newTasks, openAppIntent(recording), recording.id.toInt() + 1000, changed)
+        notifySummary("סיכום שיחה · " + Dates.bidi(person), summary.text, newTasks, openAppIntent(recording), recording.id.toInt() + 1000, changed, remindAction(mine))
+    }
+
+    /**
+     * "להזכיר לי" on a notification that told of new tasks without a reminder
+     * (a task rings only if the user wants it to, 19.10.2026): one, its sheet
+     * asking when; more, the list, at the first of them.
+     */
+    private fun remindAction(tasks: List<ChatTask>): Notification.Action? {
+        val bare = tasks.filter { !it.event && !it.done && it.due == null }
+        val first = bare.firstOrNull() ?: return null
+        val intent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(MainActivity.EXTRA_REMINDER, first.id)
+            .putExtra(MainActivity.EXTRA_ASK, bare.size == 1)
+        val pi = PendingIntent.getActivity(this, 3_000 + (first.id.hashCode() and 0xFFFF), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return Notification.Action.Builder(null, if (bare.size == 1) "להזכיר לי" else "להוסיף תזכורות", pi).build()
     }
 
     /** Not for a summary that says nothing ("אין"), unless it brought reminders: then those. */
     /** `extra`: lines after it (what was cancelled or moved). */
-    private fun notifySummary(title: String, summary: String, newTasks: Int, open: PendingIntent, id: Int, extra: List<String> = emptyList()) {
+    private fun notifySummary(
+        title: String, summary: String, newTasks: Int, open: PendingIntent, id: Int, extra: List<String> = emptyList(), remind: Notification.Action? = null,
+    ) {
         if (!Settings.load(this).notifySummaries) return
         val nothing = Summaries.saysNothing(summary)
         if (nothing && newTasks == 0 && extra.isEmpty()) return
@@ -1044,6 +1063,7 @@ class TranscribeService : Service() {
             .setStyle(Notification.BigTextStyle().bigText(lines.joinToString("\n")))
             .setAutoCancel(true)
             .setContentIntent(open)
+            .apply { remind?.let { addAction(it) } }
             .build()
         getSystemService(NotificationManager::class.java).notify(id, n)
     }

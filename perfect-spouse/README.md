@@ -1207,6 +1207,58 @@ Calls were read from Samsung's recorder only. Now (`Recorders.kt`,
   runs Google's software, so those formats come from what's published
   (ROADMAP §9).
 
+## Events and tasks, notified differently
+
+Asked for (19.10.2026): they serve different ends. An event comes with a
+time (and often a place), so it's notified without asking; a task is
+asked about.
+- **An event** rings that morning at 9:00 (the evening before at 20:00, if
+  it's before 11:00), as before, and, with a time, a heads-up before it:
+  an hour by default (Settings → התראות → "התראה לפני אירוע": none, 15
+  minutes to 2 hours). Its own sheet: "התראה מוקדמת" for this one, and
+  "בלי תזכורות לאירוע הזה" (`ChatTask.quiet`), which rings neither.
+- **A task whose time was said** ("להתקשר לרופא מחר ב-10", `ChatTask.timed`,
+  kept from the summary's line): it rings then, and 15 minutes before
+  (Settings → "התראה לפני משימה עם שעה"; per task, "התראה מוקדמת",
+  `ChatTask.lead`). A time the user picks only as when to be reminded
+  ("בעוד שעה", "מחר ב-9:00") rings then, with nothing before.
+- **A task without a time** doesn't ring. The notification that tells of
+  new ones has "להזכיר לי" (one: its sheet, asking "מתי להזכיר?"; more: the
+  list), and its sheet has "להוסיף תזכורת"; one with a reminder has
+  "להסיר את התזכורת".
+- **Voice** (`ui/VoiceReminder.kt`): "מה ליצור?" — "משימה" or "אירוע". A day
+  and a time said: saved at once, a task rung then (and before), or the
+  event. A task without one: "להזכיר לך?", "בלי תזכורת" by default; an
+  event without one: "מתי?".
+- `Reminders.aheadOf` decides the heads-up; each task has two alarms
+  (`reminder://id` and `reminder://id/ahead`), and the reminder itself
+  replaces the heads-up's notification.
+- **Tried on the emulator:** an event at 19:30 had alarms at 9:00 and
+  18:30, both gone with "בלי תזכורות לאירוע הזה"; "להזכיר לי" opened "מתי
+  להזכיר?", and "מחר ב-9:00" rang then only; a task at 16:32 rang "בעוד 10
+  דק׳: …" at 16:22 (the setting at 10).
+
+## Help ("עזרה")
+
+Asked for (19.10.2026): questions on how to do things, answered and
+guided, and every setting and every option of a person explained.
+- **Where:** the "?" beside the gear on בקרוב, Settings → עזרה → "שאלות
+  ותשובות", and the first tour's last step.
+- **"איך…?"** (`Help.search`): the question's words (without Hebrew's
+  prefixes and small words) matched to 47 topics, by section (`Help.TOPICS`):
+  first steps, calls, messages, notifications, a person's settings, lists,
+  Google, privacy. It works with no model. Once the summary model is in,
+  it also writes an answer from the matched topics only (`Help.answer`,
+  in the app's gender-neutral Hebrew), about 9 seconds on the emulator.
+- **"קח אותי לשם"** (`ui/Guide.kt`): the topic's screen opens, what it's
+  about is scrolled up and lit, with the answer on a card. Places are
+  marked with `Modifier.spot("settings:sms")` and the like.
+- **Tours:** the first one (Tour.kt), and two more over the real screens:
+  Settings (each section) and a person's settings (each option, on the
+  first person followed; a group's own options on a group). A person's
+  settings are also a screen of their own (`PersonSettingsScreen`), since
+  nothing can be lit over a sheet.
+
 ## Only the start of a call (Settings → "שיחות")
 
 Asked for (19.10.2026): long calls are mostly talk after the point, and
