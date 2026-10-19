@@ -257,10 +257,15 @@ class Summarizer(
             // The day as reminders' times are asked for (YYYY-MM-DD).
             val day = time.format(DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd", locale))
             val who = about.trim().replace('\n', ' ')
-            return if (hebrew) "פרטי השיחה: שיחת טלפון עם $title, $date ($day), משך ${formatTime(t.duration)} דקות." +
+            // Only the start transcribed (Settings.callMinutes): said, so the
+            // summary doesn't take the cut for the call's end.
+            val whole = t.wholeDuration
+            return if (hebrew) "פרטי השיחה: שיחת טלפון עם $title, $date ($day), משך ${formatTime(whole ?: t.duration)} דקות." +
+                (if (whole != null) " כאן רק ${formatTime(t.duration)} הדקות הראשונות שלה; השיחה נמשכה אחרי זה." else "") +
                 (if (me.isNotBlank()) " \"אני\" (בעל הטלפון) הוא $me." else "") +
                 (if (who.isNotEmpty()) "\nמי זה $title: $who" else "")
-            else "Call details: phone call with $title, $date ($day), length ${formatTime(t.duration)}." +
+            else "Call details: phone call with $title, $date ($day), length ${formatTime(whole ?: t.duration)}." +
+                (if (whole != null) " Only its first ${formatTime(t.duration)} are here; it went on after that." else "") +
                 (if (me.isNotBlank()) " \"Me\" (the phone's owner) is $me." else "") +
                 (if (who.isNotEmpty()) "\nWho $title is: $who" else "")
         }

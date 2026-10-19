@@ -31,6 +31,7 @@ class TranscribeService : Service() {
         private const val EXTRA_IDS = "ids"
         private const val EXTRA_SUMMARY_ONLY = "summary_only"
         private const val EXTRA_NAMES_ONLY = "names_only"
+        private const val EXTRA_WHOLE = "whole"
         private const val EXTRA_AUTO = "auto"
         private const val EXTRA_BACKGROUND = "background"
         private const val ACTION_CALL = "call"
@@ -53,14 +54,16 @@ class TranscribeService : Service() {
         private const val MAX_COOLING_MS = 20 * 60_000L
         private const val WAIT_POLL_MS = 5_000L
 
-        /** `background`: brought in from before (CatchUp), done after the rest, gently. */
-        fun enqueue(context: Context, ids: List<Long>, auto: Boolean = false, background: Boolean = false) {
+        /** `background`: brought in from before (CatchUp), done after the rest, gently.
+         *  `whole`: all of each call, not only its start (CutCalls). */
+        fun enqueue(context: Context, ids: List<Long>, auto: Boolean = false, background: Boolean = false, whole: Boolean = false) {
             context.startForegroundService(
                 Intent(context, TranscribeService::class.java)
                     .setAction(ACTION_ENQUEUE)
                     .putExtra(EXTRA_IDS, ids.toLongArray())
                     .putExtra(EXTRA_AUTO, auto)
-                    .putExtra(EXTRA_BACKGROUND, background),
+                    .putExtra(EXTRA_BACKGROUND, background)
+                    .putExtra(EXTRA_WHOLE, whole),
             )
         }
 
@@ -209,6 +212,9 @@ class TranscribeService : Service() {
                     if (intent.getBooleanExtra(EXTRA_NAMES_ONLY, false)) {
                         Jobs.namesOnly.value = Jobs.namesOnly.value + ids
                     }
+                    if (intent.getBooleanExtra(EXTRA_WHOLE, false)) {
+                        Jobs.whole.value = Jobs.whole.value + ids
+                    }
                     if (intent.getBooleanExtra(EXTRA_AUTO, false)) {
                         Jobs.autoQueued.value = Jobs.autoQueued.value + ids
                     } else {
@@ -247,6 +253,7 @@ class TranscribeService : Service() {
                     Jobs.chats.value = emptyList()
                     Jobs.summaryOnly.value = emptySet()
                     Jobs.namesOnly.value = emptySet()
+                    Jobs.whole.value = emptySet()
                     Jobs.background.value = emptySet()
                     stopCurrent()
                     SummaryModel.freeWhenIdle()  // and free the summary model
@@ -261,6 +268,7 @@ class TranscribeService : Service() {
                     Jobs.chats.value = Jobs.chats.value - chats.toSet()
                     Jobs.summaryOnly.value = Jobs.summaryOnly.value - ids
                     Jobs.namesOnly.value = Jobs.namesOnly.value - ids
+                    Jobs.whole.value = Jobs.whole.value - ids
                     Jobs.background.value = Jobs.background.value - ids
                     Jobs.autoQueued.value = Jobs.autoQueued.value - ids
                 }
@@ -395,19 +403,24 @@ class TranscribeService : Service() {
         val namesOnly = synchronized(Jobs) {
             (recording.id in Jobs.namesOnly.value).also { Jobs.namesOnly.value = Jobs.namesOnly.value - recording.id }
         }
+        val whole = synchronized(Jobs) {
+            (recording.id in Jobs.whole.value).also { Jobs.whole.value = Jobs.whole.value - recording.id }
+        }
         if (namesOnly) {
             nameSpeakers(recording)
         } else if (summaryOnly) {
             Store.load(this, recording)?.let { summarize(recording, it, Settings.load(this), force = true) }
         } else {
-            transcribe(recording, auto)
+            transcribe(recording, auto, whole)
         }
     }
 
-    /** Transcribes, then summarizes, a recording. Automatic runs give up on a
-     *  recording after two runs that were cut short (see Store.startAttempt),
-     *  so a call that crashes the app isn't retried again and again. */
-    private fun transcribe(recording: Recording, auto: Boolean) {
+    /** Transcribes, then summarizes, a recording: its start only
+     *  (Settings.callMinutes), unless `whole`, which then transcribes the rest
+     *  of one already cut. Automatic runs give up on a recording after two
+     *  runs that were cut short (see Store.startAttempt), so a call that
+     *  crashes the app isn't retried again and again. */
+    private fun transcribe(recording: Recording, auto: Boolean, whole: Boolean = false) {
         val settings = Settings.load(this)
         val model = Models.speech(this)
         if (model == null) {
@@ -426,7 +439,9 @@ class TranscribeService : Service() {
         val p = Pipeline(this)
         pipeline = p
         try {
-            val transcript = MyVoice.label(this, p.run(recording.uri, model, settings, progressFor(recording)), recording)
+            val resume = if (whole) Store.load(this, recording)?.takeIf { it.cut } else null
+            val limit = if (whole) 0 else settings.callSeconds
+            val transcript = MyVoice.label(this, p.run(recording.uri, model, settings, progressFor(recording), limit, resume), recording)
             // Save (and show) the transcript first; the summary follows.
             Store.save(this, recording, transcript)
             Jobs.changes.value++
@@ -857,12 +872,18 @@ class TranscribeService : Service() {
             this, id, Intent(this, BlockSender::class.java).putExtra(BlockSender.EXTRA_SENDER, chat).putExtra(BlockSender.EXTRA_NOTIFICATION, id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        // The first time: why a sender nobody chose is read, and how to stop it
+        // (it's read until blocked, not chosen first; asked for, 19.10.2026).
+        val hints = getSharedPreferences("hints", MODE_PRIVATE)
+        val hint = if (hints.getBoolean("serviceBlock", false)) null
+        else "מכל שולח שלא בחרת נקראים רק תורים, תשלומים ומועדים. לא צריך את ההודעות שלו? ״להפסיק לקרוא ולמחוק״ כאן למטה."
+        if (hint != null) hints.edit().putBoolean("serviceBlock", true).apply()
         val n = Notification.Builder(this, Reminders.CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(getColor(R.color.launcher_bg))
             .setContentTitle(first?.let { "נוסף: " + line(it) } ?: changed.first())
             .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText((added.map { "נוסף: " + line(it) } + changed + text).joinToString("\n")))
+            .setStyle(Notification.BigTextStyle().bigText((added.map { "נוסף: " + line(it) } + changed + text + listOfNotNull(hint)).joinToString("\n")))
             .setAutoCancel(true)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "להפסיק לקרוא ולמחוק", block).build())

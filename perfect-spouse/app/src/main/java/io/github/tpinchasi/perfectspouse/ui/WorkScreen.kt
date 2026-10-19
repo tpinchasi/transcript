@@ -79,6 +79,7 @@ fun WorkScreen() {
     val chats by Jobs.chats.collectAsState()
     val background by Jobs.background.collectAsState()
     val summaryOnly by Jobs.summaryOnly.collectAsState()
+    val whole by Jobs.whole.collectAsState()
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var gentle by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -109,7 +110,11 @@ fun WorkScreen() {
                     listOfNotNull(
                         r?.let { Dates.dayAndTime(it.time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()) },
                         r?.let { Dates.length(it.durationMs / 1000.0) },
-                        if (id in summaryOnly) "רק הסיכום" else "תמלול וסיכום",
+                        when (id) {
+                            in summaryOnly -> "רק הסיכום"
+                            in whole -> "כל השיחה"
+                            else -> "תמלול וסיכום"
+                        },
                         if (id in background) "מלפני שהוספת, אחרי השאר" else null,
                     ).joinToString(" · "),
                     Icons.Default.Call,

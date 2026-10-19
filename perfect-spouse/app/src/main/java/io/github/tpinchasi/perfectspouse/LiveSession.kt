@@ -82,6 +82,9 @@ class LiveSession(
 
     private val stateDir = File(context.cacheDir, "live").apply { mkdirs() }
     private val tracks = mutableListOf<Track>()
+    /** Only so much of each call is transcribed (Settings.callMinutes), in
+     *  samples; 0, all of it. Past it, the recording isn't even decoded. */
+    private val limit = settings.callSeconds * RATE
     private var handle = 0L
     private var asc = DEFAULT_ASC
     private var sourceRate = 48_000
@@ -234,16 +237,21 @@ class LiveSession(
     /** Transcribes a recording up to `until` (samples), in pieces of at most
      *  5 minutes like [Pipeline.run], saving the progress after each. */
     private fun transcribe(t: Track, until: Int, threads: Int, label: String) {
+        val end = if (limit > 0) minOf(until, limit) else until
         // Loaded on first use: a call that isn't transcribed doesn't load it.
-        if (handle == 0L && until > t.done) handle = pipeline.openWhisper(model)
-        while (t.done < until) {
-            val cut = if (until - t.done > 300 * RATE) t.pcm.quietPoint(t.done + 295 * RATE, t.done + 300 * RATE) else until
+        if (handle == 0L && end > t.done) handle = pipeline.openWhisper(model)
+        while (t.done < end) {
+            val cut = if (end - t.done > 300 * RATE) t.pcm.quietPoint(t.done + 295 * RATE, t.done + 300 * RATE) else end
             val start = SystemClock.elapsedRealtime()
             t.raw += pipeline.transcribePiece(handle, t.pcm.read(t.done, cut), t.done.toDouble() / RATE, settings, threads) {}
             t.transcribeMs += SystemClock.elapsedRealtime() - start
             t.done = cut
             t.save()
-            progress("$label ${formatTime(t.done.toDouble() / RATE)}" + if (tracks.size > 1) " (${t.title})" else "", 0f)
+            progress(
+                (if (limit > 0 && t.done >= limit) "תמללנו את ${settings.callMinutes} הדקות הראשונות של השיחה"
+                else "$label ${formatTime(t.done.toDouble() / RATE)}") + if (tracks.size > 1) " (${t.title})" else "",
+                0f,
+            )
         }
     }
 
@@ -251,13 +259,22 @@ class LiveSession(
     private fun finish(t: Track, recording: Recording, threads: Int): Result {
         progress("מסיימים לתמלל את השיחה: ${t.title}", 0f)
         t.decode(final = true)
+        // Only the call's start: the speakers and the length are of it too.
+        val cut = limit > 0 && (t.pcm.size > limit + RATE || recording.durationMs > (limit / RATE + 1) * 1000L)
+        if (cut && t.pcm.size > maxOf(limit, t.done)) t.pcm.truncate(maxOf(limit, t.done))
         transcribe(t, t.pcm.size, threads, "מסיימים לתמלל את השיחה:")
         val transcript = pipeline.finish(
             t.pcm, t.raw, model, settings, t.decodeMs, t.transcribeMs, progress,
             afterCallMs = 1,  // placeholder, set below once speakers are done
         )
         val afterCall = SystemClock.elapsedRealtime() - t.endedAt
-        return Result(recording, transcript.copy(timings = transcript.timings?.copy(afterCallMs = afterCall)))
+        return Result(
+            recording,
+            transcript.copy(
+                wholeDuration = if (cut) maxOf(recording.durationMs / 1000.0, t.pcm.seconds) else null,
+                timings = transcript.timings?.copy(afterCallMs = afterCall),
+            ),
+        )
     }
 
     /** Nothing could be read during the call: say why, if it's a lack of access. */
@@ -335,7 +352,8 @@ class LiveSession(
         /** When its call ended, as far as is known. */
         var endedAt = 0L
 
-        val pending: Int get() = pcm.size - done
+        /** Audio decoded and not transcribed yet, up to the limit. */
+        val pending: Int get() = (if (limit > 0) minOf(pcm.size, limit) else pcm.size) - done
 
         init {
             check(decoder != 0L) { "couldn't start the audio decoder" }
@@ -347,6 +365,8 @@ class LiveSession(
             growing = length != lastLength
             lastLength = length
             if (!growing && !final) return
+            // Past the call's start that's transcribed: nothing to decode for.
+            if (limit > 0 && pcm.size >= limit) return
             val t = SystemClock.elapsedRealtime()
             while (true) {  // a piece at a time
                 val audio = WhisperLib.nativeGrowingDecode(decoder, file.path, final)

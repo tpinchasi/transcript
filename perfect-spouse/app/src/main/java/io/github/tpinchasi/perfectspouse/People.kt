@@ -253,7 +253,7 @@ object People {
         File(context.filesDir, "transcripts").deleteRecursively()
         File(context.filesDir, "voice.json").delete()
         dropKeptMessages(context)
-        listOf("settings", "profiles", "whatsapp_seen", "whatsapp_groups", "sms_seen", "email_seen", "health", "backlog", "onboarding", "calendar", "google").forEach {
+        listOf("settings", "profiles", "whatsapp_seen", "whatsapp_groups", "sms_seen", "email_seen", "health", "backlog", "onboarding", "calendar", "google", "cutCalls", "hints").forEach {
             context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply()
         }
     }

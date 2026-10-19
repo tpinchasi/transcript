@@ -1,0 +1,86 @@
+package io.github.tpinchasi.perfectspouse
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.time.LocalDateTime
+
+class CutCallsTest {
+    private fun transcript(duration: Double, whole: Double?, timings: Timings? = null) = Transcript(
+        language = "he", model = "m", duration = duration, speakers = emptyList(), warning = null,
+        segments = listOf(Segment(0.0, 4.0, "שלום")), timings = timings, wholeDuration = whole,
+    )
+
+    @Test
+    fun fiveMinutesByDefault() {
+        assertEquals(5, Settings().callMinutes)
+        assertEquals(300, Settings().callSeconds)
+        assertEquals(0, Settings(callMinutes = 0).callSeconds)
+    }
+
+    @Test
+    fun aCutCallKeepsItsWholeLength() {
+        val t = transcript(300.0, 2520.0)
+        assertTrue(t.cut)
+        val back = Transcript.fromJson(JSONObject(t.toJson().toString()))
+        assertEquals(2520.0, back.wholeDuration!!, 0.0)
+        assertTrue(back.cut)
+        // Transcripts from before: whole.
+        val old = Transcript.fromJson(JSONObject(transcript(300.0, null).toJson().toString()))
+        assertNull(old.wholeDuration)
+        assertFalse(old.cut)
+    }
+
+    @Test
+    fun theRestTakesAsLongAsTheStartDid() {
+        // The start: 300 s of call in 60 s of work, so the 2220 s left take about 444 s.
+        val t = transcript(300.0, 2520.0, Timings(1_000, 9_000, 50_000, 6, "", ""))
+        assertEquals(444_000L, CutCalls.estimateMs(t))
+        // Without timings: four times faster than the call.
+        assertEquals(555_000L, CutCalls.estimateMs(transcript(300.0, 2520.0)))
+        assertEquals(0L, CutCalls.estimateMs(transcript(300.0, null)))
+    }
+
+    @Test
+    fun aLongRestIsWarnedAbout() {
+        assertTrue(CutCalls.long(transcript(300.0, 2520.0)))
+        assertFalse(CutCalls.long(transcript(300.0, 900.0)))
+        assertEquals(600.0, CutCalls.rest(transcript(300.0, 900.0)), 0.0)
+    }
+
+    @Test
+    fun theSummaryKnowsTheCallWentOn() {
+        val time = LocalDateTime.of(2026, 10, 19, 10, 0)
+        val (cut, _) = Summarizer.callInput("דנה", time, transcript(300.0, 2520.0), true, "", "", emptyList())
+        assertTrue(cut, cut.contains("משך 42:00 דקות"))
+        assertTrue(cut, cut.contains("כאן רק 05:00 הדקות הראשונות שלה; השיחה נמשכה אחרי זה."))
+        val (whole, _) = Summarizer.callInput("דנה", time, transcript(300.0, null), true, "", "", emptyList())
+        assertTrue(whole, whole.contains("משך 05:00 דקות."))
+        assertFalse(whole, whole.contains("נמשכה אחרי זה"))
+    }
+
+    @Test
+    fun cutAtAPauseBeforeTheLimit() {
+        val file = File.createTempFile("cut", ".pcm")
+        try {
+            PcmFile(file).use { pcm ->
+                val rate = PcmFile.RATE
+                // 6 minutes of "speech", with a pause 2 seconds before the 5-minute mark.
+                val audio = FloatArray(360 * rate) { i -> if (i in (298 * rate)..(298 * rate + rate / 5)) 0f else if (i % 2 == 0) 0.5f else -0.5f }
+                pcm.append(audio)
+                val at = Pipeline.cutPoint(pcm, 300)
+                assertNotNull(at)
+                assertTrue("$at", at!! in (298 * rate)..(298 * rate + rate / 5))
+                assertNull(Pipeline.cutPoint(pcm, 0))
+                assertNull(Pipeline.cutPoint(pcm, 360))
+            }
+        } finally {
+            file.delete()
+        }
+    }
+}

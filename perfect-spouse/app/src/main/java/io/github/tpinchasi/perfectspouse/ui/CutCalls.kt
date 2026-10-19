@@ -1,0 +1,149 @@
+package io.github.tpinchasi.perfectspouse.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import io.github.tpinchasi.perfectspouse.CutCalls
+import io.github.tpinchasi.perfectspouse.Dates
+import io.github.tpinchasi.perfectspouse.Settings
+import io.github.tpinchasi.perfectspouse.Transcript
+
+/** A cut call's page: how much of it was transcribed, and "לתמלל את כולה". */
+@Composable
+fun CutCallNote(t: Transcript, busy: Boolean, onWhole: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        SmallNote("תמללנו וסיכמנו רק את ${firstMinutes(t.duration)} של השיחה, מתוך ${rounded(t.wholeDuration ?: t.duration)}.")
+        if (!busy) TextButton(onClick = onWhole) { Text("לתמלל את כל השיחה") }
+    }
+}
+
+/**
+ * The rest of `calls` (one, from its page; or those of the last 48 hours,
+ * from בקרוב, to pick from): about how long it takes, and for a long one, a
+ * gentle word that the phone will work hard — with "בזמן טעינה" to wait
+ * for the charger. `onAside`: "לא צריך" (בקרוב's, so it isn't offered again).
+ */
+@Composable
+fun WholeCallsDialog(calls: List<CutCalls.Call>, onDismiss: () -> Unit, onAside: (() -> Unit)? = null) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    var chosen by remember(calls) { mutableStateOf(calls.map { it.recording.id }.toSet()) }
+    val picked = calls.filter { it.recording.id in chosen }
+    val estimate = CutCalls.estimateMs(picked)
+    val takes = if (estimate < 60_000) "פחות מדקה" else "כ-" + Dates.length(estimate / 1000.0)
+    val long = picked.any { it.long }
+    @Composable
+    fun about(c: CutCalls.Call) {
+        val ms = c.recording.time.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        Text(Dates.bidi(c.person), style = MaterialTheme.typography.bodyLarge)
+        SmallNote(Dates.dayAndTime(ms) + " · " + rounded(c.transcript.wholeDuration ?: 0.0) + ", תומללו " + rounded(c.transcript.duration))
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (calls.size == 1) "לתמלל את כל השיחה?" else "לתמלל את השיחות במלואן?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (calls.size > 1) calls.forEach { c ->
+                    val on = c.recording.id in chosen
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .toggleable(on, role = Role.Checkbox) { chosen = if (it) chosen + c.recording.id else chosen - c.recording.id },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = on, onCheckedChange = null)
+                        Spacer(Modifier.width(8.dp))
+                        Column { about(c) }
+                    }
+                } else calls.firstOrNull()?.let { about(it) }
+                if (picked.isNotEmpty()) Text(
+                    "נתמלל את מה שנשאר ונסכם מחדש. זה ייקח $takes." +
+                        if (long) "\n\nשיחה ארוכה: בזמן הזה הטלפון עובד קשה, ועלול להתחמם ולצרוך סוללה. אפשר לחכות שיהיה בטעינה." else "",
+                    Modifier.padding(top = 12.dp),
+                )
+            }
+        },
+        confirmButton = {
+            if (picked.isNotEmpty()) Row {
+                if (long) TextButton(onClick = {
+                    CutCalls.whenCharging(context, picked)
+                    onDismiss()
+                    nav.tell("נתמלל כשהטלפון יהיה בטעינה")
+                }) { Text("בזמן טעינה") }
+                TextButton(onClick = {
+                    CutCalls.now(context, picked)
+                    onDismiss()
+                    nav.tell("מתמללים. אפשר לראות ב״מה קורה עכשיו״.")
+                }) { Text(if (long) "עכשיו" else "לתמלל") }
+            }
+        },
+        dismissButton = {
+            Row {
+                onAside?.let { aside -> TextButton(onClick = { aside(); onDismiss() }) { Text("לא צריך") } }
+                TextButton(onClick = onDismiss) { Text("ביטול") }
+            }
+        },
+    )
+}
+
+/** Settings' "כמה מכל שיחה לתמלל": 2–30 minutes, or the whole call. */
+@Composable
+fun CallMinutesDialog(selected: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("כמה מכל שיחה לתמלל?") },
+        text = {
+            Column {
+                Settings.CALL_MINUTES.forEach { m ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(m == selected, role = Role.RadioButton) { onPick(m) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = m == selected, onClick = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(callMinutesLabel(m), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
+    )
+}
+
+/** A length to the nearest minute ("3 דק׳"): a cut at a pause just before
+ *  5:00 is 5 minutes, not 4. */
+private fun rounded(sec: Double): String = Dates.length(Math.round(sec / 60.0).coerceAtLeast(1) * 60.0)
+
+/** "הדקה הראשונה", "5 הדקות הראשונות" (to the nearest minute). */
+private fun firstMinutes(sec: Double): String = callMinutesLabel(Math.round(sec / 60.0).coerceAtLeast(1).toInt())
+
+/** "5 הדקות הראשונות", "כל השיחה". */
+fun callMinutesLabel(m: Int): String = when (m) {
+    0 -> "כל השיחה"
+    1 -> "הדקה הראשונה"
+    else -> "$m הדקות הראשונות"
+}

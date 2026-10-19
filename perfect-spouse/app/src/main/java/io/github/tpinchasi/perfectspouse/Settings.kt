@@ -43,6 +43,11 @@ data class Settings(
     /** Google Docs, Sheets and Slides linked in messages are opened and read,
      *  if anyone with the link may (Links). */
     val openLinks: Boolean = true,
+    /** How much of each call is transcribed and summarized, in minutes from
+     *  its start; 0, all of it. The rest of one can be asked for later
+     *  (CallScreen, CutCalls). Asked for (19.10.2026): long calls are mostly
+     *  small talk after the start, and transcribing them heats the phone. */
+    val callMinutes: Int = DEFAULT_CALL_MINUTES,
 ) {
     /** Whether a service's messages (not followed) are read at all: by SMS or by email. */
     val serviceReminders: Boolean get() = smsReminders || emailReminders
@@ -59,6 +64,9 @@ data class Settings(
     /** Calls of people followed are transcribed while they go on. */
     val liveDuringCalls: Boolean get() = true
     val whatsAppAutoSummary: Boolean get() = true
+
+    /** How much of a call to transcribe, in seconds; 0, all of it. */
+    val callSeconds: Int get() = callMinutes * 60
 
     /** Whether anything is transcribed automatically. */
     val anyAuto: Boolean get() = autoContacts.isNotEmpty()
@@ -89,6 +97,9 @@ data class Settings(
 
     companion object {
         private const val PREFS = "settings"
+        const val DEFAULT_CALL_MINUTES = 5
+        /** The choices offered (0: the whole call). */
+        val CALL_MINUTES = listOf(2, 5, 10, 15, 30, 0)
 
         /** A number's last 9 digits (without the country code or leading 0). */
         private fun phoneKey(s: String): String? =
@@ -113,6 +124,7 @@ data class Settings(
                 ignoredSenders = p.getStringSet("ignoredSenders", emptySet())!!.toSet(),
                 whatsAppDirect = p.getBoolean("whatsAppDirect", false),
                 openLinks = p.getBoolean("openLinks", true),
+                callMinutes = p.getInt("callMinutes", DEFAULT_CALL_MINUTES),
             )
         }
 
@@ -130,6 +142,7 @@ data class Settings(
                 .putStringSet("ignoredSenders", s.ignoredSenders)
                 .putBoolean("whatsAppDirect", s.whatsAppDirect)
                 .putBoolean("openLinks", s.openLinks)
+                .putInt("callMinutes", s.callMinutes)
                 .apply()
         }
 

@@ -136,6 +136,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- The rest of calls only partly transcribed, when the phone is on the charger (CutCalls). -->
+        <service
+            android:name=".WholeCallsJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Saves messages from WhatsApp's and the SMS app's notifications
              (the user grants notification access). -->
         <service

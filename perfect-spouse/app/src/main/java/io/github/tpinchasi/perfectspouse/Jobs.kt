@@ -57,6 +57,9 @@ object Jobs {
     val background = MutableStateFlow<Set<Long>>(emptySet())
     /** Queued ids that only need their speakers named (MyVoice.kt). */
     val namesOnly = MutableStateFlow<Set<Long>>(emptySet())
+    /** Recordings whose whole call is asked for: the rest of one cut at
+     *  Settings.callMinutes (CutCalls). */
+    val whole = MutableStateFlow<Set<Long>>(emptySet())
     val running = MutableStateFlow<Running?>(null)
     /** The job being done now, as [next] gave it (a recording id, [LIVE_CALL]
      *  or a [ChatJob]), and since when (SystemClock.elapsedRealtime). */

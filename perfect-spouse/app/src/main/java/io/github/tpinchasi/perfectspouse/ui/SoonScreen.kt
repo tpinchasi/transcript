@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.tpinchasi.perfectspouse.CutCalls
 import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.Health
 import io.github.tpinchasi.perfectspouse.Jobs
@@ -81,6 +82,8 @@ private data class SoonData(
     val waitingForModel: Int = 0,
     /** A call has "דובר 1" in it and the app doesn't know the user's voice. */
     val offerVoice: Boolean = false,
+    /** Calls of the last 48 hours only partly transcribed (Settings.callMinutes): their rest, offered. */
+    val cutCalls: List<CutCalls.Call> = emptyList(),
     val tourSeen: Boolean = true,
     val loaded: Boolean = false,
 )
@@ -123,6 +126,7 @@ private fun load(context: android.content.Context): SoonData {
         offerVoice = !voice.hasVoice && !context.getSharedPreferences("onboarding", 0).getBoolean("voiceOfferDismissed", false) &&
             People.news(context, since = now - 7 * DAY_MS).any { it is People.Entry.Call && it.transcript?.speakers?.any { s -> s.startsWith("Speaker ") } == true },
         tourSeen = context.getSharedPreferences("onboarding", 0).getBoolean("tourSeen", false),
+        cutCalls = runCatching { CutCalls.offered(context) }.getOrDefault(emptyList()),
         loaded = true,
     )
 }
@@ -170,6 +174,9 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
     val chats by Jobs.chats.collectAsState()
     var sheet by remember { mutableStateOf<People.Item?>(null) }
     var recordVoice by remember { mutableStateOf(false) }
+    var cutOpen by remember { mutableStateOf(false) }
+    // On their way already: not offered.
+    val cutCalls = data.cutCalls.filter { it.recording.id !in queue && running?.recordingId != it.recording.id }
     val first = data.loaded && data.people == 0
     fun fix(item: Health.Item) = nav.fix(SetupStep.of(item))
     fun tour() {
@@ -215,6 +222,12 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
             QuietLine(
                 Dates.plural(data.waitingForModel, "סיכום אחד מחכה להורדה", "2 סיכומים מחכים להורדה", "{n} סיכומים מחכים להורדה"),
                 "לפרטים", { nav.work() }, Modifier.padding(horizontal = 20.dp),
+            )
+        }
+        if (cutCalls.isNotEmpty()) item {
+            QuietLine(
+                Dates.plural(cutCalls.size, "שיחה אחת תומללה רק בחלקה", "2 שיחות תומללו רק בחלקן", "{n} שיחות תומללו רק בחלקן"),
+                "לבחור", { cutOpen = true }, Modifier.padding(horizontal = 20.dp),
             )
         }
         running?.takeIf { it.recordingId != Jobs.LIVE_CALL }?.let { job ->
@@ -286,6 +299,10 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
     }
     sheet?.let { ReminderSheet(it, onDismiss = { sheet = null }) }
     if (recordVoice) VoiceRecordDialog { recordVoice = false }
+    if (cutOpen) WholeCallsDialog(cutCalls, onDismiss = { cutOpen = false }) {
+        CutCalls.setAside(context, cutCalls)
+        Jobs.changes.value++
+    }
 }
 
 /**

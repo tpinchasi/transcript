@@ -135,7 +135,7 @@ fun PeopleScreen(padding: PaddingValues) {
         item {
             Box(Modifier.padding(horizontal = 20.dp)) {
                 SmallNote(
-                    if (rows.third.isNotEmpty()) "קופת חולים, בנק, עירייה: תורים, תשלומים ומשלוחים מהודעות ה-SMS שלהם."
+                    if (rows.third.isNotEmpty()) "קופת חולים, בנק, עירייה: תורים, תשלומים ומשלוחים מהודעות ה-SMS שלהם. שירות שלא רוצים — בדף שלו: ״להפסיק לקרוא ולמחוק״."
                     else if (!remember(refresh) { Settings.load(context).smsReminders }) "תזכורות מהודעות SMS כבויות (בהגדרות)."
                     else "כשתגיע הודעת SMS עם תור, תשלום או משלוח (מקופת החולים, מהבנק, מהעירייה), היא תופיע כאן ותהפוך לתזכורת.",
                 )

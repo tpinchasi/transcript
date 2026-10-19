@@ -151,6 +151,7 @@ fun CallScreen(fileName: String) {
     val queue by Jobs.queue.collectAsState()
     var menu by remember { mutableStateOf(false) }
     var confirmResummarize by remember { mutableStateOf(false) }
+    var askWhole by remember { mutableStateOf(false) }
     var full by rememberSaveable { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Int?>(null) }
     var sheet by remember { mutableStateOf<People.Item?>(null) }
@@ -243,6 +244,8 @@ fun CallScreen(fileName: String) {
                     }
                 }
             }
+            // Only its start transcribed (Settings.callMinutes): the rest, if wanted.
+            if (t?.cut == true && onPhone) item { CutCallNote(t, busy) { askWhole = true } }
             val todo = d.tasks.filter { !it.event && Chats.eventOf(it, d.tasks) == null }
             val events = d.tasks.filter { it.event }
             if (todo.isNotEmpty()) {
@@ -328,6 +331,7 @@ fun CallScreen(fileName: String) {
     ) { TranscribeService.summarize(context, listOf(id)) }
     sheet?.let { ReminderSheet(it) { sheet = null } }
     renaming?.let { i -> if (t != null && r != null) SpeakerDialog(t, r, i, d.person) { renaming = null } }
+    if (askWhole && t != null && r != null) WholeCallsDialog(listOf(io.github.tpinchasi.perfectspouse.CutCalls.Call(d.person, r, t)), onDismiss = { askWhole = false })
 }
 
 /** A detail worth remembering, with "למחוק" (and "לבטל"). */

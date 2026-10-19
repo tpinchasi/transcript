@@ -73,6 +73,7 @@ fun SettingsScreen() {
     var recording by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmUnlink by remember { mutableStateOf(false) }
+    var pickingMinutes by remember { mutableStateOf(false) }
     val linked = remember(refresh) { WhatsAppLink.linked(context) }
     /** The Google account that let the app write in sheets (GoogleAccess), if one did. */
     var google by remember(refresh) { mutableStateOf(io.github.tpinchasi.perfectspouse.GoogleAccess.account(context)) }
@@ -137,6 +138,22 @@ fun SettingsScreen() {
                 }) { Text("למחוק את הקול שלי") }
             }
 
+            SectionTitle("שיחות")
+            ListItem(
+                headlineContent = { Text("כמה מכל שיחה לתמלל") },
+                supportingContent = {
+                    Text(
+                        "מהתחלת השיחה. שיחה ארוכה יותר — נסכם רק את ההתחלה, והטלפון לא יעבוד עליה זמן רב ולא יתחמם. " +
+                            "את השאר אפשר לתמלל אחר כך, מהדף של השיחה או מ״בקרוב״.",
+                    )
+                },
+                trailingContent = { TextButton(onClick = { pickingMinutes = true }) { Text(callMinutesLabel(settings.callMinutes)) } },
+            )
+            if (pickingMinutes) CallMinutesDialog(settings.callMinutes, onDismiss = { pickingMinutes = false }) { m ->
+                settings = Settings.update(context) { it.copy(callMinutes = m) }
+                pickingMinutes = false
+            }
+
             SectionTitle("וואטסאפ")
             Text("מאיפה לקרוא את ההודעות", style = MaterialTheme.typography.titleSmall)
             // Directly needs the link: the first time, through linking.
@@ -157,14 +174,17 @@ fun SettingsScreen() {
             if (linked) TextButton(onClick = { confirmUnlink = true }) { Text("לנתק את וואטסאפ") }
 
             SectionTitle("SMS ומיילים")
+            Text(
+                "שירותים — קופת החולים, הבנק, העירייה, חברת משלוחים — לא צריך להוסיף מראש: מכל שולח שלא בחרת אנחנו קוראים " +
+                    "רק הודעות עם תור, תשלום, משלוח או מועד, ומדלגים על פרסומות וקודי אימות. שולח שלא רוצים שנקרא בכלל — חוסמים: " +
+                    "״להפסיק לקרוא ולמחוק״ בהתראה שהגיעה ממנו, או בדף שלו (אנשים ← שירותים). אנשי קשר שלא בחרת לא נקראים בכלל.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+            )
             ListItem(
                 headlineContent = { Text("תזכורות מהודעות SMS") },
-                supportingContent = {
-                    Text(
-                        "תורים, בדיקות ותשלומים בהודעות מקופת החולים, מהבנק, מהעירייה ועוד — נוסיף לתזכורות. " +
-                            "לא נקראים קודי אימות ופרסומות, וגם לא הודעות מאנשים שלא ברשימה שלך.",
-                    )
-                },
+                supportingContent = { Text("תורים, בדיקות ותשלומים בהודעות מקופת החולים, מהבנק, מהעירייה ועוד — נוסיף לתזכורות.") },
                 trailingContent = {
                     Switch(settings.smsReminders, onCheckedChange = { on ->
                         settings = Settings.update(context) { it.copy(smsReminders = on) }
@@ -175,8 +195,7 @@ fun SettingsScreen() {
                 headlineContent = { Text("תזכורות ממיילים ב-Gmail") },
                 supportingContent = {
                     Text(
-                        "מהתראות של Gmail: כל המיילים מהאנשים שלך, ומשאר השולחים רק תורים, תשלומים ומועדים. " +
-                            "לא נקראות פרסומות. שולח שלא רוצים — ״להפסיק לקרוא ולמחוק״ בהתראה שלו או בדף שלו.",
+                        "מהתראות של Gmail: כל המיילים מהאנשים שלך, ומשאר השולחים רק תורים, תשלומים ומועדים. לא נקראות פרסומות.",
                     )
                 },
                 trailingContent = {
@@ -185,11 +204,11 @@ fun SettingsScreen() {
                     })
                 },
             )
-            if (settings.ignoredSenders.isNotEmpty()) Text("לא נקראים", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+            if (settings.ignoredSenders.isNotEmpty()) Text("שולחים חסומים", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             settings.ignoredSenders.sorted().forEach { sender ->
                 ListItem(
                     headlineContent = { Text(sender) },
-                    supportingContent = { Text("לא נקרא") },
+                    supportingContent = { Text("לא נקרא. ״להחזיר״ — נקרא שוב תורים, תשלומים ומועדים ממנו.") },
                     trailingContent = {
                         TextButton(onClick = {
                             settings = Settings.update(context) { it.copy(ignoredSenders = it.ignoredSenders - sender) }

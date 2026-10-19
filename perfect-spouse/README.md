@@ -382,6 +382,12 @@ the attachments.
   and what was kept from it (messages, summaries, reminders) is deleted;
   the page asks once first. Blocked senders are listed in Settings, with
   "להחזיר"; the list is shared with SMS.
+- **Said where people look** (asked for, 19.10.2026): senders are read until
+  blocked, not chosen first, and that wasn't said for SMS. Settings' "SMS
+  ומיילים" opens with it (what's read from a sender nobody chose, how to
+  block, contacts not chosen aren't read at all), the list is "שולחים
+  חסומים", אנשים' "שירותים" says where to block, and the first service
+  notification ever adds one line about it (prefs "hints").
 - Settings → "SMS ומיילים" → "תזכורות ממיילים ב-Gmail" turns it off.
 - **Following someone who only emails:** "להוסיף" › "ממיילים" lists who
   emailed lately (their names only, `Chats.emailSeen`), and "לפי שם השולח"
@@ -1200,6 +1206,37 @@ Calls were read from Samsung's recorder only. Now (`Recorders.kt`,
   maker's own Phone app can't be tried there: Android's emulator only
   runs Google's software, so those formats come from what's published
   (ROADMAP §9).
+
+## Only the start of a call (Settings → "שיחות")
+
+Asked for (19.10.2026): long calls are mostly talk after the point, and
+transcribing them works the phone for minutes.
+- **"כמה מכל שיחה לתמלל":** 2, 5 (the default), 10, 15 or 30 minutes from
+  the start, or the whole call (`Settings.callMinutes`).
+- **After the call** (`Pipeline.run`): the audio is cut at a pause in the
+  last 5 seconds before the limit (`Pipeline.cutPoint`), so whisper, the
+  speakers and the length are all of the start. **During it**
+  (`LiveSession`): nothing past the limit is transcribed, or even decoded.
+- **The transcript** keeps the whole call's length (`wholeDuration`, JSON
+  `whole_duration`). The summary is told "כאן רק X הדקות הראשונות שלה;
+  השיחה נמשכה אחרי זה", so it doesn't take the cut for the end.
+- **The rest, asked for** (`CutCalls`):
+  - On the call's page, "תמללנו וסיכמנו רק את 5 הדקות הראשונות של השיחה,
+    מתוך 42 דק׳" with "לתמלל את כל השיחה".
+  - On בקרוב, "N שיחות תומללו רק בחלקן · לבחור": those cut in the last 48
+    hours, to pick from ("לא צריך" sets them aside).
+  - The dialog says about how long it takes (by how fast the start went).
+    Over 15 minutes left, it adds that the phone will work hard and may
+    heat up and use battery, and offers "בזמן טעינה": a job that waits for
+    the charger (`WholeCallsJob`).
+  - Only the rest is transcribed: what's there stays, the speakers are
+    found again over the whole call, and the call is summarized again (its
+    open reminders replaced, as "לסכם מחדש").
+- **Tried on the emulator** (a 2:35 call, the limit at 2 minutes): cut at
+  1:59.5, summarized without the dentist asked for at 2:20; the rest, from
+  the call's page, brought it in; the dialog's long version (the length
+  set to 42 minutes); "בזמן טעינה" ran 25 seconds after the charger was
+  connected.
 
 ## What's being done now ("מה קורה עכשיו")
 
