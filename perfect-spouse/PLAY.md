@@ -74,7 +74,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "IFocus" (the ones before it, "EasyLife" and "שמתי לב", are kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.7), each earlier one in `release-notes-<version>.txt` |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.8), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -118,6 +118,15 @@ com.android.vending <apk>` (Play stays the installer).
 
 0.5 adds linking a family member to their contact; its release notes cover
 everything since 0.3, for the closed testers, who are still on 0.3.
+
+0.9.8 (19.10.2026), on top of 0.9.7: events and tasks are notified
+differently (an event that morning and an hour before; a task whose time
+was said, then and 15 minutes before; a task without one only if the user
+asks, "להזכיר לי"), with both leads in Settings and per item; voice makes
+a task or an event; and "עזרה": "איך…?" answered from the help (by the
+on-device model, once it's in), "קח אותי לשם", and tours of Settings and of
+a person's settings. Tried on the emulator (README: "Events and tasks,
+notified differently", "Help"). No new permissions.
 
 0.9.7 (19.10.2026), on top of 0.9.6: calls are transcribed only to their
 first 5 minutes by default (Settings → "שיחות", 2–30 minutes or all); the
