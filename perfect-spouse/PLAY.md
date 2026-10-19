@@ -74,7 +74,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "IFocus" (the ones before it, "EasyLife" and "שמתי לב", are kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.8), each earlier one in `release-notes-<version>.txt` |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.9), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -118,6 +118,14 @@ com.android.vending <apk>` (Play stays the installer).
 
 0.5 adds linking a family member to their contact; its release notes cover
 everything since 0.3, for the closed testers, who are still on 0.3.
+
+0.9.9 (19.10.2026), on top of 0.9.8: sharing with up to four groups — a
+task, an event, the shopping list or a list, picked ("לשתף עם…", or said),
+or taken by a group's rule — kept in step both ways through a sheet in the
+owner's Google Drive (README: "Sharing with groups"); joining by a QR code
+or a link. Needs the Drive API and the `drive.file` scope in the Cloud
+console ("For sharing groups" above). Tried by unit tests and the screens
+on the emulator; not yet on two phones. No new Android permissions.
 
 0.9.8 (19.10.2026), on top of 0.9.7: events and tasks are notified
 differently (an event that morning and an hour before; a task whose time
@@ -414,6 +422,20 @@ package name and the certificate.
   name copied.
 - Google says the app isn't verified (Advanced → continue).
 - The permission lasts 7 days, then Google asks again.
+
+**For sharing groups (0.9.9), in the same Cloud project:**
+1. **APIs & Services → Library** → "Google Drive API" → **Enable**.
+2. **Google Auth Platform → Data Access → Add or remove scopes** →
+   `.../auth/drive.file` ("See, edit, create and delete only the specific
+   Google Drive files you use with this app") → Update → **Save**. It's not
+   sensitive: no review of its own.
+3. Nothing in the app to change. To try it: two phones, two Google accounts
+   (test users while in Testing), both on 0.9.9.
+
+**Data safety for sharing:** what the user shares goes to their own Google
+Drive and to the members they invite, at their direction; nothing reaches
+us. Play counts a transfer the user starts, to people they choose, as not
+"shared"; the answers can stay.
 
 **For everyone: Google's review** (writing in a sheet worked on the S25 in
 Testing, 18.10.2026). The app's site is https://tpinchasi.github.io/ (repo

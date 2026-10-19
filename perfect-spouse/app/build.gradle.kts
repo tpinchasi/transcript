@@ -108,8 +108,8 @@ android {
         applicationId = "io.github.tpinchasi.perfectspouse"
         minSdk = 29
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.9.8"
+        versionCode = 18
+        versionName = "0.9.9"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             // 16 KB pages (Android 15+ devices may use them; Google Play asks for it).
@@ -199,6 +199,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // Signing up in a shared sheet: the user's permission from their Google account (GoogleAccess).
     implementation("com.google.android.gms:play-services-auth:22.0.0")
+    // Sharing groups' invitations as a QR code: drawn (ZXing), and scanned by
+    // Google Play services' own scanner, without the camera permission.
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")  // Android's org.json is stubbed out in unit tests
