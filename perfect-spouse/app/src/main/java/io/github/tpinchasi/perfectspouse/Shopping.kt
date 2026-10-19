@@ -91,7 +91,11 @@ object Shopping {
 
     @Synchronized
     private fun update(context: Context, change: (List<ShoppingItem>) -> List<ShoppingItem>): List<ShoppingItem> =
-        change(load(context)).also { write(context, it) }
+        change(load(context)).also {
+            write(context, it)
+            // Shared with a group: the others' list follows (Sharing).
+            Sharing.later(context)
+        }
 
     /** Something to add: its text, and the headline it was under. */
     data class Entry(val text: String, val section: String = "")

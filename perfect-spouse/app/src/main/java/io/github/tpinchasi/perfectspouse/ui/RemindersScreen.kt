@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Close
@@ -231,6 +232,7 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
     val t = item.task
     var snoozing by remember { mutableStateOf(askWhen && !t.event) }
     var leadPicking by remember { mutableStateOf(false) }
+    var sharingTask by remember { mutableStateOf(false) }
     val settings = remember { io.github.tpinchasi.perfectspouse.Settings.load(context) }
     // The heads-up before it: its own, or Settings'.
     val lead = t.lead ?: if (t.event) settings.eventLeadMinutes else settings.taskLeadMinutes
@@ -324,6 +326,12 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                     nav.tell(if (t.quiet) "נזכיר לך את האירוע" else "לא נזכיר לך את האירוע")
                     changed()
                 }
+                // With a sharing group (Sharing): picked here, or shared by its rule.
+                val groups = remember { io.github.tpinchasi.perfectspouse.Sharing.groups(context) }
+                if (groups.isNotEmpty() && !t.done) {
+                    val with = remember { io.github.tpinchasi.perfectspouse.Sharing.groupsOf(context, io.github.tpinchasi.perfectspouse.Sharing.taskRef(item.person, t.id)) }
+                    Action(Icons.Default.Group, if (with.isEmpty()) "לשתף עם…" else "משותף עם " + with.joinToString(", ") { "״${it.name}״" } + " · לשנות") { sharingTask = true }
+                }
                 Action(Icons.Default.EditCalendar, "לשנות מועד") { picking = true }
                 if (!t.event && !t.done) Action(Icons.Default.Repeat, rule?.let { "חוזר " + it.text + " · לשנות" } ?: "לחזור על התזכורת") { repeating = true }
                 // In the calendar: it follows the event (CalendarSync); taken out, it isn't added again.
@@ -381,6 +389,7 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
             }
         }
     }
+    if (sharingTask) ShareWithSheet(io.github.tpinchasi.perfectspouse.Sharing.taskRef(item.person, t.id), t.what) { sharingTask = false; onDismiss() }
     if (picking) {
         DueTimePicker(t.at ?: t.due, onDismiss = { picking = false }) { at ->
             picking = false

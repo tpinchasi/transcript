@@ -63,6 +63,8 @@ class Nav(
     /** A family member's page (Family). */
     fun family(name: String) = push("family", name)
     fun settings() = push("settings")
+    /** A sharing group (SharingGroupScreen). */
+    fun sharingGroup(id: String) = push("sharingGroup", id)
     /** The help: questions, answers, tours (HelpScreen). */
     fun help() = push("help")
     /** A person's settings as a screen of their own (the sheet's, for the guides). */

@@ -114,8 +114,10 @@ object Reminders {
         }
         wanted.forEach { (id, at) -> set(at, alarm(context, chat, id, PendingIntent.FLAG_UPDATE_CURRENT)!!) }
         ahead.forEach { (id, at) -> set(at, alarm(context, chat, id, PendingIntent.FLAG_UPDATE_CURRENT, ahead = true)!!) }
-        // Their events in the user's calendar, if they go there, follow too.
+        // Their events in the user's calendar, if they go there, follow too;
+        // and what's shared with a group (Sharing).
         CalendarSync.later(context, chat)
+        Sharing.later(context)
     }
 
     /** "בעוד שעה", "בעוד שעתיים", "בעוד 15 דק׳". */
@@ -139,6 +141,8 @@ object Reminders {
      *  `via` from Chats.via. */
     fun origin(chat: String, task: ChatTask, via: String): String = when {
         chat == SELF -> "תזכורת שלך"
+        // Shared in a group (Sharing): the group, and who added it.
+        task.source.startsWith("share:") -> Dates.bidi(chat) + task.source.removePrefix("share:").takeIf { it.isNotBlank() }?.let { " · " + Dates.bidi(it) }.orEmpty()
         else -> Dates.bidi(chat) + " · " + if (task.source == MANUAL) "תזכורת שלך" else "$via ${Dates.day(task.from)}"
     }
 

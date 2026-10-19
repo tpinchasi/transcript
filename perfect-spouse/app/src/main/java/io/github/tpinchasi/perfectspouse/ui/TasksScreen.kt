@@ -256,6 +256,7 @@ fun ListScreen(id: Long) {
         BackScreen(null) { }
         return
     }
+    var sharingList by remember { mutableStateOf(false) }
     fun add() {
         val lines = adding.split('\n', ',').map { it.trim() }.filter { it.isNotEmpty() }
         if (lines.isEmpty()) return
@@ -263,10 +264,12 @@ fun ListScreen(id: Long) {
         adding = ""
         changed()
     }
+    if (sharingList) ShareWithSheet(io.github.tpinchasi.perfectspouse.Sharing.listRef(l.id), l.name) { sharingList = false }
     BackScreen(l.name, actions = {
         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "עוד") }
         DropdownMenu(menu, { menu = false }) {
             DropdownMenuItem(text = { Text("לשנות את השם ומה נכנס אליה") }, onClick = { menu = false; renaming = true })
+            DropdownMenuItem(text = { Text("לשתף עם…") }, onClick = { menu = false; sharingList = true })
         }
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp)) {

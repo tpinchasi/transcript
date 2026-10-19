@@ -26,14 +26,17 @@ import kotlin.coroutines.resumeWithException
 object GoogleAccess {
     private fun prefs(context: Context) = context.getSharedPreferences("google", Context.MODE_PRIVATE)
 
-    private val scopes = listOf(Scope(GoogleSheets.SCOPE))
+    /** For sharing (Sharing): the sheets, and the Drive files the app makes
+     *  itself (to create a group's sheet and share it), nothing else in Drive. */
+    const val DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"
+    val SHARING = listOf(GoogleSheets.SCOPE, DRIVE_FILE)
 
     /** The account that gave it, if it was given. */
     fun account(context: Context): String? = prefs(context).getString("account", null)
 
     /** Google's answer: a token, or `pendingIntent` for its screens, to show (then `fromIntent`). */
-    suspend fun authorize(context: Context): AuthorizationResult =
-        Identity.getAuthorizationClient(context).authorize(AuthorizationRequest.builder().setRequestedScopes(scopes).build()).await()
+    suspend fun authorize(context: Context, wanted: List<String> = listOf(GoogleSheets.SCOPE)): AuthorizationResult =
+        Identity.getAuthorizationClient(context).authorize(AuthorizationRequest.builder().setRequestedScopes(wanted.map { Scope(it) }).build()).await()
 
     /** After Google's screens: their answer (throws if the user said no or backed out). */
     fun fromIntent(context: Context, data: Intent?): AuthorizationResult =
@@ -54,7 +57,7 @@ object GoogleAccess {
         val email = account(context)
         if (email != null) runCatching {
             Identity.getAuthorizationClient(context)
-                .revokeAccess(RevokeAccessRequest.builder().setAccount(Account(email, "com.google")).setScopes(scopes).build()).await()
+                .revokeAccess(RevokeAccessRequest.builder().setAccount(Account(email, "com.google")).setScopes(SHARING.map { Scope(it) }).build()).await()
         }
         prefs(context).edit().clear().apply()
     }

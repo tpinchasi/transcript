@@ -78,6 +78,14 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
+            <!-- An invitation to a sharing group (Sharing.inviteLink): opens here, the site
+                 verified as the app's (assetlinks.json on tpinchasi.github.io). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="tpinchasi.github.io" android:pathPrefix="/join" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -133,6 +141,12 @@
         <!-- Summarizes a person's WhatsApp messages once they go quiet. -->
         <service
             android:name=".ChatSummaryJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- What's shared with groups, synced every 15 minutes (Sharing). -->
+        <service
+            android:name=".SharingJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 

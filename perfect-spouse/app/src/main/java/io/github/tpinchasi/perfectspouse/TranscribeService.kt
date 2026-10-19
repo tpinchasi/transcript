@@ -746,6 +746,7 @@ class TranscribeService : Service() {
         )
         // "רק סיכומים", "בלי התראות": no reminders from them.
         val tasks = if (profile.noReminders) emptyList() else kept
+        val had = Chats.load(this, name)?.tasks.orEmpty().map { it.id }.toSet()
         Chats.saveSummary(
             this, name,
             ChatSummary(text, r.model, r.ms, r.passes, messages.first().time, messages.last().time, messages.size, r.loadMs),
@@ -753,6 +754,8 @@ class TranscribeService : Service() {
             Chats.parseNotes(r.text),
             family.flatMap { it.names }.toSet(),
         )
+        // New ones a sharing group's rule takes: shared with it (Sharing).
+        Sharing.assign(this, s, name, Chats.load(this, name)?.tasks.orEmpty().filter { it.id !in had })
         notifyChatDone(name, changes)
     }
 
@@ -947,7 +950,9 @@ class TranscribeService : Service() {
             val latest = Store.load(this, recording) ?: transcript
             val shown = if (found.isEmpty()) text else Watch.summaryText(found) + "\n\n" + text
             Store.save(this, recording, latest.copy(summary = Summary(shown, r.model, r.ms, r.passes)))
+            val had = Chats.load(this, contact)?.tasks.orEmpty().map { it.id }.toSet()
             Chats.saveCallReminders(this, contact, recording, tasks, Chats.parseNotes(r.text))
+            Sharing.assign(this, s, contact, Chats.load(this, contact)?.tasks.orEmpty().filter { it.id !in had })
         } catch (e: CancellationException) {
             Log.i(TAG, "summary cancelled ${recording.fileName}")
         } catch (e: Throwable) {

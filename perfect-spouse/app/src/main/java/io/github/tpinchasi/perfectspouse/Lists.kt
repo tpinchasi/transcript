@@ -52,6 +52,8 @@ object Lists {
         val tmp = File(file(context).path + ".tmp")
         tmp.writeText(a.toString())
         tmp.renameTo(file(context))
+        // A list shared with a group: the others' follows (Sharing).
+        Sharing.later(context)
     }
 
     @Synchronized

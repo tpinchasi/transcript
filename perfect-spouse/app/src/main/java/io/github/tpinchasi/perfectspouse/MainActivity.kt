@@ -144,6 +144,12 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // What's shared with groups, fresh when the app is opened.
+        Sharing.later(this)
+    }
+
     private fun handle(intent: Intent?) {
         intent ?: return
         if (intent.getBooleanExtra(EXTRA_TRANSCRIBE_PENDING, false)) runCatching { NewRecordingJob.enqueuePending(this) }
@@ -178,6 +184,8 @@ private fun App(pending: MutableState<Intent?>) {
     var sharedCall by remember { mutableStateOf<Intent?>(null) }
     /** A picture, document, link or text, shared into the app (SharedFiles). */
     var sharedFile by remember { mutableStateOf<Intent?>(null) }
+    /** An invitation to a sharing group, opened (its link) or scanned (Sharing). */
+    var joining by remember { mutableStateOf<Sharing.Invite?>(null) }
     /** Recording a voice reminder (VoiceReminderSheet); `voiceList`: things for the shopping list. */
     var voice by remember { mutableStateOf(false) }
     var voiceList by remember { mutableStateOf(false) }
@@ -187,7 +195,9 @@ private fun App(pending: MutableState<Intent?>) {
     // A notification was tapped, or something was shared.
     pending.value?.let { intent ->
         pending.value = null
-        if (SharedCalls.isShare(intent)) sharedCall = intent
+        val invite = intent.takeIf { it.action == Intent.ACTION_VIEW }?.dataString?.let(Sharing::invite)
+        if (invite != null) joining = invite
+        else if (SharedCalls.isShare(intent)) sharedCall = intent
         else if (SharedFiles.isFiles(intent)) sharedFile = intent
         else if (ChatImport.isShare(intent)) shared = intent
         if (intent.getBooleanExtra(MainActivity.EXTRA_VOICE_REMINDER, false)) {
@@ -234,6 +244,7 @@ private fun App(pending: MutableState<Intent?>) {
         shared?.let { ImportSheet(it, onOther = { sharedFile = it; shared = null }) { shared = null } }
         sharedFile?.let { SharedFileSheet(it) { sharedFile = null } }
         sharedCall?.let { SharedCallSheet(it) { sharedCall = null } }
+        joining?.let { JoinSheet(it) { joining = null } }
         if (voice) VoiceReminderSheet(list = voiceList, fromTasks = voiceFromTasks) { voice = false }
         val top = stack.lastOrNull()?.split(Nav.SEP)
         if (top != null) {
@@ -246,6 +257,7 @@ private fun App(pending: MutableState<Intent?>) {
                     "family" -> FamilyScreen(top[1])
                     "settings" -> SettingsScreen()
                     "help" -> HelpScreen()
+                    "sharingGroup" -> SharingGroupScreen(top[1])
                     "personSettings" -> PersonSettingsScreen(top[1])
                     "fix" -> FixScreen(SetupStep.valueOf(top[1]))
                     "work" -> WorkScreen()

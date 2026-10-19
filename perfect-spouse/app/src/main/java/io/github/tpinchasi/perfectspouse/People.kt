@@ -175,7 +175,7 @@ object People {
 
     /** People with something saved who aren't followed any more. */
     fun unfollowed(context: Context, settings: Settings): List<String> =
-        Chats.all(context).filter { !it.service && it.name != Reminders.SELF && it.name !in settings.autoContacts && (it.tasks.isNotEmpty() || it.summaries.isNotEmpty()) }.map { it.name }
+        Chats.all(context).filter { !it.service && it.name != Reminders.SELF && !Sharing.isChat(it.name) && it.name !in settings.autoContacts && (it.tasks.isNotEmpty() || it.summaries.isNotEmpty()) }.map { it.name }
 
     /** Recent callers not followed yet, most calls first (suggestions). */
     fun frequentCallers(context: Context, settings: Settings, days: Int = 14): List<Pair<String, Int>> {
@@ -249,11 +249,12 @@ object People {
     /** Everything, for everyone ("למחוק את כל המידע"); the models stay. */
     fun deleteAll(context: Context) {
         WhatsAppLink.forget(context)
+        SharingJob.cancel(context)
         Chats.all(context).forEach { Chats.delete(context, it.name); ChatSummaryJob.cancel(context, it.name) }
         File(context.filesDir, "transcripts").deleteRecursively()
         File(context.filesDir, "voice.json").delete()
         dropKeptMessages(context)
-        listOf("settings", "profiles", "whatsapp_seen", "whatsapp_groups", "sms_seen", "email_seen", "health", "backlog", "onboarding", "calendar", "google", "cutCalls", "hints").forEach {
+        listOf("settings", "profiles", "whatsapp_seen", "whatsapp_groups", "sms_seen", "email_seen", "health", "backlog", "onboarding", "calendar", "google", "cutCalls", "hints", "sharing").forEach {
             context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply()
         }
     }

@@ -139,6 +139,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         NewRecordingJob.schedule(context)
         Reminders.rescheduleAll(context)
+        if (Sharing.groups(context).isNotEmpty()) SharingJob.schedule(context)
         WhatsAppLink.start(context)
         if (Models.replacing(context)) runCatching { Models.ensureDownloads(context) }
     }

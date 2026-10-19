@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Group
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,9 +84,12 @@ fun ShoppingScreen(onVoice: () -> Unit) {
         changed()
     }
     val bought = items.count { it.bought != null }
+    var sharing by remember { mutableStateOf(false) }
 
     BackScreen("רשימת קניות", actions = {
         IconButton(onClick = onVoice) { Icon(Icons.Default.Mic, "להוסיף בקול") }
+        // One live list with a group (Sharing), rather than sent each time.
+        IconButton(onClick = { sharing = true }) { Icon(Icons.Default.Group, "לשתף את הרשימה עם…") }
         IconButton(onClick = {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Shopping.text(items))
             runCatching { context.startActivity(Intent.createChooser(send, "לשלוח את הרשימה")) }
@@ -142,6 +147,7 @@ fun ShoppingScreen(onVoice: () -> Unit) {
             if (items.isNotEmpty()) item { SmallNoteRow("החלקה הצידה מוחקת פריט.") }
         }
     }
+    if (sharing) ShareWithSheet(io.github.tpinchasi.perfectspouse.Sharing.SHOPPING, "רשימת קניות") { sharing = false }
 }
 
 @Composable

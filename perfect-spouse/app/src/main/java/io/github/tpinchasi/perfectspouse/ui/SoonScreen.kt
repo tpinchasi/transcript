@@ -84,6 +84,8 @@ private data class SoonData(
     val offerVoice: Boolean = false,
     /** Calls of the last 48 hours only partly transcribed (Settings.callMinutes): their rest, offered. */
     val cutCalls: List<CutCalls.Call> = emptyList(),
+    /** Invitations to sharing groups, in messages (chat → invitation). */
+    val invites: List<Pair<String, io.github.tpinchasi.perfectspouse.Sharing.Invite>> = emptyList(),
     val tourSeen: Boolean = true,
     val loaded: Boolean = false,
 )
@@ -127,6 +129,7 @@ private fun load(context: android.content.Context): SoonData {
             People.news(context, since = now - 7 * DAY_MS).any { it is People.Entry.Call && it.transcript?.speakers?.any { s -> s.startsWith("Speaker ") } == true },
         tourSeen = context.getSharedPreferences("onboarding", 0).getBoolean("tourSeen", false),
         cutCalls = runCatching { CutCalls.offered(context) }.getOrDefault(emptyList()),
+        invites = runCatching { io.github.tpinchasi.perfectspouse.Sharing.pendingInvites(context) }.getOrDefault(emptyList()),
         loaded = true,
     )
 }
@@ -175,6 +178,7 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
     var sheet by remember { mutableStateOf<People.Item?>(null) }
     var recordVoice by remember { mutableStateOf(false) }
     var cutOpen by remember { mutableStateOf(false) }
+    var joining by remember { mutableStateOf<io.github.tpinchasi.perfectspouse.Sharing.Invite?>(null) }
     // On their way already: not offered.
     val cutCalls = data.cutCalls.filter { it.recording.id !in queue && running?.recordingId != it.recording.id }
     val first = data.loaded && data.people == 0
@@ -223,6 +227,15 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
                 Dates.plural(data.waitingForModel, "סיכום אחד מחכה להורדה", "2 סיכומים מחכים להורדה", "{n} סיכומים מחכים להורדה"),
                 "לפרטים", { nav.work() }, Modifier.padding(horizontal = 20.dp),
             )
+        }
+        // Someone invited the user to share (a link in their message).
+        data.invites.firstOrNull()?.let { (chat, invite) ->
+            item {
+                QuietLine(
+                    Dates.bidi(chat) + " הזמין/ה אותך לרשימה המשותפת ״${invite.name.ifBlank { "שיתוף" }}״",
+                    "להצטרף", { joining = invite }, Modifier.padding(horizontal = 20.dp),
+                )
+            }
         }
         if (cutCalls.isNotEmpty()) item {
             QuietLine(
@@ -299,6 +312,7 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
     }
     sheet?.let { ReminderSheet(it, onDismiss = { sheet = null }) }
     if (recordVoice) VoiceRecordDialog { recordVoice = false }
+    joining?.let { JoinSheet(it) { joining = null; Jobs.changes.value++ } }
     if (cutOpen) WholeCallsDialog(cutCalls, onDismiss = { cutOpen = false }) {
         CutCalls.setAside(context, cutCalls)
         Jobs.changes.value++

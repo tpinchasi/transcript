@@ -219,6 +219,9 @@ fun SettingsScreen() {
                 )
             }
 
+            SectionTitle("שיתוף", Modifier.spot("settings:sharing"))
+            SharingSection()
+
             SectionTitle("יומן", Modifier.spot("settings:calendar"))
             CalendarDefault()
 

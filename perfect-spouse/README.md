@@ -1207,6 +1207,46 @@ Calls were read from Samsung's recorder only. Now (`Recorders.kt`,
   runs Google's software, so those formats come from what's published
   (ROADMAP §9).
 
+## Sharing with groups (Settings → "שיתוף")
+
+Asked for (19.10.2026): tasks, events and lists shared between people — a
+partner, the family — kept in step both ways, with no server of ours.
+- **Up to four groups** (`Sharing.MAX_GROUPS`), each a sheet in the owner's
+  Google Drive, made by the app (`SharedSheets.create`: tabs "items",
+  "members", and "מה זה" saying what it is). The owner's permission is for
+  the sheets and for the Drive files the app itself creates (`drive.file`,
+  not sensitive); a member's, for the sheets.
+- **What's shared:** what the user picks — "לשתף עם…" on a task or an
+  event's sheet, the shopping list's share button, a list's menu, or by
+  voice ("…ושתף עם הבית", `Sharing.said`) — and what a group's rule takes
+  ("מה משותף מעצמו", in the user's words): new tasks and events from
+  summaries are put to the summary model with the groups' rules
+  (`Sharing.assign`). What others share comes in as the group's tasks (the
+  chat "<name> · משותף", not listed among the people; its rows say who
+  added them), into the shopping list, or into a list of the same name.
+- **Syncing** (`Sharing.sync`): after a change to a task, a list or the
+  shopping list (a few seconds later), when the app is opened, and every 15
+  minutes with a network (`SharingJob`). Three-way (`Sharing.plan`): each
+  row against how it was at the last sync; the side that changed wins; both,
+  the sheet's, but done stays done; deleted anywhere, or no longer shared,
+  deleted everywhere. Without push from a server, a change takes up to a
+  quarter of an hour to show on the other phone, unless it's opened.
+- **Joining:** the owner's "להזמין" opens the sheet to anyone with its link
+  for two days and shows a QR code and the link (`Sharing.inviteLink`:
+  `tpinchasi.github.io/join/#g=…&n=…&f=…`). The other phone scans it
+  ("להצטרף בסריקה", Google Play services' scanner, no camera permission),
+  opens the link (an app link: the site's `.well-known/assetlinks.json`), or
+  sees it in a message from someone followed ("…הזמין/ה אותך · להצטרף" on
+  בקרוב). Joining writes the member into the sheet; the owner's next sync
+  shares the sheet with that account (no email from Google), and closes the
+  link once its two days are up.
+- **Leaving** deletes what came from the group here; the owner's "למחוק את
+  הקבוצה" moves the sheet to Drive's trash.
+- **Tried:** the merge, rows, invitations, the rule's answer and "שתף עם"
+  by unit tests; the screens on the emulator (no Google account there: the
+  join stops at Google's sign-in, and a sync says Google must be approved
+  again, with "לאשר את Google"). Not yet: two phones with two accounts.
+
 ## Events and tasks, notified differently
 
 Asked for (19.10.2026): they serve different ends. An event comes with a
