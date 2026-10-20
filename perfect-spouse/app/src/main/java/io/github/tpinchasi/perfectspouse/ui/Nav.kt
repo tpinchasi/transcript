@@ -9,8 +9,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** The three tabs, right to left: היום · תזכורות · אנשים. */
-enum class Tab(val label: String) { TODAY("היום"), REMINDERS("תזכורות"), PEOPLE("אנשים") }
+/** The tabs, right to left: היום · תזכורות · קניות · אנשים. */
+/** The three tabs (the designer's, 17.10.2026): what has a day and a time,
+ *  by day; the people followed; what has none, with the fixed lists. All
+ *  reminders, and the shopping list, open from them. */
+enum class Tab(val label: String) { SOON("בקרוב"), PEOPLE("אנשים"), TASKS("משימות") }
 
 /**
  * Where the user is: a tab, and screens opened on top of it (a person, a
@@ -24,8 +27,31 @@ class Nav(
     private val snackbar: SnackbarHostState,
     private val scope: CoroutineScope,
 ) {
+    /** A task to ask when to remind of, as RemindersScreen shows it (from
+     *  "להזכיר לי" on the notification that told of it). */
+    val ask: MutableState<Long?> = androidx.compose.runtime.mutableStateOf(null)
+
+    /** The short tour, at its step (Tour); null when it's not on. */
+    val tour: MutableState<Int?> = androidx.compose.runtime.mutableStateOf(null)
+
+    /** Starts the short tour, from בקרוב. */
+    fun startTour() {
+        home(Tab.SOON)
+        tour.value = 0
+    }
+
+    /** A guide over the screens, under way (Guide.kt): "קח אותי לשם", a tour. */
+    val guide: MutableState<Guide?> = androidx.compose.runtime.mutableStateOf(null)
+
     private fun push(kind: String, vararg args: String) {
         stack += (listOf(kind) + args).joinToString(SEP)
+    }
+
+    /** That screen, unless it's the one shown already (a guide's steps go
+     *  where they light, and most are on the same screen). */
+    fun show(kind: String, vararg args: String) {
+        val key = (listOf(kind) + args).joinToString(SEP)
+        if (stack.lastOrNull() != key) stack += key
     }
 
     fun person(name: String) = push("person", name)
@@ -34,8 +60,28 @@ class Nav(
     /** A WhatsApp summary of `name`'s, by its end time (0: the newest). */
     fun messages(name: String, to: Long) = push("messages", name, to.toString())
     fun about(name: String) = push("about", name)
+    /** A family member's page (Family). */
+    fun family(name: String) = push("family", name)
     fun settings() = push("settings")
+    /** A sharing group (SharingGroupScreen). */
+    fun sharingGroup(id: String) = push("sharingGroup", id)
+    /** The help: questions, answers, tours (HelpScreen). */
+    fun help() = push("help")
+    /** A person's settings as a screen of their own (the sheet's, for the guides). */
+    fun personSettings(name: String) = push("personSettings", name)
     fun fix(step: SetupStep) = push("fix", step.name)
+    /** "מה קורה עכשיו": the job being done and the queue (WorkScreen). */
+    fun work() = push("work")
+    /** Every reminder and event, past ones too (RemindersScreen). */
+    fun reminders() = push("reminders")
+    /** The shopping list (ShoppingScreen). */
+    fun shopping() = push("shopping")
+    /** A fixed list of the user's own (Lists). */
+    fun list(id: Long) = push("list", id.toString())
+    /** Tasks ticked off. */
+    fun doneTasks() = push("done")
+    /** Choosing the people to follow (from first start's "להגדיר עכשיו"). */
+    fun choosePeople() = push("choose")
 
     fun back(): Boolean {
         if (stack.isEmpty()) return false

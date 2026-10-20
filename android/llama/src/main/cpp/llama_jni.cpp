@@ -118,6 +118,44 @@ Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeLoad(JNIEnv *env, 
     return reinterpret_cast<jlong>(m);
 }
 
+// Like nativeLoad, but only the first `copy_layers` layers' weights are
+// copied into the CPU's own layout (its first extra buffer type, as a
+// default load picks: KleidiAI's here); the rest are used from the mapped
+// file, which Android can drop and read again rather than kill other apps.
+// For phones too short of memory for the whole copy (perfect-spouse
+// ROADMAP.md §8). The names are Gemma 4's matrices.
+JNIEXPORT jlong JNICALL
+Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeLoadCopying(JNIEnv *env, jclass, jstring path, jint copy_layers) {
+    const char *p = env->GetStringUTFChars(path, nullptr);
+    llama_model_params params = llama_model_default_params();
+    params.n_gpu_layers = 0;
+    params.use_extra_bufts = false;  // nothing copied but what's below
+
+    ggml_backend_buffer_type_t copy = nullptr;
+    if (ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) {
+        auto get = reinterpret_cast<ggml_backend_dev_get_extra_bufts_t>(
+                ggml_backend_reg_get_proc_address(ggml_backend_dev_backend_reg(cpu), "ggml_backend_dev_get_extra_bufts"));
+        if (ggml_backend_buffer_type_t *bufts = get ? get(cpu) : nullptr) copy = bufts[0];
+    }
+    std::string pattern;
+    std::vector<llama_model_tensor_buft_override> overrides;
+    if (copy && copy_layers > 0) {
+        std::string layers;
+        for (int i = 0; i < copy_layers; i++) layers += (i ? "|" : "") + std::to_string(i);
+        pattern = "^blk\\.(" + layers + ")\\.(attn_(q|k|v|output)|ffn_(gate|up|down)|inp_gate|proj)\\.weight$";
+        overrides.push_back({pattern.c_str(), copy});
+        overrides.push_back({nullptr, nullptr});
+        params.tensor_buft_overrides = overrides.data();
+    }
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "loading with %d layers copied (%s)",
+                        copy ? std::max(0, static_cast<int>(copy_layers)) : 0, copy ? ggml_backend_buft_name(copy) : "nothing to copy into");
+    llama_model *model = llama_model_load_from_file(p, params);
+    env->ReleaseStringUTFChars(path, p);
+    if (!model) return 0;
+    auto *m = new Model{model, common_chat_templates_init(model, "")};
+    return reinterpret_cast<jlong>(m);
+}
+
 JNIEXPORT void JNICALL
 Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeFree(JNIEnv *, jclass, jlong handle) {
     auto *m = reinterpret_cast<Model *>(handle);
@@ -231,8 +269,9 @@ static jbyteArray chat(JNIEnv *env, Model *m, jbyteArray system, jbyteArray user
 
     llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
     // Hebrew (and Latin) only: Gemma slipped Arabic words into Hebrew summaries
-    // ("מواعד רכבת"), however the prompt asked. Not for pictures: they're copied as written.
-    if (m->hebrew_only && !rgb) {
+    // ("מواعד רכבת"), however the prompt asked, and into Hebrew text it copied
+    // from pictures with the 8-bit vision part.
+    if (m->hebrew_only) {
         const auto &foreign = foreign_tokens(m);
         llama_sampler_chain_add(sampler, llama_sampler_init_logit_bias(
             llama_vocab_n_tokens(vocab), static_cast<int32_t>(foreign.size()), foreign.data()));

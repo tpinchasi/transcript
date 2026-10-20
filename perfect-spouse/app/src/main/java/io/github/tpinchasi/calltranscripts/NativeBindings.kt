@@ -62,6 +62,18 @@ object WhisperLib {
         beamSize: Int,
         listener: ProgressListener?,
     ): ByteArray?
+
+    /** As nativeTranscribe, with the encoder over `audioCtx` (50 per second)
+     *  rather than the whole 30 seconds: for a short recording. */
+    @JvmStatic external fun nativeTranscribeWindow(
+        handle: Long,
+        samples: FloatArray,
+        language: String?,
+        threads: Int,
+        beamSize: Int,
+        audioCtx: Int,
+        listener: ProgressListener?,
+    ): ByteArray?
 }
 
 /** sherpa-onnx speaker identification (diarize_jni.cpp). */

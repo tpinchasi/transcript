@@ -81,14 +81,23 @@ class MessageListener : NotificationListenerService() {
         super.onListenerDisconnected()
         if (connected === this) connected = null
         if (Settings.load(this).anyAuto && !Health.ok(this, Health.Item.WHATSAPP)) {
-            Health.notifyProblem(this, Health.Item.WHATSAPP, "ההודעות מוואטסאפ ומ-SMS לא מגיעות", "לגעת כדי לתקן — לוקח חצי דקה")
+            Health.notifyProblem(this, Health.Item.WHATSAPP, "ההודעות מוואטסאפ, SMS ומייל לא מגיעות", "ללחוץ כדי לאפשר שוב — לוקח חצי דקה")
         }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName !in PACKAGES && sbn.packageName !in Sms.PACKAGES) return
+        // The Phone app's call going on (not WhatsApp's): who it's with (PhoneCalls).
+        if (sbn.notification.category == Notification.CATEGORY_CALL && sbn.packageName !in PACKAGES) {
+            runCatching { PhoneCalls.saw(this, sbn) }
+            return
+        }
+        if (sbn.packageName !in PACKAGES && sbn.packageName !in Sms.PACKAGES && sbn.packageName !in Mail.PACKAGES) return
         try {
-            if (sbn.packageName in Sms.PACKAGES) handleSms(sbn) else handle(sbn)
+            when (sbn.packageName) {
+                in Sms.PACKAGES -> handleSms(sbn)
+                in Mail.PACKAGES -> handleMail(sbn)
+                else -> handle(sbn)
+            }
         } catch (e: Exception) {
             Log.e(TAG, "couldn't read a notification", e)
         }
@@ -161,6 +170,39 @@ class MessageListener : NotificationListenerService() {
         Chats.load(this, name)?.let { ChatSummaryJob.messagesArrived(this, it, if (service) SERVICE_QUIET_MS else ChatSummaryJob.QUIET_MS) }
     }
 
+    /**
+     * An email (Mail.kt): from someone followed, into their timeline, with
+     * their messages; from anyone else, only an appointment, a payment or a
+     * deadline, into the sender's own list, as a service's SMS. Blocked
+     * senders (by name) aren't read.
+     */
+    private fun handleMail(sbn: StatusBarNotification) {
+        val mail = Mail.read(sbn) ?: return
+        val settings = Settings.load(this)
+        val person = settings.contactFor(mail.sender)
+        // The name, to follow them by from "להוסיף".
+        if (person == null) Chats.emailSaw(this, mail.sender)
+        val message = ChatMessage(mail.time, mail.sender, mail.text, email = true)
+        // What was decided, never what the email says.
+        val added = when {
+            person != null -> Chats.add(this, person, false, listOf(message))
+            !settings.emailReminders || mail.sender in settings.ignoredSenders -> {
+                Log.i(TAG, "email: reminders from emails off, or the sender blocked")
+                return
+            }
+            Sms.isAd(mail.text) || !Mail.worthReading(mail) -> {
+                Log.i(TAG, "email: nothing to remind of")
+                return
+            }
+            else -> Chats.add(this, mail.sender, false, listOf(message), service = true)
+        }
+        Log.i(TAG, "email: ${added.size} saved" + if (person != null) " (followed)" else " (a service)")
+        if (added.isEmpty()) return
+        Jobs.changes.value++
+        val name = person ?: mail.sender
+        Chats.load(this, name)?.let { ChatSummaryJob.messagesArrived(this, it, if (person == null) SERVICE_QUIET_MS else ChatSummaryJob.QUIET_MS) }
+    }
+
     private fun handle(sbn: StatusBarNotification) {
         val n = sbn.notification
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
@@ -210,7 +252,7 @@ class MessageListener : NotificationListenerService() {
         if (added.any { it.voice != null || it.media != null } && !WhatsAppFolder.canRead(this)) {
             Health.notifyProblem(
                 this, Health.Item.FILES, "הודעה קולית ממתינה",
-                "כדי לשמוע אותה (ולקרוא תמונות ומסמכים) צריך לאשר גישה לקבצים.",
+                "כדי לשמוע אותה (ולקרוא תמונות ומסמכים) צריך לאפשר גישה לקבצים.",
             )
         }
         if (settings.whatsAppAutoSummary) {

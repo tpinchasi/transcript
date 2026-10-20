@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -56,7 +57,9 @@ import io.github.tpinchasi.perfectspouse.ChatMessage
 import io.github.tpinchasi.perfectspouse.Chats
 import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.Health
+import io.github.tpinchasi.perfectspouse.GoogleSheets
 import io.github.tpinchasi.perfectspouse.Jobs
+import io.github.tpinchasi.perfectspouse.Links
 import io.github.tpinchasi.perfectspouse.MediaNote
 import io.github.tpinchasi.perfectspouse.MyVoice
 import io.github.tpinchasi.perfectspouse.People
@@ -79,6 +82,8 @@ fun MessagesScreen(name: String, to: Long) {
     val summary = chat?.summaries?.let { list -> if (to == 0L) null else list.firstOrNull { it.to == to } ?: list.lastOrNull { it.to <= to } }
     var showMessages by rememberSaveable { mutableStateOf(to == 0L) }
     var sheet by remember { mutableStateOf<People.Item?>(null) }
+    /** A linked sheet of turns, to sign up in (SignUpSheet). */
+    var signUp by remember { mutableStateOf<ChatMessage?>(null) }
 
     // Voice messages: the one playing, if any.
     var playing by remember { mutableStateOf<String?>(null) }
@@ -102,9 +107,10 @@ fun MessagesScreen(name: String, to: Long) {
             TopAppBar(
                 title = {
                     val c = chat
-                    val sms = c != null && (c.service || c.messages.isNotEmpty() && c.messages.all { it.sms })
-                    val mixed = c != null && !sms && c.messages.any { it.sms }
-                    Text((if (sms) "SMS · " else if (mixed) "הודעות · " else "וואטסאפ · ") + Dates.bidi(name), maxLines = 1)
+                    val email = c != null && c.messages.isNotEmpty() && c.messages.all { it.email }
+                    val sms = c != null && !email && (c.service && c.messages.none { it.email } || c.messages.isNotEmpty() && c.messages.all { it.sms })
+                    val mixed = c != null && !sms && !email && c.messages.any { it.sms || it.email }
+                    Text((if (email) "מייל · " else if (sms) "SMS · " else if (mixed) "הודעות · " else "וואטסאפ · ") + Dates.bidi(name), maxLines = 1)
                 },
                 navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "חזרה") } },
             )
@@ -128,7 +134,7 @@ fun MessagesScreen(name: String, to: Long) {
                 }
                 val todo = tasks.filter { !it.event && Chats.eventOf(it, c.tasks) == null }
                 if (todo.isNotEmpty()) {
-                    item { SectionTitle("תזכורות") }
+                    item { SectionTitle("לעשות") }
                     items(todo, key = { "t${it.id}" }) { t ->
                         ReminderRow(People.Item(name, t, Chats.via(chat, t)), owner, { on -> markDone(context, nav, name, t, on) }, { sheet = People.Item(name, t, Chats.via(chat, t)) }, showPerson = false)
                     }
@@ -169,17 +175,18 @@ fun MessagesScreen(name: String, to: Long) {
             }
             if (showMessages) {
                 items(messages.asReversed(), key = { m -> "m" + m.time + m.sender + m.text.hashCode() }) { m ->
-                    MessageView(m, refresh, playing = playing != null && playing == m.voice?.file, onPlay = ::play)
+                    MessageView(m, refresh, playing = playing != null && playing == m.voice?.file, onPlay = ::play, onSignUp = { signUp = m })
                     HorizontalDivider(Modifier.padding(top = 8.dp))
                 }
             }
         }
     }
     sheet?.let { ReminderSheet(it) { sheet = null } }
+    signUp?.let { SignUpSheet(name, it) { signUp = null } }
 }
 
 @Composable
-private fun MessageView(m: ChatMessage, refresh: Int, playing: Boolean, onPlay: (String) -> Unit) {
+private fun MessageView(m: ChatMessage, refresh: Int, playing: Boolean, onPlay: (String) -> Unit, onSignUp: () -> Unit) {
     val nav = LocalNav.current
     val context = LocalContext.current
     val canRead = remember(refresh) { Health.ok(context, Health.Item.FILES) }
@@ -191,15 +198,22 @@ private fun MessageView(m: ChatMessage, refresh: Int, playing: Boolean, onPlay: 
         }
         val needFiles: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SmallNote("כדי לשמוע ולקרוא קבצים צריך לאשר גישה לקבצים.")
-                TextButton(onClick = { nav.fix(SetupStep.FILES) }) { Text("לאשר") }
+                SmallNote("כדי לשמוע ולקרוא קבצים צריך לאפשר גישה לקבצים.")
+                TextButton(onClick = { nav.fix(SetupStep.FILES) }) { Text("לאפשר") }
             }
         }
         m.media?.let { d ->
+            // A link's message: its words, then what's in the document.
+            if (d.isLink) Text(m.text, style = MaterialTheme.typography.bodyLarge)
             MediaView(d)
+            // A linked sheet one can write in: signing up (a turn, something to bring).
+            if (d.isLink && d.text != null && GoogleSheets.id(d.source.orEmpty()) != null) {
+                TextButton(onClick = onSignUp) { Text(if ((d.free ?: 0) > 0) "להירשם בגיליון (${d.free} מקומות פנויים)" else "להירשם בגיליון") }
+            }
             when {
                 d.text != null -> {}
                 d.error != null -> Pending(d.error, error = true)
+                d.isLink && d.file == null -> SmallNote("ייפתח עם הסיכום הבא.")
                 d.file == null && !canRead -> needFiles()
                 d.file == null -> SmallNote("מחכים שוואטסאפ יוריד את הקובץ.")
                 else -> SmallNote("ייקרא עם הסיכום הבא.")
@@ -266,9 +280,13 @@ private fun MediaView(d: MediaNote) {
         d.name?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }  // the caption
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Description, null, Modifier.size(18.dp))
+            Icon(if (d.isLink) Icons.Default.Link else Icons.Default.Description, null, Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
-            Text("מסמך: " + (d.name ?: ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val what = if (d.isLink) Links.type(d.source.orEmpty())?.label ?: "מסמך" else "מסמך"
+            Text(
+                what + (d.name?.let { ": $it" } ?: if (d.isLink) " של Google" else ""),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
     d.speech?.takeIf { it.isNotBlank() }?.let {
@@ -284,9 +302,21 @@ private fun MediaView(d: MediaNote) {
             },
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp),
         )
-        Text(it, style = MaterialTheme.typography.bodyMedium)
+        // A document may be long (a whole sheet): its beginning, and the rest on asking.
+        var whole by rememberSaveable(it) { mutableStateOf(false) }
+        val lines = it.lines()
+        val long = lines.size > SHOWN_LINES || it.length > SHOWN_CHARS
+        Text(
+            if (whole || !long) it else lines.take(SHOWN_LINES).joinToString("\n").take(SHOWN_CHARS) + "…",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        if (long) TextButton(onClick = { whole = !whole }) { Text(if (whole) "להציג פחות" else "להציג הכול") }
     }
 }
+
+/** Of a document's text, this much is shown before "להציג הכול". */
+private const val SHOWN_LINES = 12
+private const val SHOWN_CHARS = 800
 
 /** A video's middle frame, scaled down to about 400px, for the preview. */
 private fun videoPreviewOf(f: File): Bitmap? = runCatching {

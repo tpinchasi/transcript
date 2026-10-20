@@ -20,7 +20,7 @@ data class ModelRef(val name: String, val path: String, val bundled: Boolean)
  *  - speech to text: ivrit.ai's Hebrew whisper, built into the APK
  *    (deploy.sh makes it; only the 1.6GB full model is published);
  *  - summaries: Gemma 4 E4B, and its vision part for pictures — downloaded
- *    on first start, both at once (6.1GB), with Android's DownloadManager,
+ *    on first start, both at once (4.8GB), with Android's DownloadManager,
  *    which carries on with the app closed and resumes after a lost
  *    connection. Over Wi-Fi only, unless the user agrees to mobile data.
  *
@@ -28,30 +28,69 @@ data class ModelRef(val name: String, val path: String, val bundled: Boolean)
  * size, so a half-downloaded model is never used. They're in the app's
  * external files dir (/sdcard/Android/data/<app>/files/models/), so
  * deploy.sh can copy them over USB instead.
+ *
+ * A model that was replaced (`replaced`) is still used until its
+ * replacement is in, which is downloaded quietly; then it's deleted.
  */
 object Models {
     /** The built-in Hebrew model (see bundleModel in app/build.gradle.kts). */
     private const val SPEECH = "ggml-ivrit-large-v3-turbo-q8enc-q5dec.bin"
     private const val GEMMA = "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/main"
+    /** Pinned: the revisions tested (the files' SHA-256: df0fd4ee…a4de3, 197f49a9…6edd1). */
+    private const val UNSLOTH = "https://huggingface.co/unsloth/gemma-4-E4B-it-qat-GGUF/resolve/8c5a9e4fd5482e2be20fe0bf013b4c262a8f4265"
+    private const val GGML = "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/b8093469224f83f5c38f691eb906c380e9e63114"
 
-    /** Google's official quantization-aware Q4_0 build: the smallest model
-     *  tested that writes real Hebrew summaries (see Summarizer). */
-    val summaryModel = ModelInfo("gemma-4-E4B_q4_0-it.gguf", 5_154_941_280, "$GEMMA/gemma-4-E4B_q4_0-it.gguf")
+    /** Unsloth's build of Google's quantization-aware E4B: the same weights
+     *  as Google's Q4_0, packed in 4.2GB instead of 5.15GB. On the phone's
+     *  own chats and calls (15.10.2026) it summarized as well, at the same
+     *  speed; smaller models didn't (see Summarizer). */
+    val summaryModel = ModelInfo("gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf", 4_215_695_776, "$UNSLOTH/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf")
 
-    /** Gemma's vision part, for pictures and documents in chats (ImageReader). */
-    val visionModel = ModelInfo("gemma-4-E4B-it-mmproj.gguf", 991_552_256, "$GEMMA/gemma-4-E4B-it-mmproj.gguf")
+    /** Gemma's vision part, for pictures and documents in chats (ImageReader):
+     *  llama.cpp's 8-bit build, 560MB instead of 0.99GB. On the phone's own
+     *  pictures it read as well, with letters of other scripts ruled out
+     *  (it put Arabic in Hebrew words otherwise). */
+    val visionModel = ModelInfo("mmproj-gemma-4-E4B-it-Q8_0.gguf", 559_874_816, "$GGML/mmproj-gemma-4-E4B-it-Q8_0.gguf")
 
     private val downloads = listOf(summaryModel, visionModel)
+
+    /** What each model replaced: Google's own files, until 15.10.2026. */
+    private val replaced = mapOf(
+        summaryModel to listOf(ModelInfo("gemma-4-E4B_q4_0-it.gguf", 5_154_941_280, "$GEMMA/gemma-4-E4B_q4_0-it.gguf")),
+        visionModel to listOf(ModelInfo("gemma-4-E4B-it-mmproj.gguf", 991_552_256, "$GEMMA/gemma-4-E4B-it-mmproj.gguf")),
+    )
 
     /** Space to keep free beyond the downloads. */
     private const val SPARE_BYTES = 500L shl 20
 
     fun dir(context: Context): File = context.getExternalFilesDir("models")!!.apply { mkdirs() }
 
-    private fun ready(context: Context, m: ModelInfo): File? = File(dir(context), m.file).takeIf { it.length() == m.bytes }
+    private fun ready(dir: File, m: ModelInfo): File? = File(dir, m.file).takeIf { it.length() == m.bytes }
+    private fun ready(context: Context, m: ModelInfo): File? = ready(dir(context), m)
 
-    fun summaryModelFile(context: Context): File? = ready(context, summaryModel)
-    fun visionModelFile(context: Context): File? = ready(context, visionModel)
+    /** The summary model and the vision part, or until they're downloaded, the ones they replaced. */
+    fun summaryModelFile(context: Context): File? = inUse(dir(context), summaryModel)
+    fun visionModelFile(context: Context): File? = inUse(dir(context), visionModel)
+
+    internal fun inUse(dir: File, m: ModelInfo): File? = ready(dir, m) ?: replaced[m].orEmpty().firstNotNullOfOrNull { ready(dir, it) }
+
+    /** Whether `m` is still to replace a model that's in use. */
+    private fun replaces(dir: File, m: ModelInfo) = ready(dir, m) == null && replaced[m].orEmpty().any { ready(dir, it) != null }
+
+    /** A replaced model is in use: its replacement is to be downloaded, even
+     *  if no download was ever started (the models came over USB). */
+    fun replacing(context: Context) = replacingIn(dir(context))
+
+    internal fun replacingIn(dir: File) = downloads.any { replaces(dir, it) }
+
+    /** Deletes replaced models once their replacement is in. One still
+     *  loaded (SummaryModel) keeps working: the file goes when it's freed. */
+    internal fun dropReplaced(dir: File) {
+        for ((m, old) in replaced) {
+            if (ready(dir, m) == null) continue
+            for (o in old) File(dir, o.file).takeIf { it.exists() }?.delete()
+        }
+    }
 
     /** The speech model: the built-in one, else one copied to the phone. */
     fun speech(context: Context): ModelRef? {
@@ -89,7 +128,8 @@ object Models {
     private const val STARTED = "@started"
 
     /** Starts downloading whatever's missing and isn't downloading already
-     *  (also after a failure: it's simply tried again). */
+     *  (also after a failure: it's simply tried again). A replacement is
+     *  over Wi-Fi only: the model it replaces works meanwhile. */
     fun ensureDownloads(context: Context, onMobileData: Boolean = Settings.load(context).downloadOnMobileData) {
         finishDownloads(context)
         val p = prefs(context)
@@ -103,7 +143,7 @@ object Models {
                 .setTitle(context.getString(R.string.app_name))
                 .setDescription(context.getString(R.string.download_description))
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-                .setAllowedOverMetered(onMobileData)
+                .setAllowedOverMetered(onMobileData && !replaces(dir(context), m))
                 .setAllowedOverRoaming(false)
                 .setDestinationInExternalFilesDir(context, "models", m.file + ".part")
             p.edit().putLong(m.file, dm.enqueue(request)).apply()
@@ -157,7 +197,8 @@ object Models {
             }
         }
         val total = downloads.sumOf { it.bytes }
-        val ready = downloads.all { ready(context, it) != null }
+        // Ready to work: a replaced model will do while its replacement downloads.
+        val ready = summaryModelFile(context) != null && visionModelFile(context) != null
         // The network as it is now: DownloadManager may not have said yet.
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
         val caps = runCatching { cm.getNetworkCapabilities(cm.activeNetwork) }.getOrNull()
@@ -181,8 +222,9 @@ object Models {
         return (need + SPARE_BYTES - free).coerceAtLeast(0)
     }
 
-    /** Renames completed downloads into place (if complete), and forgets
-     *  failed ones so that ensureDownloads tries them again. */
+    /** Renames completed downloads into place (if complete), forgets failed
+     *  ones so that ensureDownloads tries them again, and deletes the models
+     *  they replace once in. */
     @Synchronized
     fun finishDownloads(context: Context) {
         val dm = context.getSystemService(DownloadManager::class.java)
@@ -204,6 +246,7 @@ object Models {
                 }
             }
         }
+        dropReplaced(dir(context))
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences("downloads", Context.MODE_PRIVATE)

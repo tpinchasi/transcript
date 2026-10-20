@@ -25,8 +25,10 @@ import java.util.concurrent.CancellationException
  * need the index, and only reads what's new) and transcribes it about a
  * minute at a time, cutting at the quietest moment so words aren't split.
  *
- * A session lasts as long as the phone is in a call, and follows every
- * recording made meanwhile — with call waiting there can be several:
+ * A session lasts as long as the phone is in a call with someone followed
+ * (one whose recording is of no one followed ends it a few seconds in),
+ * and follows every recording made meanwhile — with call waiting there can
+ * be several:
  *  - a recording that stops growing (its call put on hold) has everything
  *    so far transcribed and saved, and picks up from there if it resumes;
  *  - a recording that's finished (its call ended) gets the rest
@@ -62,6 +64,9 @@ class LiveSession(
         private const val STALE_MS = 24 * 60 * 60 * 1000L
         /** A call this long that left no recording means auto-record is off. */
         private const val NOT_RECORDED_MS = 90_000L
+        /** How long a call whose recording isn't one to transcribe is looked
+         *  at, in case it's a waiting call's turn and its recording is coming. */
+        private const val OTHERS_MS = 5_000L
     }
 
     data class Result(val recording: Recording, val transcript: Transcript)
@@ -77,6 +82,9 @@ class LiveSession(
 
     private val stateDir = File(context.cacheDir, "live").apply { mkdirs() }
     private val tracks = mutableListOf<Track>()
+    /** Only so much of each call is transcribed (Settings.callMinutes), in
+     *  samples; 0, all of it. Past it, the recording isn't even decoded. */
+    private val limit = settings.callSeconds * RATE
     private var handle = 0L
     private var asc = DEFAULT_ASC
     private var sourceRate = 48_000
@@ -116,13 +124,21 @@ class LiveSession(
     fun run(callStartMs: Long, progress: (String, Float) -> Unit, onDone: (Result) -> Unit) {
         this.progress = progress
         cleanUpStale()
-        progress("שיחה פעילה — מחכים להקלטה…", 0f)
+        progress("שיחה פעילה — בודקים עם מי היא…", 0f)
         try {
             // During the call.
             var everTracked = false
+            val began = SystemClock.elapsedRealtime()
             while (true) {
                 discover(callStartMs)
                 everTracked = everTracked || tracks.isNotEmpty()
+                // The call is recorded, and with no one followed: nothing to
+                // wait for, and the rest of the work goes on. Switching to a
+                // waiting call starts a session of its own (CallReceiver).
+                if (!everTracked && sawRecording && SystemClock.elapsedRealtime() - began >= OTHERS_MS) {
+                    Log.i(TAG, "a call with no one followed")
+                    return
+                }
                 if (tracks.isNotEmpty()) step(onDone)
                 // Look for the recording often until it's there.
                 val until = SystemClock.elapsedRealtime() + if (everTracked) POLL_MS else 3_000
@@ -133,7 +149,7 @@ class LiveSession(
 
             // After hang-up: let the recorder finish each file, then the rest.
             val endedAt = SystemClock.elapsedRealtime()
-            progress("השיחה הסתיימה — מסיימים לכתוב אותה…", 0f)
+            progress("השיחה הסתיימה — מסיימים לתמלל אותה…", 0f)
             if (!everTracked) {
                 if (!sawRecording) checkAccess(callStartMs)
                 return
@@ -170,13 +186,13 @@ class LiveSession(
         }
         // A call put on hold: transcribe all of it so far and save that.
         tracks.firstOrNull { !it.growing && it.pending > 0 }?.let { t ->
-            transcribe(t, t.pcm.size, LIVE_THREADS, "בהמתנה — נכתב עד")
+            transcribe(t, t.pcm.size, LIVE_THREADS, "בהמתנה — תומלל עד")
             return
         }
         // The call going on: transcribe the next minute, if there is one.
         tracks.filter { it.pending >= PIECE_SECONDS * RATE }.maxByOrNull { it.pending }?.let { t ->
             val end = t.pcm.size
-            transcribe(t, t.pcm.quietPoint(end - 5 * RATE, end - RATE / 2), LIVE_THREADS, "כותבים את השיחה תוך כדי:")
+            transcribe(t, t.pcm.quietPoint(end - 5 * RATE, end - RATE / 2), LIVE_THREADS, "מתמללים את השיחה תוך כדי:")
         }
     }
 
@@ -207,39 +223,58 @@ class LiveSession(
             Health.callRecorded(context)
             // Only calls to transcribe automatically (all, or chosen contacts).
             if (!settings.autoForContact(Recording(0, Uri.EMPTY, f.name, 0, 0).contact)) continue
-            if (tracks.isEmpty()) audioConfig(f)
+            if (tracks.isEmpty()) {
+                // A call to transcribe: don't hold gigabytes of memory meanwhile.
+                SummaryModel.freeIfIdle()
+                audioConfig(f)
+            }
             Log.i(TAG, "live-transcribing ${f.name}")
             tracks += Track(f)
+            progress("השיחה מוקלטת — מתמללים אותה תוך כדי" + if (tracks.size > 1) " (${tracks.last().title})" else "", 0f)
         }
     }
 
     /** Transcribes a recording up to `until` (samples), in pieces of at most
      *  5 minutes like [Pipeline.run], saving the progress after each. */
     private fun transcribe(t: Track, until: Int, threads: Int, label: String) {
+        val end = if (limit > 0) minOf(until, limit) else until
         // Loaded on first use: a call that isn't transcribed doesn't load it.
-        if (handle == 0L && until > t.done) handle = pipeline.openWhisper(model)
-        while (t.done < until) {
-            val cut = if (until - t.done > 300 * RATE) t.pcm.quietPoint(t.done + 295 * RATE, t.done + 300 * RATE) else until
+        if (handle == 0L && end > t.done) handle = pipeline.openWhisper(model)
+        while (t.done < end) {
+            val cut = if (end - t.done > 300 * RATE) t.pcm.quietPoint(t.done + 295 * RATE, t.done + 300 * RATE) else end
             val start = SystemClock.elapsedRealtime()
             t.raw += pipeline.transcribePiece(handle, t.pcm.read(t.done, cut), t.done.toDouble() / RATE, settings, threads) {}
             t.transcribeMs += SystemClock.elapsedRealtime() - start
             t.done = cut
             t.save()
-            progress("$label ${formatTime(t.done.toDouble() / RATE)}" + if (tracks.size > 1) " (${t.title})" else "", 0f)
+            progress(
+                (if (limit > 0 && t.done >= limit) "תמללנו את ${settings.callMinutes} הדקות הראשונות של השיחה"
+                else "$label ${formatTime(t.done.toDouble() / RATE)}") + if (tracks.size > 1) " (${t.title})" else "",
+                0f,
+            )
         }
     }
 
     /** The rest of a finished recording, then speakers. */
     private fun finish(t: Track, recording: Recording, threads: Int): Result {
-        progress("מסיימים לכתוב את השיחה: ${t.title}", 0f)
+        progress("מסיימים לתמלל את השיחה: ${t.title}", 0f)
         t.decode(final = true)
-        transcribe(t, t.pcm.size, threads, "מסיימים לכתוב את השיחה:")
+        // Only the call's start: the speakers and the length are of it too.
+        val cut = limit > 0 && (t.pcm.size > limit + RATE || recording.durationMs > (limit / RATE + 1) * 1000L)
+        if (cut && t.pcm.size > maxOf(limit, t.done)) t.pcm.truncate(maxOf(limit, t.done))
+        transcribe(t, t.pcm.size, threads, "מסיימים לתמלל את השיחה:")
         val transcript = pipeline.finish(
             t.pcm, t.raw, model, settings, t.decodeMs, t.transcribeMs, progress,
             afterCallMs = 1,  // placeholder, set below once speakers are done
         )
         val afterCall = SystemClock.elapsedRealtime() - t.endedAt
-        return Result(recording, transcript.copy(timings = transcript.timings?.copy(afterCallMs = afterCall)))
+        return Result(
+            recording,
+            transcript.copy(
+                wholeDuration = if (cut) maxOf(recording.durationMs / 1000.0, t.pcm.seconds) else null,
+                timings = transcript.timings?.copy(afterCallMs = afterCall),
+            ),
+        )
     }
 
     /** Nothing could be read during the call: say why, if it's a lack of access. */
@@ -317,7 +352,8 @@ class LiveSession(
         /** When its call ended, as far as is known. */
         var endedAt = 0L
 
-        val pending: Int get() = pcm.size - done
+        /** Audio decoded and not transcribed yet, up to the limit. */
+        val pending: Int get() = (if (limit > 0) minOf(pcm.size, limit) else pcm.size) - done
 
         init {
             check(decoder != 0L) { "couldn't start the audio decoder" }
@@ -329,6 +365,8 @@ class LiveSession(
             growing = length != lastLength
             lastLength = length
             if (!growing && !final) return
+            // Past the call's start that's transcribed: nothing to decode for.
+            if (limit > 0 && pcm.size >= limit) return
             val t = SystemClock.elapsedRealtime()
             while (true) {  // a piece at a time
                 val audio = WhisperLib.nativeGrowingDecode(decoder, file.path, final)

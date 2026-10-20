@@ -1,0 +1,384 @@
+package io.github.tpinchasi.perfectspouse.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.tpinchasi.perfectspouse.Dates
+import io.github.tpinchasi.perfectspouse.FixedList
+import io.github.tpinchasi.perfectspouse.Jobs
+import io.github.tpinchasi.perfectspouse.Lists
+import io.github.tpinchasi.perfectspouse.MyVoice
+import io.github.tpinchasi.perfectspouse.People
+import io.github.tpinchasi.perfectspouse.Reminders
+import io.github.tpinchasi.perfectspouse.Shopping
+import io.github.tpinchasi.perfectspouse.ShoppingItem
+
+private data class TasksData(
+    val owner: String = "",
+    val shopping: List<ShoppingItem> = emptyList(),
+    val lists: List<FixedList> = emptyList(),
+    val open: List<People.Item> = emptyList(),
+    val done: Int = 0,
+    val loaded: Boolean = false,
+)
+
+/** The user's tasks: no day and time, not an event (with one, it's in בקרוב). */
+private fun tasks(context: android.content.Context, owner: String) =
+    People.items(context).filter { !it.task.event && it.task.due == null && Reminders.isMine(it.task, owner) }
+
+/** When a task was made: its id is the time of the summary that made it (×100). */
+private fun created(t: io.github.tpinchasi.perfectspouse.ChatTask): Long =
+    (t.id / 100).takeIf { it in 1_600_000_000_000L..System.currentTimeMillis() } ?: t.to
+
+private fun load(context: android.content.Context): TasksData {
+    val owner = MyVoice.load(context).name
+    val all = tasks(context, owner)
+    return TasksData(
+        owner = owner,
+        shopping = Shopping.load(context),
+        lists = Lists.all(context),
+        open = all.filter { !it.task.done }.sortedByDescending { created(it.task) },
+        done = all.count { it.task.done },
+        loaded = true,
+    )
+}
+
+/**
+ * משימות (was קניות; the designer's, 17.10.2026): the fixed lists — the
+ * shopping list, and the user's own — then what there is to do without a
+ * day and a time, newest first. Done ones are one line away.
+ */
+@Composable
+fun TasksScreen(padding: PaddingValues) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    val refresh = rememberRefresh()
+    val data by loaded(refresh, TasksData()) { load(context) }
+    var sheet by remember { mutableStateOf<People.Item?>(null) }
+    var newList by remember { mutableStateOf(false) }
+
+    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 96.dp)) {
+        item { TabHeader("משימות", onSettings = null) }
+        if (!data.loaded) return@LazyColumn
+        item {
+            Column(Modifier.padding(horizontal = 20.dp).tourTarget(TourSpot.TASKS_LIST)) {
+                Caption("רשימות קבועות")
+                val shopping = data.shopping.filter { it.bought == null }
+                val cards = listOf<Triple<String, String, () -> Unit>>(
+                    Triple("רשימת קניות", summary(shopping.map { it.text.replace("*", "") }), { nav.shopping() }),
+                ) + data.lists.map { l -> Triple(l.name, summary(l.open.map { it.text }), { nav.list(l.id) }) }
+                cards.chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { (title, sub, open) ->
+                            WhiteCard(Modifier.weight(1f).heightIn(min = 72.dp), onClick = open) {
+                                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
+                            }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+                Text(
+                    "+ רשימה קבועה חדשה", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clickable { newList = true }.padding(vertical = 12.dp),
+                )
+                Caption("משימות")
+            }
+        }
+        if (data.open.isEmpty()) item {
+            Text(
+                "אין משימות פתוחות. מה שיבקשו ממך בלי יום ושעה יגיע לכאן, ואפשר גם להוסיף בקול.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+        }
+        items(data.open, key = { "${it.person}\u0001${it.task.id}" }) { item ->
+            TaskRow(item, data.owner, Modifier.padding(horizontal = 20.dp), onDone = { on -> markDone(context, nav, item.person, item.task, on) }) { sheet = item }
+        }
+        if (data.done > 0) item {
+            Text(
+                "${data.done} הושלמו ›", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().clickable { nav.doneTasks() }.padding(horizontal = 20.dp, vertical = 14.dp),
+            )
+        }
+    }
+    sheet?.let { ReminderSheet(it, onDismiss = { sheet = null }) }
+    if (newList) ListDialog("רשימה קבועה חדשה", "", "", "ליצור", onDismiss = { newList = false }) { name, about ->
+        newList = false
+        val l = Lists.create(context, name, about)
+        Jobs.changes.value++
+        nav.list(l.id)
+    }
+}
+
+/** "5 פריטים · חלב, ביצים, בקבוק יין". */
+private fun summary(open: List<String>): String =
+    if (open.isEmpty()) "ריקה" else Dates.plural(open.size, "פריט אחד", "2 פריטים", "{n} פריטים") + " · " + open.take(3).joinToString(", ")
+
+/** A task: its tick box, what, and where it came from ("אמא · בשיחה היום"). */
+@Composable
+fun TaskRow(item: People.Item, owner: String, modifier: Modifier = Modifier, onDone: (Boolean) -> Unit, onOpen: () -> Unit) {
+    val t = item.task
+    // Added by voice: said so (the designer's "הוספת בקול").
+    val origin = if (sourceOf(item) == Source.VOICE) "הוספת בקול" else Reminders.origin(item.person, t, item.via)
+    Column(
+        modifier.clickable(onClickLabel = "לפתוח", onClick = onOpen).semantics(mergeDescendants = true) {
+            contentDescription = listOf(taskText(t, owner), origin, if (t.done) "בוצע" else "לא בוצע").joinToString(". ")
+        },
+    ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            TickBox(t.done, Modifier.clickable(onClickLabel = if (t.done) "לסמן כלא בוצע" else "לסמן כבוצע") { onDone(!t.done) })
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    taskText(t, owner), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                    textDecoration = if (t.done) TextDecoration.LineThrough else null,
+                    color = if (t.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                )
+                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SourceIcon(sourceOf(item), Modifier.size(13.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(origin, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Hairline()
+    }
+}
+
+/** A screen on top of a tab: the back arrow, and its content. */
+@Composable
+fun BackScreen(
+    title: String?,
+    actions: @Composable () -> Unit = {},
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    val nav = LocalNav.current
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            Column(Modifier.statusBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "חזרה") }
+                    Spacer(Modifier.weight(1f))
+                    actions()
+                }
+                title?.let {
+                    Text(
+                        it, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 20.dp),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
+        content = content,
+    )
+}
+
+/** Tasks ticked off: to see, or untick. */
+@Composable
+fun DoneTasksScreen() {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    val refresh = rememberRefresh()
+    val owner = remember { MyVoice.load(context).name }
+    val done by loaded(refresh, emptyList<People.Item>()) {
+        tasks(context, owner).filter { it.task.done }.sortedByDescending { created(it.task) }
+    }
+    var sheet by remember { mutableStateOf<People.Item?>(null) }
+    BackScreen("הושלמו") { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)) {
+            items(done, key = { "${it.person}\u0001${it.task.id}" }) { item ->
+                TaskRow(item, owner, Modifier.padding(horizontal = 20.dp), onDone = { on -> markDone(context, nav, item.person, item.task, on) }) { sheet = item }
+            }
+        }
+    }
+    sheet?.let { ReminderSheet(it, onDismiss = { sheet = null }) }
+}
+
+/** One of the user's fixed lists: tick, add, start over, delete. */
+@Composable
+fun ListScreen(id: Long) {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    val refresh = rememberRefresh()
+    val list by loaded(refresh, null as FixedList?) { Lists.get(context, id) }
+    var adding by rememberSaveable { mutableStateOf("") }
+    var renaming by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    fun changed() { Jobs.changes.value++ }
+    val l = list ?: run {
+        BackScreen(null) { }
+        return
+    }
+    var sharingList by remember { mutableStateOf(false) }
+    fun add() {
+        val lines = adding.split('\n', ',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (lines.isEmpty()) return
+        Lists.add(context, id, lines)
+        adding = ""
+        changed()
+    }
+    if (sharingList) ShareWithSheet(io.github.tpinchasi.perfectspouse.Sharing.listRef(l.id), l.name) { sharingList = false }
+    BackScreen(l.name, actions = {
+        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "עוד") }
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem(text = { Text("לשנות את השם ומה נכנס אליה") }, onClick = { menu = false; renaming = true })
+            DropdownMenuItem(text = { Text("לשתף עם…") }, onClick = { menu = false; sharingList = true })
+        }
+    }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp)) {
+            item {
+                // What fills it, as the shopping list says its own (ShoppingScreen).
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 10.dp)) {
+                    Text(
+                        if (l.about.isBlank()) "רשימה קבועה: מה שסימנת נשאר מסומן, עד שמתחילים אותה מחדש. מתמלאת רק ממה שמוסיפים כאן."
+                        else "רשימה קבועה. מתמלאת לבד ממשימות שביקשו ממך על: ״${l.about}״, ומה שסימנת נשאר מסומן עד שמתחילים אותה מחדש.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        if (l.about.isBlank()) "להגדיר מה נכנס אליה" else "לשנות מה נכנס אליה",
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { renaming = true }.padding(vertical = 8.dp),
+                    )
+                }
+            }
+            items(l.items, key = { it.id }) { item ->
+                Column(Modifier.padding(horizontal = 20.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = if (item.done) "לבטל את הסימון" else "לסמן") {
+                            Lists.setDone(context, id, item.id, !item.done)
+                            changed()
+                        }.padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TickBox(item.done)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                item.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                                textDecoration = if (item.done) TextDecoration.LineThrough else null,
+                                color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                            )
+                            // Put there by a summary: from whom.
+                            if (item.from.isNotEmpty()) Text("מ-${Dates.bidi(item.from)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = {
+                            Lists.remove(context, id, item.id)
+                            changed()
+                            nav.tell("הוסר: " + item.text) {
+                                Lists.restore(context, l)
+                                changed()
+                            }
+                        }) { Icon(Icons.Default.Close, "להסיר את " + item.text, tint = MaterialTheme.colorScheme.outline) }
+                    }
+                    Hairline()
+                }
+            }
+            item {
+                OutlinedTextField(
+                    adding, { adding = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                    placeholder = { Text("להוסיף פריט") }, singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Add, null) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { add() }),
+                )
+            }
+            item {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (l.items.any { it.done }) OutlineButton("להתחיל את הרשימה מחדש", {
+                        Lists.startOver(context, id)
+                        changed()
+                    })
+                    OutlineButton("מחיקה", {
+                        Lists.delete(context, id)
+                        changed()
+                        nav.back()
+                        nav.tell("הרשימה ״${l.name}״ נמחקה") {
+                            Lists.restore(context, l)
+                            changed()
+                        }
+                    })
+                }
+            }
+        }
+    }
+    if (renaming) ListDialog(l.name, l.name, l.about, "שמירה", onDismiss = { renaming = false }) { name, about ->
+        renaming = false
+        Lists.rename(context, id, name)
+        Lists.setAbout(context, id, about)
+        changed()
+    }
+}
+
+/** A list's name, and what goes on it (FixedList.about): a new list, or changing one. */
+@Composable
+fun ListDialog(title: String, initialName: String, initialAbout: String, confirm: String, onDismiss: () -> Unit, onDone: (String, String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf(initialName) }
+    var about by rememberSaveable { mutableStateOf(initialAbout) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("שם") }, placeholder = { Text("למשל: לפני שבת") },
+                )
+                OutlinedTextField(
+                    about, { about = it }, Modifier.fillMaxWidth(), minLines = 2,
+                    label = { Text("מה נכנס לרשימה? (לא חובה)") },
+                    placeholder = { Text("למשל: מה שצריך להכין או לקנות לשבת: פרחים, חלה, יין") },
+                    supportingText = { Text("משימות כאלה שיבקשו ממך ייכנסו לכאן לבד, ולא לרשימת המשימות. ריק: רק מה שמוסיפים כאן.") },
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onDone(name, about) }, enabled = name.isNotBlank()) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
+    )
+}

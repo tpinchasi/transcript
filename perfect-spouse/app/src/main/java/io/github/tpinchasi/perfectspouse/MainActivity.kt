@@ -4,6 +4,28 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.tpinchasi.perfectspouse.ui.*
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -11,10 +33,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,22 +64,6 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import io.github.tpinchasi.perfectspouse.ui.AboutScreen
-import io.github.tpinchasi.perfectspouse.ui.AppTheme
-import io.github.tpinchasi.perfectspouse.ui.CallScreen
-import io.github.tpinchasi.perfectspouse.ui.FixScreen
-import io.github.tpinchasi.perfectspouse.ui.ImportSheet
-import io.github.tpinchasi.perfectspouse.ui.LocalNav
-import io.github.tpinchasi.perfectspouse.ui.MessagesScreen
-import io.github.tpinchasi.perfectspouse.ui.Nav
-import io.github.tpinchasi.perfectspouse.ui.OnboardingScreen
-import io.github.tpinchasi.perfectspouse.ui.PeopleScreen
-import io.github.tpinchasi.perfectspouse.ui.PersonScreen
-import io.github.tpinchasi.perfectspouse.ui.RemindersScreen
-import io.github.tpinchasi.perfectspouse.ui.SettingsScreen
-import io.github.tpinchasi.perfectspouse.ui.SetupStep
-import io.github.tpinchasi.perfectspouse.ui.Tab
-import io.github.tpinchasi.perfectspouse.ui.TodayScreen
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -62,6 +71,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_RECORDING_ID = "recording_id"
         /** Queue the calls not transcribed yet (the "tap to summarize" notification). */
         const val EXTRA_TRANSCRIBE_PENDING = "transcribe_pending"
+        /** Open "מה קורה עכשיו" (the progress notification). */
+        const val EXTRA_WORK = "work"
         /** Open this person… */
         const val EXTRA_CHAT = "chat"
         /** …at their newest WhatsApp summary… */
@@ -70,8 +81,12 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_SUMMARIZE = "summarize"
         /** Show this reminder in the list (its notification). */
         const val EXTRA_REMINDER = "reminder"
+        /** With EXTRA_REMINDER: its sheet opens asking when to remind ("להזכיר לי"). */
+        const val EXTRA_ASK = "ask"
         /** Open the fix-it screen for this Health.Item. */
         const val EXTRA_FIX = "fix"
+        /** Record a voice reminder (VoiceReminderWidget). */
+        const val EXTRA_VOICE_REMINDER = "voice_reminder"
 
         /** Whatever's waiting: the downloads (if setup started them), new
          *  calls, and work that waited for the models. Started from the app
@@ -83,7 +98,7 @@ class MainActivity : ComponentActivity() {
                 runCatching { People.dropKeptMessages(app) }
                 runCatching { People.pruneHistory(app) }
                 WhatsAppLink.start(app)
-                if (Models.started(app)) Models.ensureDownloads(app)
+                if (Models.started(app) || Models.replacing(app)) Models.ensureDownloads(app)
                 runCatching { NewRecordingJob.enqueuePending(app) }
                 val waiting = Backlog.summarizeWaiting(app)
                 if (Models.summaryModelFile(app) != null && Models.visionModelFile(app) != null && waiting > 0) Backlog.announceReady(app, waiting)
@@ -115,6 +130,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Device.watch(this)
         TranscribeService.createChannels(this)
         NewRecordingJob.schedule(this)
         if (WhatsAppLink.active(this)) WhatsAppJob.schedule(this)
@@ -126,6 +142,13 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // What's shared with groups, fresh when the app is opened; a rule not yet checked against what's there, checked.
+        Sharing.later(this)
+        Sharing.checkRules(this)
     }
 
     private fun handle(intent: Intent?) {
@@ -151,31 +174,57 @@ private fun App(pending: MutableState<Intent?>) {
     val stack = rememberSaveable(saver = listSaver(save = { it.toList() }, restore = { it.toMutableStateList() })) {
         mutableListOf<String>().toMutableStateList()
     }
-    val tab = rememberSaveable { mutableStateOf(Tab.TODAY) }
+    val tab = rememberSaveable { mutableStateOf(Tab.SOON) }
     val highlight = remember { mutableStateOf<Long?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val nav = remember { Nav(stack, tab, highlight, snackbar, scope) }
     /** A chat exported from WhatsApp, shared into the app (ChatImport). */
     var shared by remember { mutableStateOf<Intent?>(null) }
+    /** A call recording, shared into the app (SharedCalls). */
+    var sharedCall by remember { mutableStateOf<Intent?>(null) }
+    /** A picture, document, link or text, shared into the app (SharedFiles). */
+    var sharedFile by remember { mutableStateOf<Intent?>(null) }
+    /** An invitation to a sharing group, opened (its link) or scanned (Sharing). */
+    var joining by remember { mutableStateOf<Sharing.Invite?>(null) }
+    /** Recording a voice reminder (VoiceReminderSheet); `voiceList`: things for the shopping list. */
+    var voice by remember { mutableStateOf(false) }
+    var voiceList by remember { mutableStateOf(false) }
+    /** The voice button pressed on משימות: what's said without a date is a task (VoiceReminderSheet). */
+    var voiceFromTasks by remember { mutableStateOf(false) }
 
     // A notification was tapped, or something was shared.
     pending.value?.let { intent ->
         pending.value = null
-        if (ChatImport.isShare(intent)) shared = intent
+        val invite = intent.takeIf { it.action == Intent.ACTION_VIEW }?.dataString?.let(Sharing::invite)
+        if (invite != null) joining = invite
+        else if (SharedCalls.isShare(intent)) sharedCall = intent
+        else if (SharedFiles.isFiles(intent)) sharedFile = intent
+        else if (ChatImport.isShare(intent)) shared = intent
+        if (intent.getBooleanExtra(MainActivity.EXTRA_VOICE_REMINDER, false)) {
+            voice = true
+            voiceList = false
+            voiceFromTasks = false
+        }
         val chat = intent.getStringExtra(MainActivity.EXTRA_CHAT)
         val recording = intent.getLongExtra(MainActivity.EXTRA_RECORDING_ID, -1).takeIf { it >= 0 }?.let { Recordings.get(context, it) }
         val reminder = intent.getLongExtra(MainActivity.EXTRA_REMINDER, -1)
         val fix = intent.getStringExtra(MainActivity.EXTRA_FIX)
         when {
             recording != null -> {
-                nav.home(Tab.TODAY)
+                nav.home(Tab.SOON)
                 nav.person(Settings.load(context).personFor(recording.contact ?: recording.title))
                 nav.call(recording.fileName)
             }
-            intent.getBooleanExtra(MainActivity.EXTRA_TRANSCRIBE_PENDING, false) -> nav.home(Tab.TODAY)
+            intent.getBooleanExtra(MainActivity.EXTRA_TRANSCRIBE_PENDING, false) -> nav.home(Tab.SOON)
+            intent.getBooleanExtra(MainActivity.EXTRA_WORK, false) -> {
+                nav.home(Tab.SOON)
+                nav.work()
+            }
             reminder >= 0 -> {
-                nav.home(Tab.REMINDERS)
+                nav.home(Tab.SOON)
+                nav.reminders()
+                if (intent.getBooleanExtra(MainActivity.EXTRA_ASK, false)) nav.ask.value = reminder
                 highlight.value = reminder
             }
             chat != null -> {
@@ -187,12 +236,17 @@ private fun App(pending: MutableState<Intent?>) {
         }
     }
 
-    BackHandler(enabled = stack.isNotEmpty() || tab.value != Tab.TODAY) {
-        if (!nav.back()) tab.value = Tab.TODAY
+    BackHandler(enabled = stack.isNotEmpty() || tab.value != Tab.SOON) {
+        if (!nav.back()) tab.value = Tab.SOON
     }
 
     CompositionLocalProvider(LocalNav provides nav) {
-        shared?.let { ImportSheet(it) { shared = null } }
+        // Not a WhatsApp chat after all (text, a link): read as shared.
+        shared?.let { ImportSheet(it, onOther = { sharedFile = it; shared = null }) { shared = null } }
+        sharedFile?.let { SharedFileSheet(it) { sharedFile = null } }
+        sharedCall?.let { SharedCallSheet(it) { sharedCall = null } }
+        joining?.let { JoinSheet(it) { joining = null } }
+        if (voice) VoiceReminderSheet(list = voiceList, fromTasks = voiceFromTasks) { voice = false }
         val top = stack.lastOrNull()?.split(Nav.SEP)
         if (top != null) {
             Box(Modifier.fillMaxSize()) {
@@ -201,65 +255,93 @@ private fun App(pending: MutableState<Intent?>) {
                     "call" -> CallScreen(top[1])
                     "messages" -> MessagesScreen(top[1], top[2].toLong())
                     "about" -> AboutScreen(top[1])
+                    "family" -> FamilyScreen(top[1])
                     "settings" -> SettingsScreen()
+                    "help" -> HelpScreen()
+                    "sharingGroup" -> SharingGroupScreen(top[1])
+                    "personSettings" -> PersonSettingsScreen(top[1])
                     "fix" -> FixScreen(SetupStep.valueOf(top[1]))
+                    "work" -> WorkScreen()
+                    "reminders" -> BackScreen("כל התזכורות והאירועים") { RemindersScreen(it) }
+                    "shopping" -> ShoppingScreen(onVoice = { voiceList = true; voiceFromTasks = false; voice = true })
+                    "list" -> ListScreen(top[1].toLong())
+                    "done" -> DoneTasksScreen()
+                    "choose" -> ChoosePeopleScreen()
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+                GuideOverlay()
             }
             return@CompositionLocalProvider
         }
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            if (tab.value == Tab.TODAY) greeting(MyVoice.load(context).name) else tab.value.label,
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                    },
-                    actions = { IconButton(onClick = { nav.settings() }) { Icon(Icons.Default.Settings, "הגדרות") } },
-                )
-            },
-            bottomBar = {
-                NavigationBar {
-                    Tab.entries.forEach { t ->
-                        NavigationBarItem(
-                            selected = tab.value == t,
-                            onClick = { tab.value = t },
-                            icon = {
-                                Icon(
-                                    when (t) {
-                                        Tab.TODAY -> Icons.Default.WbSunny
-                                        Tab.REMINDERS -> Icons.Default.TaskAlt
-                                        Tab.PEOPLE -> Icons.Default.Groups
-                                    },
-                                    null,
-                                )
-                            },
-                            label = { Text(t.label) },
-                        )
-                    }
+        Box(Modifier.fillMaxSize()) {
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                bottomBar = { TabBar(tab.value) { tab.value = it } },
+                snackbarHost = { SnackbarHost(snackbar) },
+                floatingActionButton = {
+                    if (tab.value != Tab.PEOPLE) FloatingActionButton(
+                        onClick = {
+                            voiceList = false
+                            voiceFromTasks = tab.value == Tab.TASKS
+                            voice = true
+                        },
+                        shape = CircleShape,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.tourTarget(TourSpot.VOICE).spot("soon:voice"),
+                    ) { Icon(Icons.Default.Mic, if (tab.value == Tab.TASKS) "משימה בקול" else "תזכורת קולית") }
+                },
+            ) { padding ->
+                when (tab.value) {
+                    Tab.SOON -> SoonScreen(padding, onTour = { nav.startTour() })
+                    Tab.PEOPLE -> PeopleScreen(padding)
+                    Tab.TASKS -> TasksScreen(padding)
                 }
-            },
-            snackbarHost = { SnackbarHost(snackbar) },
-        ) { padding ->
-            when (tab.value) {
-                Tab.TODAY -> TodayScreen(padding)
-                Tab.REMINDERS -> RemindersScreen(padding)
-                Tab.PEOPLE -> PeopleScreen(padding)
             }
+            nav.tour.value?.let { step ->
+                Tour(step, onStep = { next ->
+                    nav.tour.value = next
+                    next?.let { tab.value = TOUR[it].tab }
+                })
+            }
+            GuideOverlay()
         }
     }
 }
 
-/** "בוקר טוב, תומר" — the app's name if the user's isn't known. */
-private fun greeting(name: String): String {
-    val hour = java.time.LocalTime.now().hour
-    val hello = when (hour) {
-        in 5..11 -> "בוקר טוב"
-        in 12..16 -> "צהריים טובים"
-        in 17..21 -> "ערב טוב"
-        else -> "לילה טוב"
+/** The tabs, as the designer drew them: a hairline above, no pill; the one
+ *  open in dark and bold, the others grey. */
+@Composable
+private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
+    Column(Modifier.background(MaterialTheme.colorScheme.background).navigationBarsPadding()) {
+        Hairline()
+        Row(Modifier.fillMaxWidth().height(64.dp).selectableGroup()) {
+            Tab.entries.forEach { t ->
+                val selected = t == current
+                val color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                Column(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(t) })
+                        ,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    // Outlined, as drawn; the tab that's open, filled.
+                    Icon(
+                        when (t) {
+                            Tab.SOON -> if (selected) Icons.Default.CalendarMonth else Icons.Outlined.CalendarMonth
+                            Tab.PEOPLE -> if (selected) Icons.Default.Groups else Icons.Outlined.Groups
+                            Tab.TASKS -> if (selected) Icons.Default.Checklist else Icons.Outlined.Checklist
+                        },
+                        null, tint = color, modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        t.label, color = color,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+                    )
+                }
+            }
+        }
     }
-    return if (name.isBlank()) hello else "$hello, ${Dates.bidi(name)}"
 }

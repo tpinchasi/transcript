@@ -25,14 +25,14 @@ object Health {
         NOTIFICATIONS("התראות", "התראות כבויות — לא נוכל להזכיר לך"),
         RECORDINGS("הקלטות שיחות", "אין גישה להקלטות השיחות"),
         CALL_START("זיהוי תחילת שיחה", "סיכומי שיחות יגיעו קצת יותר מאוחר"),
-        WHATSAPP("התראות וואטסאפ ו-SMS", "ההודעות מוואטסאפ ומ-SMS לא מגיעות אלינו"),
+        WHATSAPP("הודעות וואטסאפ, SMS ומייל", "ההודעות מוואטסאפ, SMS ומייל לא מגיעות אלינו"),
         FILES("הודעות קוליות ותמונות", "הודעות קוליות ותמונות לא נקראות"),
         BATTERY("עבודה ברקע", "הסיכומים לא קורים לבד"),
         ALARMS("תזכורות בדקה המדויקת", "תזכורות עלולות להגיע באיחור"),
-        AUTO_RECORD("הקלטה אוטומטית בסמסונג", "השיחה האחרונה לא הוקלטה"),
+        AUTO_RECORD("הקלטה אוטומטית של שיחות", "השיחה האחרונה לא הוקלטה"),
         SMS("הודעות SMS קודמות", "לא נוכל להביא הודעות SMS ישנות כשמוסיפים מישהו"),
         /** Only a problem once linked and then dropped (WhatsAppLink): linking is up to the user. */
-        WHATSAPP_LINK("וואטסאפ מקושר", "וואטסאפ ניתק את האפליקציה — ההודעות נשמרות רק מההתראות"),
+        WHATSAPP_LINK("וואטסאפ מחובר", "וואטסאפ ניתק את האפליקציה — ההודעות נשמרות רק מההתראות"),
     }
 
     val AUDIO_PERMISSION: String =
@@ -43,13 +43,15 @@ object Health {
 
     fun ok(context: Context, item: Item): Boolean = when (item) {
         Item.NOTIFICATIONS -> NotificationManagerCompat.from(context).areNotificationsEnabled()
-        Item.RECORDINGS -> granted(context, AUDIO_PERMISSION)
+        // Google's Phone app keeps its recordings to itself: they come shared (SharedCalls).
+        Item.RECORDINGS -> granted(context, AUDIO_PERMISSION) || Recorders.kind(context) == Recorders.Kind.GOOGLE
         Item.CALL_START -> granted(context, Manifest.permission.READ_PHONE_STATE)
         Item.WHATSAPP -> context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
         Item.FILES -> WhatsAppFolder.canRead(context)
         Item.BATTERY -> context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
         Item.ALARMS -> Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
-        Item.AUTO_RECORD -> prefs(context).getLong(NOT_RECORDED, 0) == 0L
+        // Samsung's switch where it can be read; elsewhere, no call went unrecorded lately.
+        Item.AUTO_RECORD -> autoRecord(context) ?: (prefs(context).getLong(NOT_RECORDED, 0) == 0L)
         Item.SMS -> granted(context, Manifest.permission.READ_SMS)
         Item.WHATSAPP_LINK -> WhatsAppLink.problem(context) == null
     }
@@ -66,11 +68,17 @@ object Health {
     /** Without these the app can't do its job: their banner can't be put off. */
     fun essential(item: Item) = item == Item.NOTIFICATIONS || item == Item.RECORDINGS
 
-    /** "לא עכשיו" on a banner: not shown for a week. */
+    /** What's wrong, in a line: auto-record known to be off says so. */
+    fun problem(context: Context, item: Item): String =
+        if (item == Item.AUTO_RECORD && autoRecord(context) == false) "הקלטת השיחות כבויה — אין שיחות לסכם" else item.problem
+
+    /** "לא עכשיו" on a banner: not shown for a week; auto-record known to be
+     *  off, for a day (without it, there are no calls to summarize). */
     fun postpone(context: Context, item: Item) = prefs(context).edit().putLong("postponed:${item.name}", System.currentTimeMillis()).apply()
 
-    private fun postponed(context: Context, item: Item) =
-        !essential(item) && System.currentTimeMillis() - prefs(context).getLong("postponed:${item.name}", 0) < WEEK_MS
+    private fun postponed(context: Context, item: Item) = !essential(item) &&
+        System.currentTimeMillis() - prefs(context).getLong("postponed:${item.name}", 0) <
+        if (item == Item.AUTO_RECORD && autoRecord(context) == false) DAY_MS else WEEK_MS
 
     /** Something stopped working while the app wasn't open: say so, at most
      *  once a day for each thing; the notification opens its fix. */
@@ -121,12 +129,22 @@ object Health {
     fun appDetailsIntent(context: Context) =
         Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
 
-    /** Samsung's Phone app settings, where auto-record is (the dialer if that isn't there). */
+    /** The Phone app's call settings, where its call recording is (the dialer if that isn't there). */
     fun callSettingsIntent() = Intent(android.telecom.TelecomManager.ACTION_SHOW_CALL_SETTINGS)
 
     fun batteryIntent(context: Context): PendingIntent = PendingIntent.getActivity(
         context, 7, settingsIntent(context, Item.BATTERY)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE,
     )
+
+    /**
+     * Samsung's own "record calls automatically" switch (Phone → Settings →
+     * Record calls), as the Phone app keeps it: on, off, or null where it
+     * isn't there or can't be read, or where another Phone app records
+     * (Recorders: even on a Samsung, if Google's is the one used).
+     */
+    fun autoRecord(context: Context): Boolean? = if (Recorders.kind(context) != Recorders.Kind.SAMSUNG) null else runCatching {
+        AndroidSettings.System.getString(context.contentResolver, "record_calls_automatically_on_off")
+    }.getOrNull()?.let { it == "1" }
 
     /** Whether call recordings turn up at all: any in the last 30 days. */
     fun recordingsSeenRecently(context: Context): Boolean = runCatching {
@@ -135,16 +153,27 @@ object Health {
     }.getOrDefault(false)
 
     // A call that went on for a while but left no recording: auto-record is
-    // probably off (LiveSession notices). Told at most once a week.
+    // probably off (LiveSession notices). Told at most once a day, as is a
+    // call starting with auto-record off.
     private const val NOT_RECORDED = "callNotRecorded"
     private const val TOLD = "callNotRecordedTold"
-    private const val WEEK_MS = 7 * 24 * 3600_000L
+    private const val DAY_MS = 24 * 3600_000L
+    private const val WEEK_MS = 7 * DAY_MS
 
     fun callNotRecorded(context: Context) {
+        prefs(context).edit().putLong(NOT_RECORDED, System.currentTimeMillis()).apply()
+        tellNotRecorded(context, "השיחה האחרונה לא הוקלטה", "כדי שנוכל לסכם, צריך להפעיל הקלטה אוטומטית באפליקציית הטלפון.")
+    }
+
+    /** A call started with Samsung's auto-record off (CallReceiver): said
+     *  then, while the call can still be recorded. */
+    fun callStartedNotRecorded(context: Context) =
+        tellNotRecorded(context, "השיחה לא מוקלטת", "הקלטה אוטומטית של שיחות כבויה, אז לא נוכל לסכם את השיחה. ללחוץ כדי להפעיל אותה.")
+
+    private fun tellNotRecorded(context: Context, title: String, text: String) {
         val now = System.currentTimeMillis()
         val p = prefs(context)
-        p.edit().putLong(NOT_RECORDED, now).apply()
-        if (now - p.getLong(TOLD, 0) < WEEK_MS) return
+        if (now - p.getLong(TOLD, 0) < DAY_MS) return
         p.edit().putLong(TOLD, now).apply()
         TranscribeService.createChannels(context)
         val how = PendingIntent.getActivity(
@@ -155,9 +184,9 @@ object Health {
         val n = Notification.Builder(context, TranscribeService.CHANNEL_HEALTH)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(context.getColor(R.color.launcher_bg))
-            .setContentTitle("השיחה האחרונה לא הוקלטה")
-            .setContentText("כדי שנוכל לסכם, צריך להפעיל הקלטה אוטומטית באפליקציית הטלפון.")
-            .setStyle(Notification.BigTextStyle().bigText("כדי שנוכל לסכם, צריך להפעיל הקלטה אוטומטית באפליקציית הטלפון."))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setContentIntent(how)
             .addAction(Notification.Action.Builder(null, "איך מפעילים", how).build())

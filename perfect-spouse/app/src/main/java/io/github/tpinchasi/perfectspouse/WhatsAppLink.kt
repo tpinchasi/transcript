@@ -172,7 +172,7 @@ object WhatsAppLink {
         val app = context.applicationContext
         synchronized(this) {
             val lock = wakeLock ?: app.getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PerfectSpouse:WhatsApp").apply { setReferenceCounted(false) }
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "IFocus:WhatsApp").apply { setReferenceCounted(false) }
             wakeLock = lock
             lock.acquire(WAKE_MS)
         }
@@ -326,11 +326,59 @@ object WhatsAppLink {
         return true
     }
 
+    /**
+     * History asked for before its chat was known: right after linking,
+     * WhatsApp sends its chats only a few minutes later, and the people added
+     * meanwhile got their calls but not their WhatsApp (14.10.2026). Kept
+     * (person → since) and asked for once the chat is known: when WhatsApp
+     * sends its chats, or a message of theirs comes (fetchWaiting). Dropped
+     * after a week.
+     */
+    fun fetchLater(context: Context, person: String, since: Long) {
+        synchronized(this) {
+            val waiting = waiting(context)
+            val old = waiting.optJSONObject(person)?.optLong("since") ?: Long.MAX_VALUE
+            waiting.put(person, JSONObject().put("since", minOf(since, old)).put("asked", System.currentTimeMillis()))
+            prefs(context).edit().putString(LATER, waiting.toString()).apply()
+        }
+        Log.i(TAG, "history waits for its chat")
+        val app = context.applicationContext
+        worker.execute { fetchWaiting(app) }
+    }
+
+    private const val LATER = "historyLater"
+    private const val LATER_MS = 7 * 24 * 3600_000L
+
+    private fun waiting(context: Context) = runCatching { JSONObject(prefs(context).getString(LATER, null) ?: "{}") }.getOrDefault(JSONObject())
+
+    /** Asks for the history that waited for its chat (fetchLater), where the chat is known now. Off the main thread. */
+    private fun fetchWaiting(context: Context) {
+        val due = synchronized(this) {
+            val waiting = waiting(context)
+            if (waiting.length() == 0) return
+            val now = System.currentTimeMillis()
+            val ready = waiting.keys().asSequence().toList().mapNotNull { person ->
+                val w = waiting.getJSONObject(person)
+                when {
+                    now - w.optLong("asked") > LATER_MS -> { waiting.remove(person); null }
+                    canFetch(context, person) -> { waiting.remove(person); person to w.getLong("since") }
+                    else -> null
+                }
+            }
+            prefs(context).edit().putString(LATER, waiting.toString()).apply()
+            ready
+        }
+        for ((person, since) in due) {
+            Log.i(TAG, "asking for history that waited for its chat")
+            fetchHistory(context, person, since)
+        }
+    }
+
     /** A fetch is over (all in, or it failed): summarized, its messages
      *  replacing what was saved if it was to summarize again. */
     private fun fetched(context: Context, f: Fetch) {
         if (f.redo) Chats.redo(context, f.person, f.since, f.startedAt, f.got.toList())
-        CatchUp.summarize(context, f.person, f.since)
+        CatchUp.summarize(context, f.person, f.since, background = !f.redo)
         Jobs.changes.value++
     }
 
@@ -340,7 +388,7 @@ object WhatsAppLink {
         state.value = State.OFF
         linkedNow.value = false
         Jobs.changes.value++
-        Health.notifyProblem(context, Health.Item.WHATSAPP_LINK, problem, "בינתיים ההודעות נשמרות מההתראות. לגעת כדי לחבר שוב.")
+        Health.notifyProblem(context, Health.Item.WHATSAPP_LINK, problem, "בינתיים ההודעות נשמרות מההתראות. ללחוץ כדי לחבר שוב.")
     }
 
     private fun onEvent(context: Context, json: String) {
@@ -414,6 +462,7 @@ object WhatsAppLink {
                     rememberChat(context, c.optString("chat"), c.optString("name"), c.optString("phone"), c.optBoolean("group"))
                     Chats.saw(context, c.optString("name"), c.optBoolean("group"), c.optLong("time"))
                 }
+                worker.execute { fetchWaiting(context) }
                 Jobs.changes.value++
             }
             // All of a person's history asked for is in: summarized together.
@@ -463,6 +512,8 @@ object WhatsAppLink {
             Chats.load(context, person)?.let { ChatSummaryJob.messagesArrived(context, it) }
         }
         if (fetch) worker.execute { downloadPending(context) }
+        // A chat whose history waited for it may be known now.
+        if (!history) worker.execute { fetchWaiting(context) }
         Jobs.changes.value++
     }
 
@@ -504,7 +555,7 @@ object WhatsAppLink {
                 val file = o.optString("file_name").ifEmpty { null }
                 val error = when {
                     media == null -> "הקובץ לא זמין"
-                    file != null && !Chats.canRead(file) -> "אפשר לקרוא רק תמונות וקובצי PDF"
+                    file != null && !Chats.canRead(file) -> Chats.UNSUPPORTED
                     else -> null
                 }
                 listOfNotNull(

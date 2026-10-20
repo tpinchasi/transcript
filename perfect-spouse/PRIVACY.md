@@ -1,15 +1,20 @@
-# מדיניות פרטיות — שמתי לב
+# מדיניות פרטיות — IFocus
 
-עודכן: 14 באוקטובר 2026
+עודכן: 20 באוקטובר 2026
 
-"שמתי לב" מסכמת את השיחות וההודעות שלך עם האנשים שבחרת, ומזכירה לך מה ביקשו ממך. **הכול קורה בטלפון שלך: שום דבר לא נשלח אלינו או לאף אחד אחר.**
+IFocus מסכמת את השיחות וההודעות שלך עם האנשים שבחרת, ומזכירה לך מה ביקשו ממך. **הכול קורה בטלפון שלך: שום דבר לא נשלח אלינו.** מה שיוצא מהטלפון — רק מה שמפורט למטה, ב״חיבורים לרשת״.
 
 ## מה האפליקציה קוראת
 רק של האנשים והקבוצות שבחרת לעקוב אחריהם:
 - **הקלטות שיחות** שהטלפון שומר (בסמסונג: הקלטה אוטומטית), כדי לתמלל ולסכם אותן.
 - **הודעות וואטסאפ ו-SMS** מההתראות שלהן, ואם בחרת לחבר את וואטסאפ, ישירות מוואטסאפ כמכשיר מקושר.
 - **הודעות קוליות, תמונות, סרטונים קצרים ומסמכים** שנשלחו בהן, מהתיקייה של וואטסאפ שבחרת או מוואטסאפ עצמו.
+- **מיילים ב-Gmail**, מההתראות שלהם (השולח, הנושא ותחילת המייל): מהאנשים שבחרת — כולם; משולחים אחרים — רק תורים, תשלומים ומועדים, בלי פרסומות. שולח שחסמת לא נקרא.
+- **תזכורות שאמרת בקול**: המיקרופון מקליט רק כשלוחצים ״תזכורת קולית״. ההקלטה נכתבת בטלפון ונמחקת מיד.
+- **רשימת הקניות ובני המשפחה** שהוספת (שמות, כינויים והקבוצות שקשורות אליהם) נשמרים בטלפון בלבד. הרשימה נשלחת רק כשלוחצים ״לשלוח״, למי שבוחרים.
 - **מה שכתבת** על כל אדם (מי הוא, מה חשוב לך).
+- **מה ששיתפת לאפליקציה** (תמונה, PDF, קובץ Word, ‏Excel או PowerPoint, קישור או טקסט): נקרא ונשמר בטלפון, עם ההודעות של האדם או הקבוצה שבחרת.
+- **היומן שלך**, אם בחרת להוסיף אליו אירועים: האפליקציה קוראת ממנו רק את רשימת היומנים (כדי שתבחר) ואת האירועים שהיא עצמה הוסיפה. היא מוסיפה ליומן שבחרת אירועים של האנשים והקבוצות שבחרת, ומעדכנת או מוחקת רק את מה שהיא הוסיפה. את הסנכרון לחשבון שלך עושה אפליקציית היומן.
 
 ## מה נשמר, ואיפה
 התמלולים, הסיכומים, התזכורות ופרטים ששווה לזכור נשמרים **רק בטלפון**, באחסון של האפליקציה. הודעות, סיכומים ותמלולים נשמרים שבוע; תזכורות ואירועים פתוחים נשמרים עד שמסמנים אותם. אפשר למחוק הכול בהגדרות, והכול נמחק עם הסרת האפליקציה.
@@ -17,21 +22,28 @@
 ## חיבורים לרשת
 - **הורדת המודלים** (לסיכום ולקריאת תמונות) בהפעלה הראשונה, מ-Hugging Face. לא נשלח שום מידע עליך.
 - **וואטסאפ מקושר**, אם בחרת בו: האפליקציה מתחברת לשרתים של וואטסאפ בשם החשבון שלך, כמו וואטסאפ ווב, כדי לקבל את ההודעות. זה חיבור לא רשמי, ווואטסאפ עלולה להגביל אותו.
+- **קישורים למסמכים של Google** (Docs,‏ Sheets,‏ Slides, קבצים ב-Drive) בהודעות: האפליקציה מורידה את המסמך מ-Google כדי לקרוא אותו בטלפון, רק אם הוא פתוח לכל מי שיש לו את הקישור, ובלי חשבון. נשלחת רק הבקשה למסמך. אפשר לכבות את זה בהגדרות.
+- **רישום בגיליון של Google**, אם בחרת: בפעם הראשונה שלוחצים ״לרשום״ בגיליון, Google מבקש ממך לאשר לאפליקציה לערוך את הגיליונות שלך. האפליקציה כותבת רק כשלוחצים ״לרשום״: את הטקסט שאישרת, בתא ריק שבחרת, בגיליון שנשלח אליך — ישירות מהטלפון ל-Google. היא קוראת רק את התא הזה, כדי לוודא שהוא ריק ושהטקסט נכתב; ״לבטל״ מוחק ממנו את מה שהיא כתבה. היא לא קוראת גיליונות או תאים אחרים בחשבון שלך, לא שומרת מהם דבר ולא שולחת לנו כלום. בטלפון נשמרת רק כתובת חשבון Google שאישר, כדי להציג אותה בהגדרות; את האישור עצמו מחזיקים שירותי Google Play בטלפון. אפשר לבטל את האישור בהגדרות (״לנתק״) או בחשבון Google.
+
+- **שיתוף בקבוצות**, אם יצרת קבוצת שיתוף או הצטרפת לאחת: מה שבחרת לשתף — משימות, אירועים ופריטים של רשימות — נשמר בגיליון ב-Google Drive של מי שיצר את הקבוצה, וכל חברי הקבוצה קוראים וכותבים בו, ישירות מהטלפון ל-Google. לשם כך Google מבקש ממך אישור לגיליונות, ולמי שיוצר קבוצה גם לקבצים שהאפליקציה עצמה יוצרת ב-Drive (לא לשאר הקבצים שלך). בגיליון נשמרים גם השם וכתובת ה-Google של כל חבר. מזמינים לפי כתובת Google: הגיליון משותף רק עם החשבונות שהזמנת, ולא עם מי שיש לו את הקישור; כתובת שבחרת מכרטיס איש קשר או הקלדת נשמרת בטלפון עם אותו אדם. אם כתבת לקבוצה מה לשתף בה, המודל שבטלפון מציע משימות ואירועים שנראים מתאימים, והם משותפים רק אם אישרת. יציאה מקבוצה מוחקת מהטלפון את מה ששותף בה; מחיקת קבוצה מעבירה את הגיליון לאשפה ב-Drive.
+
+השימוש של IFocus במידע שמתקבל מממשקי ה-API של Google, והעברתו לכל אפליקציה אחרת, יעמדו ב-[Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), כולל דרישות ה-Limited Use.
 
 אין באפליקציה פרסומות, ניתוח שימוש (אנליטיקס) או מעקב.
 
 ## יצירת קשר
-שאלות ובקשות בנושא פרטיות: https://github.com/tpinchasi/general/issues
+שאלות ובקשות בנושא פרטיות: tomer.pinchassi@gmail.com
 
 ---
 
-# Privacy policy — Perfect Spouse (שמתי לב)
+# Privacy policy — IFocus
 
-Updated: 14 October 2026
+Updated: 20 October 2026
 
-Perfect Spouse summarizes your calls and messages with the people you choose,
+IFocus summarizes your calls and messages with the people you choose,
 and reminds you of what they asked of you. **Everything happens on your phone:
-nothing is sent to us or to anyone else.**
+nothing is sent to us.** What leaves your phone is only what's listed under
+"Network use".
 
 ## What the app reads
 Only for the people and groups you chose to follow:
@@ -41,7 +53,25 @@ Only for the people and groups you chose to follow:
   to link WhatsApp, from WhatsApp directly, as a linked device.
 - **Voice messages, pictures, short videos and documents** sent in them, from
   the WhatsApp folder you picked or from WhatsApp itself.
+- **Gmail emails**, from their notifications (the sender, the subject and the
+  start of the email): every one from the people you chose; from other
+  senders, only appointments, payments and deadlines, never ads. Senders you
+  blocked aren't read.
+- **Reminders you say aloud**: the microphone records only when you tap
+  "תזכורת קולית". The recording is written down on the phone and deleted
+  right away.
 - **What you wrote** about each person (who they are, what matters to you).
+- **Your shopping list and family members** (names, nicknames and the groups
+  linked to them), kept on the phone only. The list is sent only when you tap
+  "לשלוח", to whom you choose.
+- **What you share into the app** (a picture, a PDF, a Word, Excel or
+  PowerPoint file, a link or text): read and kept on the phone, with the
+  messages of the person or group you choose.
+- **Your calendar**, if you choose to add events to it: the app reads only the
+  list of calendars (for you to pick one) and the events it added itself. It
+  adds the events of the people and groups you chose to the calendar you
+  picked, and changes or deletes only what it added. Your calendar app syncs
+  it to your account.
 
 ## What's kept, and where
 Transcripts, summaries, reminders and details worth remembering are kept
@@ -55,8 +85,44 @@ Everything can be deleted in Settings, and is deleted with the app.
 - **Linked WhatsApp**, if you chose it: the app connects to WhatsApp's servers
   with your account, as WhatsApp Web does, to receive your messages. It's an
   unofficial connection, and WhatsApp may restrict it.
+- **Links to Google documents** (Docs, Sheets, Slides, Drive files) in
+  messages: the app downloads the document from Google to read it on the
+  phone, only if anyone with the link may open it, and without an account.
+  Only the request for the document is sent. This can be turned off in
+  Settings.
+- **Signing up in a Google sheet**, if you choose to: the first time you tap
+  "לרשום" in a sheet, Google asks you to allow the app to edit your Google
+  Sheets. The app writes only when you tap "לרשום": the text you approved,
+  in an empty cell you chose, in a sheet that was sent to you — straight from
+  the phone to Google. It reads only that cell, to check it's empty and that
+  the text was written; "לבטל" (undo) clears what it wrote there. It doesn't
+  read other sheets or cells in your account, keeps nothing from them, and
+  sends nothing to us. The phone keeps only the address of the Google account
+  that gave the permission, to show it in Settings; the permission itself is
+  held by Google Play services on the phone. You can take it back in Settings
+  ("לנתק") or in your Google Account.
+
+- **Sharing with groups**, if you create a sharing group or join one: what
+  you choose to share — tasks, events and list items — is kept in a sheet in
+  the Google Drive of whoever created the group, which every member's app
+  reads and writes, straight from the phone to Google. For this, Google asks
+  your permission for your sheets, and, to create a group, for the files the
+  app itself creates in Drive (not your other files). The sheet also holds
+  each member's name and Google address. You invite people by their Google
+  address: the sheet is shared only with the accounts you invite, never with
+  anyone who has the link; an address you pick from a contact card or type
+  in is kept on the phone with that person. If you wrote what a group
+  shares, the model on the phone suggests tasks and events that seem to fit,
+  and they're shared only when you say so. Leaving a group deletes what was shared in it from the
+  phone; deleting a group moves its sheet to Drive's trash.
+
+IFocus's use and transfer to any other app of information received from
+Google APIs will adhere to the
+[Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy),
+including the Limited Use requirements.
 
 The app has no ads, analytics or tracking.
 
 ## Contact
-Questions and requests about privacy: https://github.com/tpinchasi/general/issues
+Questions and requests about privacy:  tomer.pinchassi@gmail.com
+

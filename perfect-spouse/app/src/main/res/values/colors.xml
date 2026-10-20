@@ -1,3 +1,5 @@
 <resources>
     <color name="launcher_bg">#B4463C</color>
+    <!-- ui/Theme.kt's background, light and (values-night) dark. -->
+    <color name="ground">#FBFAF8</color>
 </resources>

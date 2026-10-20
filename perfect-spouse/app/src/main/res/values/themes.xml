@@ -1,0 +1,9 @@
+<resources>
+    <!-- The window under the app's own look (ui/Theme.kt), its ground colour.
+         Not darkened by Android (forceDarkAllowed): the app draws its own dark
+         look, which forcing would darken again (17.10.2026). -->
+    <style name="Theme.IFocus" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

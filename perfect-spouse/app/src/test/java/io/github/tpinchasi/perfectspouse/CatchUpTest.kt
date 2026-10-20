@@ -98,7 +98,7 @@ class CatchUpTest {
         val zone = ZoneId.systemDefault()
         assertEquals(today.atStartOfDay(zone).toInstant().toEpochMilli(), CatchUp.Period.TODAY.since(today))
         assertEquals(today.minusDays(7).atStartOfDay(zone).toInstant().toEpochMilli(), CatchUp.Period.WEEK.since(today))
-        assertEquals(0L, CatchUp.Period.ALL.since(today))
+        assertEquals(today.minusDays(30).atStartOfDay(zone).toInstant().toEpochMilli(), CatchUp.Period.MONTH.since(today))
     }
 
     @Test

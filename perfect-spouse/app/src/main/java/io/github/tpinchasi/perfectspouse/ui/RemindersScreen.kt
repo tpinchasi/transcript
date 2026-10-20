@@ -18,9 +18,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.AlertDialog
@@ -54,6 +62,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.tpinchasi.perfectspouse.CalendarSync
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import io.github.tpinchasi.perfectspouse.Chats
 import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.Jobs
@@ -69,7 +81,7 @@ import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
 
 private enum class Bucket(val title: String) {
-    OVERDUE("באיחור"), TODAY("היום"), TOMORROW("מחר"), WEEK("השבוע"), LATER("בהמשך"), UNDATED("בלי תאריך"), DONE("בוצעו")
+    OVERDUE("באיחור"), TODAY("היום"), TOMORROW("מחר"), WEEK("השבוע"), LATER("בהמשך"), UNDATED("בלי מועד"), DONE("הושלמו")
 }
 
 private fun bucket(t: io.github.tpinchasi.perfectspouse.ChatTask, now: Long): Bucket? {
@@ -101,6 +113,7 @@ fun RemindersScreen(padding: PaddingValues) {
     val owner = remember(refresh) { MyVoice.load(context).name }
     val items by loaded(refresh, emptyList<People.Item>()) { People.items(context) }
     var sheet by remember { mutableStateOf<People.Item?>(null) }
+    var asking by remember { mutableStateOf(false) }
     val highlight = nav.highlight.value
     val now = System.currentTimeMillis()
     val shown = items.filter { Reminders.isMine(it.task, owner) == mine }
@@ -117,7 +130,7 @@ fun RemindersScreen(padding: PaddingValues) {
     val listState = rememberLazyListState()
     val currentRows by androidx.compose.runtime.rememberUpdatedState(rows)
 
-    LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(bottom = 96.dp)) {  // room for the "תזכורת קולית" button
         item {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = mine, onClick = { mine = true }, label = { Text("שלי") })
@@ -127,7 +140,7 @@ fun RemindersScreen(padding: PaddingValues) {
         if (groups.keys.none { it != Bucket.DONE }) {
             item {
                 EmptyState(
-                    Icons.Default.TaskAlt, "אין תזכורות פתוחות",
+                    Icons.Default.TaskAlt, "אין משימות או תזכורות פתוחות",
                     if (mine) "כשמישהו יבקש ממך משהו בשיחה או בוואטסאפ, זה יופיע כאן."
                     else "כשמישהו אחר יקבל על עצמו משהו בשיחה או בוואטסאפ, זה יופיע כאן.",
                 )
@@ -136,7 +149,7 @@ fun RemindersScreen(padding: PaddingValues) {
         items(rows, key = { r -> if (r is People.Item) r.person + "\u0001" + r.task.id else (r as Bucket).name }) { r ->
             when {
                 r == Bucket.DONE -> TextButton(onClick = { showDone = !showDone }, Modifier.padding(horizontal = 8.dp)) {
-                    Text((if (showDone) "להסתיר" else "להציג") + " בוצעו (${groups[Bucket.DONE].orEmpty().size})")
+                    Text((if (showDone) "להסתיר" else "להציג") + " את מה שהושלם (${groups[Bucket.DONE].orEmpty().size})")
                 }
                 r is Bucket -> SectionTitle(r.title, Modifier.padding(horizontal = 16.dp))
                 r is People.Item -> SwipeableReminder(r, owner, highlight = r.task.id == highlight, onOpen = { sheet = r })
@@ -152,10 +165,16 @@ fun RemindersScreen(padding: PaddingValues) {
         kotlinx.coroutines.delay(100)
         val index = currentRows.indexOfFirst { it is People.Item && it.task.id == highlight }
         if (index >= 0) listState.animateScrollToItem(index + 1 + if (groups.keys.none { it != Bucket.DONE }) 1 else 0)
+        // "להזכיר לי" on the notification that told of it: when, right away.
+        if (nav.ask.value == highlight) {
+            nav.ask.value = null
+            asking = true
+            sheet = target
+        }
         kotlinx.coroutines.delay(3000)
         nav.highlight.value = null
     }
-    sheet?.let { ReminderSheet(it, onDismiss = { sheet = null }) }
+    sheet?.let { ReminderSheet(it, askWhen = asking, onDismiss = { sheet = null; asking = false }) }
 }
 
 /** Swipe from the start edge: done; from the end edge: in an hour. */
@@ -177,11 +196,10 @@ private fun SwipeableReminder(item: People.Item, owner: String, highlight: Boole
         when (state.currentValue) {
             SwipeToDismissBoxValue.StartToEnd -> done(true)
             SwipeToDismissBoxValue.EndToStart -> {
-                val before = item.task.due
                 Chats.setDue(context, item.person, item.task, System.currentTimeMillis() + Reminders.SNOOZE_MS)
                 Jobs.changes.value++
                 nav.tell("נזכיר לך בעוד שעה") {
-                    if (before != null) Chats.setDue(context, item.person, item.task, before)
+                    Chats.restoreTask(context, item.person, item.task)
                     Jobs.changes.value++
                 }
             }
@@ -204,23 +222,34 @@ private fun SwipeableReminder(item: People.Item, owner: String, highlight: Boole
     ) { ReminderRow(item, owner, ::done, onOpen, highlight = highlight) }
 }
 
-/** A reminder's actions: done, later, a new time, where it came from, delete. */
+/** A reminder's actions: done, later, a new time, its reminders, where it
+ *  came from, delete. `askWhen`: opened to add a reminder ("להזכיר לי", from
+ *  the notification that told of the task), at "מתי להזכיר?". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReminderSheet(item: People.Item, onDismiss: () -> Unit) {
+fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val nav = LocalNav.current
     val t = item.task
-    var snoozing by remember { mutableStateOf(false) }
+    var snoozing by remember { mutableStateOf(askWhen && !t.event) }
+    var leadPicking by remember { mutableStateOf(false) }
+    var sharingTask by remember { mutableStateOf(false) }
+    val settings = remember { io.github.tpinchasi.perfectspouse.Settings.load(context) }
+    // The heads-up before it: its own, or Settings'.
+    val lead = t.lead ?: if (t.event) settings.eventLeadMinutes else settings.taskLeadMinutes
+    var repeating by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
+    var converting by remember { mutableStateOf(false) }
+    val inCalendar = remember { CalendarSync.isIn(context, item.person, t) }
+    val rule = io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeat)
+    val suggested = io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeatSuggested)
     fun changed() {
         Jobs.changes.value++
         onDismiss()
     }
     fun snooze(at: Long, label: String) {
-        val before = t.due
         Chats.setDue(context, item.person, t, at)
-        nav.tell("נזכיר לך $label") { if (before != null) Chats.setDue(context, item.person, t, before); Jobs.changes.value++ }
+        nav.tell("נזכיר לך $label") { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
         changed()
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -230,22 +259,116 @@ fun ReminderSheet(item: People.Item, onDismiss: () -> Unit) {
                 if (t.cancelled) Text("לא מתקיים", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
                 Text(Reminders.origin(item.person, t, item.via), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 (t.at ?: t.due)?.let { Text(if (t.at != null && !t.timed) Dates.day(it) else Dates.dayAndTime(it), style = MaterialTheme.typography.bodyMedium) }
+                rule?.takeIf { !t.event }?.let { Text(it.text, style = MaterialTheme.typography.bodyMedium) }
             }
-            if (!snoozing) {
+            if (leadPicking) {
+                // The heads-up before it: how long before, or none.
+                Text("התראה מוקדמת", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+                (if (t.event) io.github.tpinchasi.perfectspouse.Settings.EVENT_LEADS else io.github.tpinchasi.perfectspouse.Settings.TASK_LEADS).forEach { m ->
+                    Action(
+                        if (m == lead) Icons.Default.Check else if (m == 0) Icons.Default.NotificationsOff else Icons.Default.NotificationsActive,
+                        if (m == 0) "בלי התראה מוקדמת" else Reminders.leadText(m) + " לפני",
+                    ) {
+                        Chats.setLead(context, item.person, t, m)
+                        nav.tell(if (m == 0) "בלי התראה מוקדמת" else "נתריע " + Reminders.leadText(m) + " לפני")
+                        changed()
+                    }
+                }
+            } else if (repeating) {
+                // "חוזר": how often, or not.
+                Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+                    RepeatChips(rule, said = rule ?: suggested) { r ->
+                        Chats.setRepeat(context, item.person, t, r)
+                        nav.tell(r?.let { "התזכורת תחזור " + it.text } ?: "התזכורת לא חוזרת")
+                        changed()
+                    }
+                }
+            } else if (!snoozing) {
+                // From the messages: "כל יום שלישי". Repeats only once the user says so.
+                if (!t.event && rule == null && suggested != null) {
+                    Action(Icons.Default.Repeat, "להפוך לתזכורת חוזרת: " + suggested.text) {
+                        Chats.setRepeat(context, item.person, t, suggested)
+                        nav.tell("התזכורת תחזור " + suggested.text)
+                        changed()
+                    }
+                    Action(Icons.Default.Close, "לא חוזרת") {
+                        Chats.setRepeat(context, item.person, t, null)
+                        changed()
+                    }
+                }
                 // Taken for cancelled by mistake: back.
                 if (t.cancelled) Action(Icons.Default.Restore, "מתקיים בכל זאת") {
                     Chats.setTask(context, item.person, t, false)
                     changed()
                 }
                 if (!t.event && !t.cancelled) Action(Icons.Default.Check, if (t.done) "לסמן כלא בוצע" else "לסמן כבוצע") {
-                    Chats.setTask(context, item.person, t, !t.done)
-                    if (!t.done) nav.tell("התזכורת סומנה כבוצעה") { Chats.setTask(context, item.person, t, false); Jobs.changes.value++ }
+                    markDone(context, nav, item.person, t, !t.done)
                     changed()
                 }
-                if (!t.event && !t.done) Action(Icons.Default.Snooze, "להזכיר לי מאוחר יותר") { snoozing = true }
+                // A task rings only if it has a reminder: added here, or taken away.
+                if (!t.event && !t.done) Action(
+                    if (t.due == null) Icons.Default.NotificationsActive else Icons.Default.Snooze,
+                    if (t.due == null) "להוסיף תזכורת" else "להזכיר לי מאוחר יותר",
+                ) { snoozing = true }
+                if (!t.event && !t.done && t.due != null) Action(Icons.Default.NotificationsOff, "להסיר את התזכורת") {
+                    Chats.clearDue(context, item.person, t)
+                    nav.tell("התזכורת הוסרה, והמשימה נשארת במשימות") { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
+                    changed()
+                }
+                // A heads-up before an event with a time, or a task whose time was said.
+                if (!t.done && !t.quiet && t.timed && (t.event || t.due != null)) Action(
+                    Icons.Default.NotificationsActive,
+                    "התראה מוקדמת: " + (if (lead <= 0) "בלי" else Reminders.leadText(lead) + " לפני") + " · לשנות",
+                ) { leadPicking = true }
+                if (t.event && !t.done) Action(
+                    if (t.quiet) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                    if (t.quiet) "להחזיר את התזכורות לאירוע" else "בלי תזכורות לאירוע הזה",
+                ) {
+                    Chats.setQuiet(context, item.person, t, !t.quiet)
+                    nav.tell(if (t.quiet) "נזכיר לך את האירוע" else "לא נזכיר לך את האירוע")
+                    changed()
+                }
+                // With a sharing group (Sharing): picked here, or shared by its rule.
+                val groups = remember { io.github.tpinchasi.perfectspouse.Sharing.groups(context) }
+                if (groups.isNotEmpty() && !t.done) {
+                    val with = remember { io.github.tpinchasi.perfectspouse.Sharing.groupsOf(context, io.github.tpinchasi.perfectspouse.Sharing.taskRef(item.person, t.id)) }
+                    Action(Icons.Default.Group, if (with.isEmpty()) "לשתף עם…" else "משותף עם " + with.joinToString(", ") { "״${it.name}״" } + " · לשנות") { sharingTask = true }
+                }
                 Action(Icons.Default.EditCalendar, "לשנות מועד") { picking = true }
-                if (t.event && t.at != null) Action(Icons.Default.CalendarMonth, "להוסיף ליומן") {
-                    runCatching {
+                // What the model made it, the user changes (20.10.2026): an event rung as a task at its
+                // time; a task an event at its time, or at one picked when it has none.
+                if (!t.done && !t.cancelled) Action(
+                    if (t.event) Icons.Default.TaskAlt else Icons.Default.Event, if (t.event) "להפוך למשימה" else "להפוך לאירוע",
+                ) {
+                    when {
+                        t.event -> {
+                            Chats.toTask(context, item.person, t)
+                            nav.tell("עכשיו זו משימה: " + t.what) { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
+                            changed()
+                        }
+                        t.due != null -> {
+                            Chats.toEvent(context, item.person, t)
+                            nav.tell("עכשיו זה אירוע: " + t.what + " · " + Dates.dayAndTime(t.due)) { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
+                            changed()
+                        }
+                        else -> converting = true
+                    }
+                }
+                if (!t.event && !t.done) Action(Icons.Default.Repeat, rule?.let { "חוזר " + it.text + " · לשנות" } ?: "לחזור על התזכורת") { repeating = true }
+                // In the calendar: it follows the event (CalendarSync); taken out, it isn't added again.
+                if (t.event && t.at != null && inCalendar) Action(Icons.Default.EventBusy, "להסיר מהיומן") {
+                    calendarScope.launch {
+                        withContext(Dispatchers.IO) { CalendarSync.remove(context, item.person, t) }
+                        nav.tell("הוסר מהיומן")
+                    }
+                    onDismiss()
+                } else if (t.event && t.at != null) Action(Icons.Default.CalendarMonth, "להוסיף ליומן") {
+                    val usual = CalendarSync.defaultCalendar(context)?.takeIf { CalendarSync.calendar(context, it) != null }
+                    if (usual != null) calendarScope.launch {
+                        val ok = withContext(Dispatchers.IO) { CalendarSync.add(context, item.person, t, usual) }
+                        nav.tell(if (ok) "נוסף ליומן, ויתעדכן איתו" else "לא הצלחנו להוסיף ליומן")
+                    } else runCatching {
+                        // No calendar chosen yet (Settings → יומן): the calendar app's own screen.
                         context.startActivity(
                             Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
                                 .putExtra(CalendarContract.Events.TITLE, t.what)
@@ -255,7 +378,7 @@ fun ReminderSheet(item: People.Item, onDismiss: () -> Unit) {
                     }
                     onDismiss()
                 }
-                Action(Icons.AutoMirrored.Filled.OpenInNew, "לראות מאיפה זה הגיע") {
+                if (item.person != Reminders.SELF) Action(Icons.AutoMirrored.Filled.OpenInNew, "לראות מאיפה זה הגיע") {
                     onDismiss()
                     when {
                         t.source.startsWith("call:") -> nav.call(t.source.removePrefix("call:"))
@@ -263,13 +386,19 @@ fun ReminderSheet(item: People.Item, onDismiss: () -> Unit) {
                         else -> nav.messages(item.person, t.to)
                     }
                 }
-                Action(Icons.Default.Delete, "למחוק") {
+                // A repeating one: this time only, or all of them.
+                if (rule != null && !t.event && !t.done) Action(Icons.Default.SkipNext, "לדלג על הפעם הזו") {
+                    markDone(context, nav, item.person, t, true)
+                    changed()
+                }
+                Action(Icons.Default.Delete, if (rule != null && !t.event) "למחוק את כל הפעמים" else "למחוק") {
                     Chats.setTask(context, item.person, t, null)
                     nav.tell("התזכורת נמחקה") { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
                     changed()
                 }
             } else {
                 val now = java.time.ZonedDateTime.now()
+                if (t.due == null) Text("מתי להזכיר?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
                 Action(Icons.Default.Snooze, "בעוד שעה") { snooze(System.currentTimeMillis() + Reminders.SNOOZE_MS, "בעוד שעה") }
                 if (now.hour < 19) Action(Icons.Default.Snooze, "הערב ב-20:00") {
                     snooze(now.withHour(20).withMinute(0).withSecond(0).toInstant().toEpochMilli(), "הערב ב-20:00")
@@ -281,11 +410,23 @@ fun ReminderSheet(item: People.Item, onDismiss: () -> Unit) {
             }
         }
     }
+    if (sharingTask) ShareWithSheet(io.github.tpinchasi.perfectspouse.Sharing.taskRef(item.person, t.id), t.what) { sharingTask = false; onDismiss() }
+    // A task with no time made an event: when?
+    if (converting) {
+        DueTimePicker(null, onDismiss = { converting = false }) { at ->
+            converting = false
+            Chats.toEvent(context, item.person, t, at, timed = true)
+            nav.tell("עכשיו זה אירוע: " + t.what + " · " + Dates.dayAndTime(at)) { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
+            changed()
+        }
+    }
     if (picking) {
         DueTimePicker(t.at ?: t.due, onDismiss = { picking = false }) { at ->
             picking = false
-            Chats.setDue(context, item.person, t, at)
-            nav.tell("נזכיר לך " + Dates.dayAndTime(if (t.event) Chats.eventReminder(at, true) else at))
+            // A task's new time is when it's to be done ("לשנות מועד"): its heads-up comes before.
+            Chats.setDue(context, item.person, t, at, ownTime = true)
+            val early = if (!t.event && lead > 0) ", ו" + Reminders.leadText(lead) + " לפני" else ""
+            nav.tell("נזכיר לך " + Dates.dayAndTime(if (t.event) Chats.eventReminder(at, true) else at) + early)
             changed()
         }
     }
@@ -329,7 +470,7 @@ fun DueTimePicker(initial: Long?, onDismiss: () -> Unit, onPicked: (Long) -> Uni
             confirmButton = {
                 TextButton(onClick = {
                     onPicked(date!!.atTime(LocalTime.of(timeState.hour, timeState.minute)).atZone(zone).toInstant().toEpochMilli())
-                }) { Text("לשמור") }
+                }) { Text("שמירה") }
             },
             dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
         )
@@ -362,9 +503,12 @@ fun AddReminderDialog(person: String, onDismiss: () -> Unit) {
                 Jobs.changes.value++
                 nav.tell("התזכורת נשמרה")
                 onDismiss()
-            }) { Text("לשמור") }
+            }) { Text("שמירה") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
     )
     if (picking) DueTimePicker(due, onDismiss = { picking = false }) { due = it; picking = false }
 }
+
+/** Adding or taking out an event from the calendar outlives the sheet. */
+private val calendarScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)

@@ -100,6 +100,22 @@ class SmsTest {
         assert(!Sms.worthReading("נקבע לך תור"))  // no when
     }
 
+    /** A delivery due today was left out (15.10.2026). */
+    @Test
+    fun deliveries() {
+        assert(Sms.worthReading("שלום, המשלוח שלך מ-KSP יגיע היום בין השעות 14:00-18:00. למעקב: https://track.example.co.il/a1"))
+        assert(Sms.worthReading("השליח בדרך אליך, צפי הגעה מחר בבוקר"))
+        assert(Sms.worthReading("Your package is out for delivery today"))
+        // The one that was left out (orian, 16.10.2026).
+        assert(Sms.worthReading("לקוח יקר, הזמנתך שמספרה 557408471-0 מחברת iHerb צפויה להגיע אליך היום. אין צורך להמתין בכתובת לשליח.לאישור השארת החבילה ליד הדלת יש להיכנס לקישור הבא: https://disttracking.orian.com/99811dad"))
+        // Waiting to be picked up: no date needed.
+        assert(Sms.worthReading("דואר ישראל: דבר דואר RR123456789IL ממתין לך לאיסוף בסניף רעננה"))
+        assert(Sms.worthReading("החבילה שלך ממתינה בלוקר ברחוב הרצל 5. קוד לפתיחה: 4821"))
+        // An ad for free delivery, and an order with no delivery yet.
+        assert(!Sms.worthReading("משלוח חינם עד הבית רק היום! 20% הנחה על הכול. להסרה השב הסר"))
+        assert(!Sms.worthReading("תודה, ההזמנה שלך התקבלה"))
+    }
+
     /** As received on 13–14.10.2026: a store's sale (summarized, with "reply הסר" as a reminder), and a clinic's. */
     @Test
     fun adsAreNotRead() {

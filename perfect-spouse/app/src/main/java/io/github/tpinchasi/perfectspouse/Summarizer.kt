@@ -1,5 +1,6 @@
 package io.github.tpinchasi.perfectspouse
 
+import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import io.github.tpinchasi.calltranscripts.llama.LlamaLib
@@ -25,13 +26,15 @@ import java.util.concurrent.CancellationException
  * the part summaries are combined into one, in rounds if needed.
  */
 class Summarizer(
+    private val context: Context,
     private val modelFile: File,
+    /** At most (Device.summaryThreads); fewer while the work is gentle (Device.limit), checked at each pass. */
     private val threads: Int,
-    /** Keep the model loaded this long afterwards (SummaryModel). */
-    private val keepMs: Long = 0,
 ) {
     companion object {
         const val CONTEXT_TOKENS = 8192
+        /** For [ask]: a sentence or two in, three lines out. */
+        private const val ASK_CONTEXT_TOKENS = 2048
         private const val MAX_OUTPUT_TOKENS = 1100  // room for the "to remember" section too
         /** Inputs up to this size go in one pass (leaves room for prompt + reply). */
         private const val SINGLE_PASS_TOKENS = 5500
@@ -82,6 +85,8 @@ class Summarizer(
         // (Chats.parseTasks reads the "תזכורות"/"Reminders" lines back).
         // The user's own instructions for the contact (ContactProfile) go in
         // {criteria} and after the format (see withProfile).
+        // A delivery got no event or reminder without its rule ("יגיע היום בין
+        // 14:00-18:00": only the summary said so, 16.10.2026).
         private const val SYSTEM_CHAT_HE = """אתה מסכם הודעות WhatsApp ו-SMS ומוציא מהן תזכורות, בעברית.
 - סיכום הוא לא שחזור: אל תעבור על ההודעות אחת אחרי השנייה, ואל תצטט.
 - כתוב במילים שלך מה קרה, מה הוחלט ומה מחכה למישהו, כמו שהיית מספר לחבר.
@@ -89,19 +94,25 @@ class Summarizer(
 - כתוב רק דברים שעולים מההודעות. אם משהו לא ברור, השמט אותו.
 - "אני" הוא בעל הטלפון. הודעות קוליות תומללו אוטומטית ויש בהן מילים שגויות.
 - בהזמנה (לחתונה, ליום הולדת): האירוע הולך ל"אירועים", ומה שהמוזמנים מתבקשים לעשות או להביא — לתזכורות.
+- משלוח, שליח, חבילה או דבר דואר: אם הוא מגיע ביום מסוים — אירוע, "משלוח מ-מי ששלח מגיע | מועד", והשעה היא תחילת טווח השעות, או השעה שעד אליה יגיע ("עד 13:00" — 13:00). אם הוא ממתין לאיסוף — תזכורת שלי, "לאסוף את החבילה (או את המכתב) מ-המקום | המועד האחרון לאיסוף", לא מה שצריך להביא איתך.
 - כתוב בעברית בלבד: בלי מילים בערבית או בשפה אחרת, חוץ משמות ומונחים כפי שנכתבו."""
 
         /** The reminders line, for messages and calls (replacing a call
          *  summary's "להמשך"): {in} is where it was said. "All, even small
          *  ones" because without it Gemma dropped some ("buy flowers and wine
          *  on the way", every time), tried on sample Hebrew calls and chats. */
+        /** An empty section is "0", not "אין": the model wrote "אין" in words of
+         *  its own ("אין תזכורות פעילות", misspelled "אין תזכירות"), each
+         *  saved as a reminder until Chats.isNothing knew it. With "0", 79 of
+         *  96 empty sections came back as "0" (8 calls, 3 runs each, 15.10.2026);
+         *  the rest are still "אין …", which Chats.isNothing catches. */
         /** Events get their own section: listed with the reminders, Gemma
          *  left out the wedding of an invitation (nothing to "do"); on their
          *  own it listed them, with their times. */
-        private const val EVENTS_HE = """**אירועים:** אירועים שנקבעו או שאני מוזמן אליהם (חתונה, יום הולדת, פגישה, ביקור, תור), שורה לכל אירוע, בצורה: "- מה, של מי ואיפה | מועד". המועד בצורה YYYY-MM-DD HH:MM, או YYYY-MM-DD בלי שעה; ליד תאריכים בהודעות כתוב בסוגריים מרובעים התאריך המלא — העתק אותו משם. אם אין — "אין"."""
-        private const val EVENTS_EN = """**Events:** events that were set or that I'm invited to (a wedding, a birthday, a meeting, a visit, an appointment), one line per event, as: "- What, whose and where | when". "When" as YYYY-MM-DD HH:MM, or YYYY-MM-DD without a time; dates in the messages have the full date after them in square brackets — copy it from there. If none, "None"."""
+        private const val EVENTS_HE = """**אירועים:** אירועים שנקבעו או שאני מוזמן אליהם (חתונה, יום הולדת, פגישה, ביקור, תור, משלוח שמגיע), שורה לכל אירוע, בצורה: "- מה, של מי ואיפה | מועד". המועד בצורה YYYY-MM-DD HH:MM, או YYYY-MM-DD בלי שעה; ליד תאריכים בהודעות כתוב בסוגריים מרובעים התאריך המלא — העתק אותו משם. אם אין — "0"."""
+        private const val EVENTS_EN = """**Events:** events that were set or that I'm invited to (a wedding, a birthday, a meeting, a visit, an appointment, a delivery coming), one line per event, as: "- What, whose and where | when". "When" as YYYY-MM-DD HH:MM, or YYYY-MM-DD without a time; dates in the messages have the full date after them in square brackets — copy it from there. If none, "0"."""
 
-        private const val REMINDERS_HE = """**תזכורות:** {criteria}, כל הבקשות בלי לדלג, גם קטנות (למשל לקנות משהו בדרך), שורה לכל תזכורת — גם כמה בקשות באותו משפט, כל אחת בשורה משלה — בצורה: "- מי: מה לעשות | מועד". "מי" הוא מי שיעשה את זה, "אני" או שם האדם: "אני" הוא רק בעל הטלפון, ומי שאומר על עצמו "אני אעשה" — זה הוא, בשמו; ומה שביקשתי ממישהו לעשות — שלו, בשמו, לא שלי.{who} בהזמנה, כל מה שהמוזמנים מתבקשים לעשות או להביא (למשל "נא לאשר הגעה", "להביא אוכל לפיקניק") הוא {guests}, כל דבר בשורה משלו; מה שהמארגנים יעשו הוא שלהם, בשם שלהם. בקשה בתנאי ("אם אין באפשרותך להגיע — לבטל", "מי שיש לו רכב — לעדכן"), ואפשרות לבטל או לשנות תור או אירוע, אינן תזכורות. כתוב כל תזכורת כך שתובן גם לבד, עם בשביל מה היא. המועד בצורה YYYY-MM-DD HH:MM, או YYYY-MM-DD בלי שעה, ורק אם נאמר {in}; ליד מילים כמו "מחר" או "יום שלישי" כתוב בסוגריים מרובעים התאריך שלהן — העתק אותו משם. אם משהו צריך להיעשות לקראת אירוע (פגישה, ביקור, חתונה), המועד הוא של האירוע. אם אין מועד, השמט את "| מועד". אם אין — "אין"."""
+        private const val REMINDERS_HE = """**תזכורות:** {criteria}, כל הבקשות בלי לדלג, גם קטנות (למשל לקנות משהו בדרך), שורה לכל תזכורת — גם כמה בקשות באותו משפט, כל אחת בשורה משלה — בצורה: "- מי: מה לעשות | מועד". "מי" הוא מי שיעשה את זה, "אני" או שם האדם: "אני" הוא רק בעל הטלפון, ומי שאומר על עצמו "אני אעשה" — זה הוא, בשמו; ומה שביקשתי ממישהו לעשות — שלו, בשמו, לא שלי.{who} בהזמנה, כל מה שהמוזמנים מתבקשים לעשות או להביא (למשל "נא לאשר הגעה", "להביא אוכל לפיקניק") הוא {guests}, כל דבר בשורה משלו; מה שהמארגנים יעשו הוא שלהם, בשם שלהם. בקשה בתנאי ("אם אין באפשרותך להגיע — לבטל", "מי שיש לו רכב — לעדכן"), ואפשרות לבטל או לשנות תור או אירוע, אינן תזכורות. כתוב כל תזכורת כך שתובן גם לבד, עם בשביל מה היא. המועד בצורה YYYY-MM-DD HH:MM, או YYYY-MM-DD בלי שעה, ורק אם נאמר {in}; ליד מילים כמו "מחר" או "יום שלישי" כתוב בסוגריים מרובעים התאריך שלהן — העתק אותו משם. אם משהו צריך להיעשות לקראת אירוע (פגישה, ביקור, חתונה), המועד הוא של האירוע. אם אין מועד, השמט את "| מועד". אם נאמר שזה חוזר (כל יום, כל שבוע, כל יום שלישי, כל חודש), הוסף בסוף השורה "| חוזר: " ואיך, עם השעה אם נאמרה (למשל "| חוזר: כל יום שלישי ב-17:00"). אם אין — "0"."""
 
         /** Perfect Spouse: personal details worth keeping (Chats.parseNotes),
          *  after the reminders so they don't crowd them out. {where} is where
@@ -110,11 +121,11 @@ class Summarizer(
          *  the scarf she saw and liked (a gift idea) and "tired of sushi" were
          *  left out; with them, kept in each run. The reminders came out the
          *  same as without this section, on the sample calls and chats. */
-        private const val NOTES_HE = """**לזכור:** פרטים אישיים על האנשים {where} (לא עליי) ששווה לזכור גם בעוד חודש, גם כאלה שנאמרו בדרך אגב: מה אוהבים ומה לא (אוכל, בגדים, מקומות), דברים שראו ורצו ורעיונות למתנה, מידות ותחביבים, מה מעסיק או מדאיג, ותאריכים ואנשים חשובים בחייהם. רק מה שנאמר, כל פרט בשורה משלו, בצורה: "- פרט". אל תחזור על בקשות ואירועים שכבר כתבת. אם אין — "אין"."""
-        private const val NOTES_EN = """**To remember:** personal details about the people {where} (not me) worth remembering a month from now, even ones said in passing: likes and dislikes (food, clothes, places), things they saw and wanted and gift ideas, sizes and hobbies, what's on their mind or worrying them, and important dates and people in their lives. Only what was said, each detail on its own line, as: "- detail". Don't repeat requests or events already listed. If none, "None"."""
+        private const val NOTES_HE = """**לזכור:** פרטים אישיים על האנשים {where} (לא עליי) ששווה לזכור גם בעוד חודש, גם כאלה שנאמרו בדרך אגב: מה אוהבים ומה לא (אוכל, בגדים, מקומות), דברים שראו ורצו ורעיונות למתנה, מידות ותחביבים, מה מעסיק או מדאיג, ותאריכים ואנשים חשובים בחייהם. רק מה שנאמר, כל פרט בשורה משלו, בצורה: "- פרט". אל תחזור על בקשות ואירועים שכבר כתבת. אם אין — "0"."""
+        private const val NOTES_EN = """**To remember:** personal details about the people {where} (not me) worth remembering a month from now, even ones said in passing: likes and dislikes (food, clothes, places), things they saw and wanted and gift ideas, sizes and hobbies, what's on their mind or worrying them, and important dates and people in their lives. Only what was said, each detail on its own line, as: "- detail". Don't repeat requests or events already listed. If none, "0"."""
         /** With what's already saved listed (Chats.summaryInput): which of it the messages cancel or move (Chats.parseChanges). */
-        private const val CHANGES_HE = """**ביטולים ושינויים:** רק אם {in} נאמר שאחד מהאירועים או מהתזכורות שכבר נשמרו (הרשימה הממוספרת ב{details}) בוטל או זז: שורה לכל אחד, בצורה "- בוטל: מספר" או "- זז: מספר | מועד חדש", המועד בצורה YYYY-MM-DD HH:MM. מה שזז — אל תכתוב אותו שוב באירועים. אם אין — "אין"."""
-        private const val CHANGES_EN = """**Changes:** only if {in} says one of the events or reminders already saved (the numbered list in the {details}) was cancelled or moved: one line each, as "- Cancelled: number" or "- Moved: number | new time", the time as YYYY-MM-DD HH:MM. Don't list what moved again under Events. If none, "None"."""
+        private const val CHANGES_HE = """**ביטולים ושינויים:** רק אם {in} נאמר שאחד מהאירועים או מהתזכורות שכבר נשמרו (הרשימה הממוספרת ב{details}) בוטל או זז: שורה לכל אחד, בצורה "- בוטל: מספר" או "- זז: מספר | מועד חדש", המועד בצורה YYYY-MM-DD HH:MM. מה שזז — אל תכתוב אותו שוב באירועים. אם אין — "0"."""
+        private const val CHANGES_EN = """**Changes:** only if {in} says one of the events or reminders already saved (the numbered list in the {details}) was cancelled or moved: one line each, as "- Cancelled: number" or "- Moved: number | new time", the time as YYYY-MM-DD HH:MM. Don't list what moved again under Events. If none, "0"."""
         private const val PART_NOTES_HE = " וכן פרטים אישיים ששווה לזכור (מה אוהבים, משאלות, מה מעסיק)."
         private const val PART_NOTES_EN = " Also personal details worth remembering (likes, wishes, what's on their mind)."
 
@@ -127,6 +138,8 @@ class Summarizer(
         private const val CRITERIA_HE = "כל דבר שמישהו ביקש שייעשה או הבטיח לעשות"
         /** Messages: what I sent (a picture of tasks for my wife) isn't mine to do. */
         private const val MINE_SENT_HE = " מה שאני כתבתי או שלחתי (גם בתמונה) אינו תזכורת שלי: זה רקע לתשובות של האחרים."
+        /** A call: what I say is background, as what I send is in messages (17.10.2026). */
+        private const val MINE_SAID_HE = " מה ש\"אני\" אומר בשיחה — מה שביקשתי ממישהו, ודברים שאמרתי שצריך לעשות — אינו תזכורת שלי: זה רקע לשיחה. תזכורת שלי היא רק מה שהצד השני ביקש ממני."
         /** A group: only what's addressed to me is mine; the rest is everyone's. */
         private const val MINE_GROUP_HE = " בקבוצה, תזכורת היא שלי רק אם פנו אליי (בשמי, או בתשובה להודעה שלי); בקשה או שאלה לכל הקבוצה — של \"כולם\"."
         private const val MY_CRITERIA_HE = "רק דברים מהסוג שביקשתי: "
@@ -141,9 +154,10 @@ class Summarizer(
 - Group by topic, not by order. Skip greetings, emoji and small talk.
 - Only write what comes from the messages. If something is unclear, leave it out.
 - "Me" is the phone's owner. Voice messages were transcribed automatically and have wrong words.
-- In an invitation (a wedding, a birthday): the event goes under "Events", and what guests are asked to do or bring goes under reminders."""
+- In an invitation (a wedding, a birthday): the event goes under "Events", and what guests are asked to do or bring goes under reminders.
+- A delivery, a courier, a parcel or a registered letter: if it comes on a given day — an event, "Delivery from the sender arrives | when", at the start of the time window, or at the time it comes by ("by 13:00" — 13:00). If it's waiting to be picked up — my reminder, "Pick up the parcel (or the letter) from the place | the last day to pick it up", not what to bring along."""
 
-        private const val REMINDERS_EN = """**Reminders:** {criteria}, all of them without skipping any, even small ones (e.g. buying something on the way), one line per reminder — several requests in one sentence each get their own line — as: "- Who: what to do | when". "Who" is whoever will do it, "Me" or the person's name: "Me" is only the phone's owner, and someone who says "I'll do it" is themselves, by name; and what I asked someone to do is theirs, by name, not mine.{who} In an invitation, everything guests are asked to do or bring (e.g. "please RSVP", "bring food for the picnic") is {guests}, each on its own line; what the hosts will do is theirs, under their name. A conditional request ("if you can't make it, cancel", "anyone with a car, let us know"), and an option to cancel or change an appointment or event, aren't reminders. Write each reminder so it makes sense on its own, with what it's for. "When" as YYYY-MM-DD HH:MM, or YYYY-MM-DD without a time, and only if {in}; words like "tomorrow" or "Tuesday" have their date after them in square brackets — copy it from there. If something is to be done for an event (a meeting, a visit, a wedding), the time is the event's. If there's no time, leave out "| when". If none, "None"."""
+        private const val REMINDERS_EN = """**Reminders:** {criteria}, all of them without skipping any, even small ones (e.g. buying something on the way), one line per reminder — several requests in one sentence each get their own line — as: "- Who: what to do | when". "Who" is whoever will do it, "Me" or the person's name: "Me" is only the phone's owner, and someone who says "I'll do it" is themselves, by name; and what I asked someone to do is theirs, by name, not mine.{who} In an invitation, everything guests are asked to do or bring (e.g. "please RSVP", "bring food for the picnic") is {guests}, each on its own line; what the hosts will do is theirs, under their name. A conditional request ("if you can't make it, cancel", "anyone with a car, let us know"), and an option to cancel or change an appointment or event, aren't reminders. Write each reminder so it makes sense on its own, with what it's for. "When" as YYYY-MM-DD HH:MM, or YYYY-MM-DD without a time, and only if {in}; words like "tomorrow" or "Tuesday" have their date after them in square brackets — copy it from there. If something is to be done for an event (a meeting, a visit, a wedding), the time is the event's. If there's no time, leave out "| when". If it's said to repeat (every day, every week, every Tuesday, every month), add "| repeats: " and how at the end of the line, with the hour if said (e.g. "| repeats: every Tuesday at 17:00"). If none, "0"."""
 
         private const val FORMAT_CHAT_EN = """Write in this structure, as short as possible:
 **In short:** 1 to 3 sentences — what the messages are about and where things stand.
@@ -153,6 +167,7 @@ class Summarizer(
 
         private const val CRITERIA_EN = "everything someone asked to be done or promised to do"
         private const val MINE_SENT_EN = " What I wrote or sent (a picture too) isn't a reminder of mine: it's background for the others' replies."
+        private const val MINE_SAID_EN = " What \"Me\" says in the call (what I asked of someone, and things I said need doing) isn't a reminder of mine: it's background. My reminders are only what the other side asked of me."
         private const val MINE_GROUP_EN = " In a group, a reminder is mine only if it was addressed to me (by name, or in reply to a message of mine); a request or question to the whole group is \"Everyone\"'s."
         private const val MY_CRITERIA_EN = "only things of the kind I asked for: "
         private const val MY_FOCUS_EN = "In \"In short\" and \"Main points\", focus on what matters to me: "
@@ -242,10 +257,15 @@ class Summarizer(
             // The day as reminders' times are asked for (YYYY-MM-DD).
             val day = time.format(DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd", locale))
             val who = about.trim().replace('\n', ' ')
-            return if (hebrew) "פרטי השיחה: שיחת טלפון עם $title, $date ($day), משך ${formatTime(t.duration)} דקות." +
+            // Only the start transcribed (Settings.callMinutes): said, so the
+            // summary doesn't take the cut for the call's end.
+            val whole = t.wholeDuration
+            return if (hebrew) "פרטי השיחה: שיחת טלפון עם $title, $date ($day), משך ${formatTime(whole ?: t.duration)} דקות." +
+                (if (whole != null) " כאן רק ${formatTime(t.duration)} הדקות הראשונות שלה; השיחה נמשכה אחרי זה." else "") +
                 (if (me.isNotBlank()) " \"אני\" (בעל הטלפון) הוא $me." else "") +
                 (if (who.isNotEmpty()) "\nמי זה $title: $who" else "")
-            else "Call details: phone call with $title, $date ($day), length ${formatTime(t.duration)}." +
+            else "Call details: phone call with $title, $date ($day), length ${formatTime(whole ?: t.duration)}." +
+                (if (whole != null) " Only its first ${formatTime(t.duration)} are here; it went on after that." else "") +
                 (if (me.isNotBlank()) " \"Me\" (the phone's owner) is $me." else "") +
                 (if (who.isNotEmpty()) "\nWho $title is: $who" else "")
         }
@@ -283,7 +303,7 @@ class Summarizer(
             }
             val withNotes = withReminders + "\n" + (if (hebrew) NOTES_HE else NOTES_EN).replace("{where}", notesWhere)
             val who = when {
-                call -> ""
+                call -> if (hebrew) MINE_SAID_HE else MINE_SAID_EN
                 hebrew -> MINE_SENT_HE + (if (group) MINE_GROUP_HE else "")
                 else -> MINE_SENT_EN + (if (group) MINE_GROUP_EN else "")
             }
@@ -345,6 +365,25 @@ class Summarizer(
 
 
 
+    /** A short answer (VoiceReminder: a reminder read from what the user
+     *  said), not a summary: one pass, a small context. */
+    fun ask(system: String, user: String, maxTokens: Int = 160, contextTokens: Int = ASK_CONTEXT_TOKENS, temperature: Float = TEMPERATURE): String {
+        val (h, loadMs) = SummaryModel.acquire(context, modelFile)
+        handle = h
+        LlamaLib.nativeSetHebrewOnly(h, true)
+        try {
+            val t0 = SystemClock.elapsedRealtime()
+            val out = LlamaLib.nativeChat(
+                h, system.toByteArray(), user.toByteArray(), maxTokens, contextTokens, Device.limit(threads), temperature,
+            ) { _, _, _ -> } ?: throw CancellationException("cancelled")
+            Log.i("Summarizer", "asked: ${SystemClock.elapsedRealtime() - t0}ms (loading ${loadMs}ms), ${Device.limit(threads)} threads" + if (Device.powerSaving()) " (power saving)" else "")
+            return String(out, Charsets.UTF_8).trim()
+        } finally {
+            handle = 0L
+            SummaryModel.release(context)
+        }
+    }
+
     private fun run(
         style: Style,
         header: String,
@@ -353,7 +392,7 @@ class Summarizer(
     ): Result {
         val t0 = SystemClock.elapsedRealtime()
         if (!SummaryModel.loaded) progress("מתכוננים לסכם…", 0f)
-        val (h, loadMs) = SummaryModel.acquire(modelFile)
+        val (h, loadMs) = SummaryModel.acquire(context, modelFile)
         handle = h
         // Hebrew summaries: no Arabic words slipped in (llama_jni).
         LlamaLib.nativeSetHebrewOnly(h, true)
@@ -365,7 +404,7 @@ class Summarizer(
                 if (cancelled) throw CancellationException("cancelled")
                 passes++
                 val out = LlamaLib.nativeChat(
-                    h, p.system.toByteArray(), user.toByteArray(), MAX_OUTPUT_TOKENS, CONTEXT_TOKENS, threads, TEMPERATURE,
+                    h, p.system.toByteArray(), user.toByteArray(), MAX_OUTPUT_TOKENS, CONTEXT_TOKENS, Device.limit(threads), TEMPERATURE,
                 ) { phase, done, total ->
                     // Reading the prompt is most of the time on a phone; writing the rest.
                     val f = if (phase == 0) 0.7f * done / total.coerceAtLeast(1) else 0.7f + 0.3f * done / total.coerceAtLeast(1)
@@ -393,11 +432,11 @@ class Summarizer(
                 chat(p.combine(notes.joinToString("\n\n")), "מסכמים…", 0.8f, 0.2f)
             }
             val ms = SystemClock.elapsedRealtime() - t0
-            Log.i("Summarizer", "${lines.size} lines, $passes passes: ${ms}ms (loading ${loadMs}ms)")
+            Log.i("Summarizer", "${lines.size} lines, $passes passes: ${ms}ms (loading ${loadMs}ms), ${Device.limit(threads)} threads" + if (Device.powerSaving()) " (power saving)" else "")
             return Result(text, modelFile.name.removeSuffix(".gguf"), ms, passes, loadMs)
         } finally {
             handle = 0L
-            SummaryModel.release(keepMs)
+            SummaryModel.release(context)
         }
     }
 

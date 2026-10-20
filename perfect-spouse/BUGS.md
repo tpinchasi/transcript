@@ -17,6 +17,11 @@ Status: ⬜ open · 🔍 investigating · ✅ fixed
 | 10 | A store's ad by SMS was summarized, with a reminder to reply "הסר" | ✅ |
 | 11 | After "לסכם מחדש", messages were lost: the תום birthday (חיים שלי), and much of ח3 | ✅ (data restored) |
 | 12 | Found on the way: each message of the "קווין בי" parents' group crashed the app | ✅ |
+| 13 | Calls with חיים שלי notified "nothing happened" (14.10, evening) | ✅ (not on the phone yet) |
+| 14 | Linking WhatsApp: "לפתוח את וואטסאפ" did nothing, and where the code goes wasn't clear | ✅ (not on the phone yet) |
+| 15 | Call recording off: the app should push to turn it on | ✅ (not on the phone yet) |
+| 16 | Adding someone with 25 calls kept the phone hot for two hours | ✅ (not on the phone yet) |
+| 17 | Adding someone right after linking WhatsApp brought their calls, not their WhatsApp | ✅ (not on the phone yet) |
 | + | Found on the way: an appointment's date taken from its weekday ("25/10/2026, יום א'" → 18.10) | ✅ |
 | + | Found on the way: Android's 16 KB page-size warning | not fixed (see below) |
 
@@ -154,6 +159,143 @@ The files from before the restore are kept on the Mac.
 - An error while handling a WhatsApp event is logged, not fatal.
 
 The group's messages from before the fix weren't saved; they can be brought in again from WhatsApp: on the group's page, ⋮ → "להביא הודעות קודמות".
+
+## 13. Call summaries that say nothing happened
+
+**Seen** on 14.10 at 21:12–21:43: seven notifications for calls with חיים שלי. Nothing in them needed attention, and they said so: "השיחה הייתה קצרה מאוד ולא התקיימה שיחה משמעותית", "השיחה הייתה קצרה וכללית, והדובר לא הצליח להעביר את הנושא המרכזי של השיחה", "…התמקדה בבדיקה כללית". Two of them also said "תזכורת חדשה".
+
+**Cause:**
+- **Where they came from:** at 20:37 the app on the phone was replaced by the Google Play version (0.1, installed by the Play Store), which started with no data. Catching up on חיים שלי's calls of the past week then transcribed and summarized them again, and each call notified.
+- **Why they notified:** five had no reminder. With "הכול" chosen, every summary notified, and "nothing" was only recognized when the model said it in so many words ("אין", "לא התקבלו הודעות…"). A short call's summary describes the call instead, a different way each time.
+- **The two "תזכורת חדשה":** with the old data gone, a reminder from an earlier call comes back as new, even one done before. The website one (9:16 that morning) had been ticked off. The Play version can't be read over USB (it isn't debuggable), so the other one is unknown. Two other causes, possible but not seen:
+  - A "nothing" line the check didn't know, saved as a reminder. It knew "אין תזכורות", not the singular "אין תזכורת", "אין משימה", "לא נדרשת פעולה" or "אין צורך לעשות דבר".
+  - A request for that moment: on the Mac, a 10-second call ("I'm leaving now", "wait for me at the usual place") gave "לחכות לחיים שלי במקום הרגיל" in 1 of 2 runs.
+
+**Fix:**
+- **A call notifies only when it brought the user something:** a reminder or an event, or a change to one. The user was on the call, so a summary alone isn't news. It's still in "מה חדש" and on their page. "רק סיכומים" still notifies summaries. Of the seven, five no longer notify.
+  - A reminder that goes with an event is told in that event's notification. If the event is from an earlier call or chat, though, that notification has already gone out, so this call's notification counts the reminder. Found on the emulator: a test call's three reminders were all tied to a dinner from an earlier call, and the call sent no notification. Now it says "3 תזכורות חדשות".
+- **"Nothing" lines** also cover singulars ("אין תזכורת", "אין משימה"), "לא נדרשת פעולה", "אין צורך לעשות דבר", "אין לך שום דבר לעשות" and "אין מה לעשות". Real reminders that start the same way stay: "אין להשאיר את הדלת פתוחה", "אין חלב בבית, לקנות בדרך". Checked on every reminder and detail saved on the phone (two copies from 14.10): none of the real ones is caught.
+
+**Found on the phone on 15.10, and what was meant:** "אין תזכירות", misspelled, saved as a reminder on חיים שלי's page. The check knew "תזכורות" (and, since bug 1, many sentences around it), not a misspelling of it. So, on the suggestion that a number is less error-prone than words:
+- **An empty section is "0"** in the prompt, not "אין". On the Mac (8 calls × 3 runs), 79 of 96 empty sections came back as "0"; the other 17 were "אין …" sentences the check knows. The real reminders came out as before.
+- **The check knows "0"**, and any spelling of תזכורת ("תזכירות", "תיזכורות"). The saved "אין תזכירות" goes when the chat is next read.
+
+**Tried, not done:** a prompt line, "arranging the moment (where we meet now, who's leaving, who waits for whom) isn't a reminder; an errand on the way is". On the Mac, over 3 runs each, "לחכות…" was gone and "buy milk and bread on the way" stayed. But in one run of the 4½-minute call of 13:13, it also dropped "להודיע למשתתפות…", so it wasn't added. On the phone, my lines are labelled "אני", and "תחכי לי" is hers, so it shouldn't count as mine anyway.
+
+**Not on the phone yet:** the Play version can only be updated from Play (a new upload), or replaced by `deploy.sh`'s after uninstalling it, which deletes its data.
+
+## 14. Linking WhatsApp
+
+**Seen:** "לפתוח את וואטסאפ" on the code's screen did nothing, and it wasn't clear where in WhatsApp the code goes.
+
+**Cause:** since Android 11, an app sees other apps only if its manifest names them. This one didn't name WhatsApp, so asking for WhatsApp's launch screen came back empty, and the button quietly did nothing. The way to the code was one long line, in words that weren't WhatsApp's.
+
+**Fix:**
+- WhatsApp and WhatsApp Business are named in the manifest (`<queries>`). Play allows this without a declaration.
+- One button, "להעתיק את הקוד ולפתוח את וואטסאפ". If WhatsApp isn't there, the app says so.
+- Numbered steps, in WhatsApp's own Hebrew, read from its strings (version 2.26 on the phone): ⋮ → "מכשירים מקושרים" → "קישור מכשיר", then "קישור באמצעות מספר הטלפון במקום זאת", then paste or type the code. Or tap WhatsApp's notification, "יש להזין קוד כדי לקשר מכשיר חדש", instead of the first two.
+
+**Tried:** the screen on the emulator. Not yet: opening WhatsApp, and a whole linking, on the phone.
+
+## 15. Pushing to turn on call recording
+
+**Seen:** without call recording on, nothing pushes the user to turn it on.
+
+**Cause:** the app assumed it can't know. It only found out when a call of over 90 seconds left no recording, and then said so at most once a week.
+
+**Fix:** Samsung's Phone app keeps the switch in Android's settings, where apps can read it (`record_calls_automatically_on_off`: 1 on your phone).
+- **Setup:** the step is done only when it's on, checked on coming back from the Phone app's settings; no "הפעלתי" to tap.
+- **Today:** "הקלטת השיחות כבויה — אין שיחות לסכם", with "לתקן". "לא עכשיו" hides it for a day, not a week.
+- **During a call:** "השיחה לא מוקלטת", at most once a day, while the call can still be recorded.
+- On phones without the switch, as before, but at most once a day.
+
+**Tried** on the emulator (Android 15), with the setting put there: absent, on and off are each read correctly; the setup step and the banner show as above. Not yet on the phone (Android 16).
+
+## 16. Bringing in what was said before heats the phone
+
+**Seen:** adding someone with 25 calls, the phone was scorching hot for two hours.
+
+**Cause:** what's brought in from before was transcribed and summarized like a new call: on 6 cores, one after another without a break.
+
+**Fix:**
+- **A month at most:** "היום", "שבוע" or "חודש"; "3 חודשים", "שנה" and "הכול" are gone. Also for importing a chat.
+- **Gently:** 2 threads instead of 6, a minute's pause after each call or chat, and waiting while the phone is warm (Android's thermal status, or the battery at 39°C until it's down to 37.5°C), for up to 20 minutes at a time. On your phone the battery is at about 34°C idle and 38°C charging.
+- **New things first:** a call or messages that come in meanwhile are done right away, at full speed.
+- **The same for** WhatsApp history asked for when adding someone, an imported chat, and what waited for the models to download after setup. Not for "לסכם מחדש", which the user is waiting for.
+- The sheet says it: "…ברקע, ולאט — כדי שהטלפון לא יתחמם".
+
+**Tried:** the order of the work, in unit tests. Not yet: a real catch-up on the phone, to see how long it takes and how warm the phone gets.
+
+## 17. WhatsApp's past, asked for too soon after linking
+
+**Seen:** after installing the Play version (14.10, evening), linking WhatsApp and adding חיים שלי with a week back, her calls were brought in but her WhatsApp messages weren't.
+
+**Cause:** WhatsApp gives a chat's history only going back from a message the app knows, and the app learns the chats from what WhatsApp sends a few minutes after linking. Setup adds people right after linking, so her chat wasn't known yet. The sheet then says "לא מצאנו את הצ׳אט בוואטסאפ", "להביא ולסכם" brings only the rest, and nothing asks again. On 15.10 the same sheet, for her, said "הודעות וואטסאפ מהתקופה הזו — נבקש אותן מוואטסאפ": the chat is known now.
+
+**Fix:** read directly but the chat not known yet, the request is kept (`WhatsAppLink.fetchLater`) and made once it is: when WhatsApp sends its chats, or a message of theirs comes. Then it's summarized as usual. The sheet says "…נבקש אותן מוואטסאפ כשהצ׳אט יגיע", and that it can be exported if that doesn't happen. Kept for a week.
+
+**Not tried yet:** this needs a real link, so it can only be tried on the phone, with the new version.
+
+## 18. Linking WhatsApp again fails after disconnecting it
+
+**Seen:** in 0.3 from Play (15.10), after disconnecting WhatsApp, linking again: the number was entered and the app said "לא הצלחנו לקבל קוד מוואטסאפ". The log: `connecting: invalid use of deleted device`.
+
+**Cause:** disconnecting (from the app, or from WhatsApp's Linked devices) makes whatsmeow delete the session, as it should, and everything on it fails from then on. The app kept that same session in memory and used it to link again, so asking for a code failed until the app's process was restarted.
+
+**Fix:** asking for a code starts from a new session, with new keys, when the old one was deleted (`fresh` in `whatsapp/wa.go`; Go test `TestFreshAfterUnlink`).
+
+**Until the new version:** Settings → Apps → EasyLife → "כפה עצירה" (or restarting the phone), then link again.
+
+## 19. New calls and chats waiting behind work from before
+
+**Seen:** 0.4 and 0.5 felt slower on new calls and messages (15.10, evening). On the phone, reading one WhatsApp picture took 303 seconds, 281 of them encoding it; the README has 50 seconds for one.
+
+**Cause:** that picture was work from before (WhatsApp's history, after linking again), which runs on 2 threads (bug 15). Jobs run one at a time and aren't interrupted, so a new call or chat waited until such a job was done, minutes at 2 threads. New work itself had its 6 threads: the app may use cores 0–5 on the S25 Ultra while it works. The 2-thread setting was also global, so a voice reminder during work from before got 2 threads too.
+
+**Fix:** something new (a call, a recording, a chat) hurries the job from before: it goes on at full speed (`TranscribeService.hurry`), checked at each piece of a call, each pass of a summary and each picture. And only the worker's own thread is held back (`Device.gentleThread`); test `DeviceTest`. A picture whose encoding already started still finishes at the speed it started with.
+
+## 20. "Only tell me about…" in the user's words wasn't followed
+
+**Seen:** on הגשש העצל (0.5, 15.10), with "מה חשוב לך לדעת": "רק התראה על שיח אלים" and "על מה להזכיר לך": no notifications. The summary had some of the violent messages, not all, and the invitations became events, with notifications.
+
+**Cause:** "מה חשוב לך לדעת" only steered the summary (a few points), "על מה להזכיר לך" only narrowed reminders, not events, and neither touched notifications: only the "מה להראות לך" choice did, and it had no "only this".
+
+**Fix:** "רק התראה על מה שחשוב לי", chosen by such words too, and "בלי התראות" honoured (README: "Only what you asked to know"). Tried on the emulator: the group's four violent messages, quoted, as one notification; no events, no reminders.
+
+## 21. The permissions overview looked like a checklist
+
+**Seen:** a tester, at "כמה אישורים, ואנחנו מוכנים" in first-run setup (15.10), tried to tick each line, couldn't, and didn't see that "להתחיל" was the way on.
+
+**Cause:** each group had an empty circle beside it, which reads as a checkbox, and the lines did nothing when tapped.
+
+**Fix:** each group has its own icon (a bell, a phone, chats, a battery), and a ✓ only once it's approved. Tapping a line starts the walk-through, as the button does, and the text says that "להתחיל" goes through them one by one.
+
+## 22. A tap beside the voice reminder sheet threw away the recording
+
+**Seen:** recording a voice reminder (0.7, 16.10), a tap anywhere on the screen closed the sheet, and what was said, being written down, was gone.
+
+**Cause:** the sheet closed on any tap beside it, or a swipe down, like any sheet, and closing it cancels the work.
+
+**Fix:** while it records, writes down, reads or shows what it understood, only its own buttons close it ("ביטול", "לשמור"). Writing down has a "ביטול" too now. With nothing to lose (it failed, or there's no microphone access) a tap beside it still closes it.
+
+## 23. A delivery SMS was dropped
+
+**Seen:** an SMS that a delivery arrives today wasn't listed, nor reminded of (16.10). The spam around it wasn't either, as it should be.
+
+**Cause:** a service's SMS was read only if it spoke of an appointment, a payment or a deadline (`Sms.worthReading`); deliveries weren't among them. And once read, the prompt counted no delivery as an event: tried, it was summarized, with nothing in Today.
+
+**Fix:** deliveries are read too: "משלוח", "חבילה", "שליח", "דבר דואר", a locker or a pickup point, with a day or a time; a parcel waiting to be picked up, even without one. The prompt makes a delivery coming that day an event at the start of its hours, and a parcel waiting a reminder to pick it up by its last day. A time of "00:00" from the model is now no time (it wrote that for "עד 13:00"). Tests: `SettingsTest.deliveries`. The SMS itself wasn't seen: the rule was tried on made-up ones (README).
+
+## 24. An 8GB phone lost its home screen during summaries
+
+**Seen:** on a tester's S24 (8GB, 0.8, 16.10), the wallpaper disappeared and the screen went black at times, around summaries. Reproduced on it over USB on 17.10.
+
+**Cause (confirmed 17.10.2026):** llama.cpp copies the summary model's layers into memory of its own: 2.5GB that Android can't drop, on a phone with about 2.4GB available at idle. Loading the model alone, with `llama-bench`, killed 731 processes in 5 minutes. They included the live wallpaper (`com.samsung.android.wallpaper.live`, a process of its own, which didn't come back), the home screen 8 times and the keyboard 18 times. The summary model also stayed loaded 30 seconds after a job, and calls, WhatsApp voice messages and voice reminders loaded the speech model (about 1GB) next to it, which made it worse.
+
+**Fix:**
+- On a phone with under 9GB, or under 1.5GB free, the summary model is freed before the speech model loads, in every path (`Pipeline.openWhisper`, `Device.memoryTight`).
+- Built 17.10.2026, not yet tried in the app on a phone (ROADMAP.md §8): on such phones, copy only as many layers as fit, up to 28 of the 42 (`Device.layersToCopy`, `LlamaLib.nativeLoadCopying`). With 28 copied, the S24 killed no visible app and read chats twice as fast as with all 42. On every phone, the model stays loaded until available memory falls below 1.5GB, which the app checks itself every 5 seconds (`SummaryModel`).
+- Found on the way: "free it when memory runs low" (`TranscribeService.onTrimMemory`, `TRIM_MEMORY_RUNNING_LOW`) never fires on Android 14 and later. Android stopped sending that level, so only the 30-second timer frees the model.
 
 ## Found on the way
 

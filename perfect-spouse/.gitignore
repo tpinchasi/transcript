@@ -6,3 +6,4 @@ app/src/main/assets/diarization/
 *.apk
 .DS_Store
 *.aab
+.kotlin/

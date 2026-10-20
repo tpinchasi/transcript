@@ -37,11 +37,14 @@ data class VoiceNote(
 /** A picture, document or short video. The notification says "📷 Photo"
  *  (with any caption), "📄 name.pdf" or "🎥 Video"; the file is the one
  *  WhatsApp saves (or one shared into the app), read by Gemma's vision part
- *  (ImageReader) — a video by its middle frame, and its sound transcribed. */
+ *  (ImageReader) — a video by its middle frame, and its sound transcribed;
+ *  a Word, Excel or PowerPoint file by Documents. Or a Google document
+ *  linked in the message (Links): its `source` is the link. */
 data class MediaNote(
-    /** "image", "document" or "video". */
+    /** "image", "document", "video", or "link" (Links.KIND). */
     val kind: String,
-    /** A document's file name, or a picture's or video's caption, from the notification. */
+    /** A document's file name, or a picture's or video's caption, from the
+     *  notification; a linked document's name, from Google. */
     val name: String? = null,
     /** WhatsApp's file, once matched (so it isn't matched twice); or, from
      *  WhatsAppLink, what to fetch it with ("whatsapp:…"). */
@@ -53,9 +56,13 @@ data class MediaNote(
     val error: String? = null,
     /** What's said in a video (its sound, transcribed); "" if nothing is. */
     val speech: String? = null,
+    /** A linked sign-up sheet: its free rows (turns, things to bring) when it
+     *  was opened, the user's family not down in it yet (SignUps); 0 once they are. */
+    val free: Int? = null,
 ) {
     val isImage: Boolean get() = kind == "image"
     val isVideo: Boolean get() = kind == "video"
+    val isLink: Boolean get() = kind == Links.KIND
 }
 
 /** A message as its notification showed it. `sender` null: the phone's
@@ -75,6 +82,8 @@ data class ChatMessage(
     /** From WhatsApp as a linked device (WhatsAppLink), not a notification:
      *  every message is there, the user's own too. */
     val linked: Boolean = false,
+    /** An email, from Gmail's notification (Mail.kt): its subject, then its first lines. */
+    val email: Boolean = false,
 )
 
 /** A reminder from a summary of the messages between `from` and `to`
@@ -99,6 +108,16 @@ data class ChatTask(
     /** The event (its id) this is for (Chats.eventFor): shown and notified
      *  with it, not on its own, and cancelled with it. */
     val of: Long? = null,
+    /** It repeats (Repeat.encode()): ticked off, it moves on to its next time. */
+    val repeat: String? = null,
+    /** The messages said it repeats ("כל יום שלישי"): waits for the user's
+     *  yes (ReminderSheet) before it does. */
+    val repeatSuggested: String? = null,
+    /** The heads-up before it, in minutes, chosen for this one (ReminderSheet);
+     *  null: Settings' (eventLeadMinutes, taskLeadMinutes); 0: none. */
+    val lead: Int? = null,
+    /** An event the user wants no reminders of (ReminderSheet). */
+    val quiet: Boolean = false,
 ) {
     val event: Boolean get() = at != null
 }
@@ -110,7 +129,11 @@ data class PersonNote(val text: String, val time: Long, val source: String = "",
 
 /** A reminder (or an event, from the summary's "אירועים"/"Events") as the
  *  model wrote it; `timed`: `due` has a time of day, not just a date. */
-data class ParsedTask(val who: String, val what: String, val due: Long? = null, val timed: Boolean = false, val event: Boolean = false)
+data class ParsedTask(
+    val who: String, val what: String, val due: Long? = null, val timed: Boolean = false, val event: Boolean = false,
+    /** "| חוזר: כל שבוע" on its line (Repeat.encode()): suggested, not set. */
+    val repeat: String? = null,
+)
 
 /** A reminder or event already saved that new messages cancel, or move to
  *  `at` (Chats.parseChanges). */
@@ -143,11 +166,14 @@ data class Chat(
     val tasks: List<ChatTask> = emptyList(),
     /** Newest last. */
     val notes: List<PersonNote> = emptyList(),
+    /** Messages up to this time were taken off the queue by the user
+     *  (TranscribeService.remove): not summarized by themselves. */
+    val skippedTo: Long = 0,
 ) {
     val summary: ChatSummary? get() = summaries.lastOrNull()
 
-    /** Time of the last message summarized: later ones are new. */
-    val watermark: Long get() = summaries.maxOfOrNull { it.to } ?: 0L
+    /** Time of the last message summarized, or skipped: later ones are new. */
+    val watermark: Long get() = maxOf(summaries.maxOfOrNull { it.to } ?: 0L, skippedTo)
 
     /** The messages after the watermark. */
     val unsummarized: List<ChatMessage> get() = watermark.let { w -> messages.filter { it.time > w } }
@@ -165,6 +191,7 @@ data class Chat(
                     if (m.sms) put("sms", true)
                     if (m.history) put("history", true)
                     if (m.linked) put("linked", true)
+                    if (m.email) put("email", true)
                     m.voice?.let { v ->
                         put("voice", JSONObject().apply {
                             put("seconds", v.seconds ?: JSONObject.NULL)
@@ -183,11 +210,13 @@ data class Chat(
                             put("text", d.text ?: JSONObject.NULL)
                             put("error", d.error ?: JSONObject.NULL)
                             d.speech?.let { put("speech", it) }
+                            d.free?.let { put("free", it) }
                         })
                     }
                 })
             }
         })
+        if (skippedTo > 0) put("skippedTo", skippedTo)
         put("summaries", JSONArray().apply {
             summaries.forEach { s ->
                 put(JSONObject().apply {
@@ -217,6 +246,10 @@ data class Chat(
                     put("timed", t.timed)
                     if (t.cancelled) put("cancelled", true)
                     put("of", t.of ?: JSONObject.NULL)
+                    t.repeat?.let { put("repeat", it) }
+                    t.repeatSuggested?.let { put("repeatSuggested", it) }
+                    t.lead?.let { put("lead", it) }
+                    if (t.quiet) put("quiet", true)
                 })
             }
         })
@@ -238,6 +271,7 @@ data class Chat(
                 name = o.getString("name"),
                 group = o.optBoolean("group"),
                 service = o.optBoolean("service"),
+                skippedTo = o.optLong("skippedTo"),
                 messages = List(msgs.length()) { i ->
                     val m = msgs.getJSONObject(i)
                     ChatMessage(
@@ -249,11 +283,15 @@ data class Chat(
                             )
                         },
                         m.optJSONObject("media")?.let { d ->
-                            MediaNote(d.getString("kind"), d.str("name"), d.str("source"), d.str("file"), d.str("text"), d.str("error"), d.optString("speech", null))
+                            MediaNote(
+                                d.getString("kind"), d.str("name"), d.str("source"), d.str("file"), d.str("text"), d.str("error"), d.optString("speech", null),
+                                if (d.has("free")) d.optInt("free") else null,
+                            )
                         },
                         m.optBoolean("sms"),
                         m.optBoolean("history"),
                         m.optBoolean("linked"),
+                        m.optBoolean("email"),
                     )
                 },
                 // One "summary" in chats saved before there were several.
@@ -265,7 +303,9 @@ data class Chat(
                             s.getLong("from"), s.getLong("to"), s.optInt("messages"), s.optLong("load_ms"),
                         )
                     }
-                },
+                    // Two of the same messages (saved before saveSummary replaced them,
+                    // 18.10.2026): the later one.
+                }.asReversed().distinctBy { it.from to it.to }.asReversed(),
                 // "אין" saved as a reminder or a detail before Chats.isNothing caught every
                 // form of it; reminders saved before they went with events, linked now.
                 tasks = List(tasks.length()) { i ->
@@ -279,6 +319,10 @@ data class Chat(
                         t.optBoolean("timed"),
                         t.optBoolean("cancelled"),
                         if (t.isNull("of")) null else t.optLong("of"),
+                        t.str("repeat"),
+                        t.str("repeatSuggested"),
+                        if (t.has("lead")) t.optInt("lead") else null,
+                        t.optBoolean("quiet"),
                     ) to t.has("of")
                 }.filterNot { Chats.isNothing(it.first.what) }.let { all ->
                     val list = all.map { it.first }
@@ -402,6 +446,13 @@ object Chats {
     fun update(context: Context, name: String, change: (Chat) -> Chat): Chat =
         change(load(context, name) ?: Chat(name)).also { write(context, it) }
 
+    /** The user took `name`'s messages up to `upTo` off the queue: they
+     *  aren't summarized by themselves ("לסכם" still does). */
+    fun skip(context: Context, name: String, upTo: Long) {
+        if (load(context, name) == null) return
+        update(context, name) { it.copy(skippedTo = maxOf(it.skippedTo, upTo)) }
+    }
+
     @Synchronized
     fun delete(context: Context, name: String) {
         load(context, name)?.let { Reminders.sync(context, name, it.tasks, emptyList()) }
@@ -410,6 +461,7 @@ object Chats {
             m.media?.file?.let { File(mediaDir(context), it).delete() }
         }
         file(context, name).delete()
+        redoBackup(context, name).delete()
     }
 
     /**
@@ -427,9 +479,11 @@ object Chats {
     fun redone(chat: Chat, from: Long, to: Long, fresh: List<ChatMessage>?): Chat {
         fun key(m: ChatMessage) = Triple(m.time, m.sender, m.text)
         val old = chat.messages.filter { it.time in from..to }
+        // A linked document is opened again: it may have changed (a sheet of turns filled in).
         val now = if (fresh.isNullOrEmpty()) {
             old.map { m ->
-                if (m.linked || m.voice != null || m.media != null) m
+                if (m.media?.isLink == true) m.copy(media = null)
+                else if (m.linked || m.voice != null || m.media != null) m
                 else message(m.time, m.sender, m.text).let { p -> m.copy(voice = p.voice, media = p.media) }
             }
         } else {
@@ -440,11 +494,11 @@ object Chats {
                 (old.firstOrNull { same(it, m) } ?: old.firstOrNull { reworded(it, m) })?.let { o ->
                     m.copy(
                         voice = o.voice?.takeIf { it.file != null || it.transcript != null } ?: m.voice,
-                        media = o.media?.takeIf { it.file != null || it.text != null || it.speech != null } ?: m.media,
+                        media = o.media?.takeIf { !it.isLink && (it.file != null || it.text != null || it.speech != null) } ?: m.media,
                     )
                 } ?: m
             }
-            again + old.filter { o -> incoming.none { same(o, it) || reworded(o, it) } }
+            again + old.filter { o -> incoming.none { same(o, it) || reworded(o, it) } }.map { if (it.media?.isLink == true) it.copy(media = null) else it }
         }
         val stale = chat.summaries.filter { it.to >= from && it.from <= to }
         fun within(a: Long, b: Long) = (a >= from && b <= to) || stale.any { a >= it.from && b <= it.to }
@@ -480,6 +534,16 @@ object Chats {
     fun redo(context: Context, name: String, from: Long, to: Long, fresh: List<ChatMessage>?) {
         val chat = load(context, name) ?: return
         val again = redone(chat, from, to, fresh)
+        // What it takes away, until written again (undoRedo); with what one
+        // asked for again meanwhile took away already.
+        val earlier = redoBackup(context, name).takeIf { it.exists() }?.let { runCatching { Chat.fromJson(JSONObject(it.readText())) }.getOrNull() }
+        val removed = Chat(
+            name,
+            summaries = earlier?.summaries.orEmpty() + (chat.summaries - again.summaries.toSet()),
+            tasks = earlier?.tasks.orEmpty() + chat.tasks.filter { t -> again.tasks.none { it.id == t.id } },
+            notes = earlier?.notes.orEmpty() + (chat.notes - again.notes.toSet()),
+        )
+        redoBackup(context, name).writeText(removed.toJson().toString())
         val kept = again.messages.mapNotNull { it.voice?.file ?: it.media?.file }.toSet()
         chat.messages.forEach { m ->
             m.voice?.file?.takeIf { it !in kept }?.let { File(voiceDir(context), it).delete() }
@@ -487,6 +551,36 @@ object Chats {
         }
         write(context, again)
         Reminders.sync(context, name, chat.tasks, again.tasks)
+    }
+
+    /** What "לסכם מחדש" took away (redo), kept until it's written again. */
+    private fun redoBackup(context: Context, name: String) = File(file(context, name).path + ".before-redo")
+
+    /**
+     * "לסכם מחדש" stopped or taken off the queue before it was written again
+     * (TranscribeService.stop): the summaries, open reminders and details it
+     * took away are back, rather than lost; false if there was none. Stopping
+     * one had left the chat without its summary, its reminders gone, and its
+     * messages marked as not to be summarized (17.10.2026, on the emulator).
+     */
+    @Synchronized
+    fun undoRedo(context: Context, name: String): Boolean {
+        val f = redoBackup(context, name)
+        if (!f.exists()) return false
+        val removed = runCatching { Chat.fromJson(JSONObject(f.readText())) }.getOrNull()
+        f.delete()
+        removed ?: return false
+        var before = emptyList<ChatTask>()
+        val after = update(context, name) { c ->
+            before = c.tasks
+            c.copy(
+                summaries = (c.summaries + removed.summaries.filter { s -> c.summaries.none { it.from == s.from && it.to == s.to } }).sortedBy { it.to },
+                tasks = c.tasks + removed.tasks.filter { t -> c.tasks.none { it.id == t.id } },
+                notes = c.notes + removed.notes.filter { n -> c.notes.none { it.id == n.id && it.text == n.text } },
+            )
+        }.tasks
+        Reminders.sync(context, name, before, after)
+        return true
     }
 
     /** Messages not summarized yet are kept this much longer than a week,
@@ -523,7 +617,9 @@ object Chats {
     }
 
     /** Adds the messages not saved yet (a notification repeats the earlier
-     *  unread ones each time); returns those. */
+     *  unread ones each time); returns those. A list in them, from someone
+     *  the user marked, goes on the shopping list (Shopping.messagesArrived):
+     *  new messages only, not what's brought in from before (addHistory). */
     fun add(context: Context, name: String, group: Boolean, messages: List<ChatMessage>, service: Boolean = false): List<ChatMessage> {
         var added = emptyList<ChatMessage>()
         update(context, name) { chat ->
@@ -532,6 +628,7 @@ object Chats {
             if (added.isEmpty()) chat
             else chat.copy(group = group, service = service || chat.service, messages = (chat.messages + added).sortedBy { it.time })
         }
+        if (!group && !service) Shopping.messagesArrived(context, name, added)
         return added
     }
 
@@ -568,8 +665,10 @@ object Chats {
         if (t.source.startsWith("call:")) return "בשיחה"
         if (t.source == Reminders.MANUAL) return ""
         if (chat == null) return "בהודעות"
-        val sms = chat.service || chat.messages.filter { it.time in t.from..t.to }.let { m -> m.isNotEmpty() && m.all { it.sms } }
-        val mixed = !sms && chat.messages.any { it.sms && it.time in t.from..t.to }
+        val those = chat.messages.filter { it.time in t.from..t.to }
+        if (those.isNotEmpty() && those.all { it.email }) return "במייל"
+        val sms = chat.service && those.none { it.email } || those.isNotEmpty() && those.all { it.sms }
+        val mixed = !sms && those.any { it.sms || it.email }
         return when {
             sms -> "ב-SMS"
             mixed -> "בהודעות"
@@ -595,12 +694,11 @@ object Chats {
         return ChatMessage(time, sender, text, voice, media)
     }
 
-    /** A picture or document shared into the app, for `name`'s chat
-     *  (ShareActivity): read and summarized with their messages. */
-    fun addShared(context: Context, name: String, kind: String, file: String, label: String?): ChatMessage {
-        val m = ChatMessage(System.currentTimeMillis(), null, "📎 ${label ?: file}", media = MediaNote(kind, label, source = "shared", file = file))
-        update(context, name) { chat -> chat.copy(messages = (chat.messages + m).sortedBy { it.time }) }
-        return m
+    /** Shared into the app for `name`'s chat (SharedFiles): read and
+     *  summarized with their messages, as theirs, not as something the user
+     *  sent (which is only background: Summarizer.MINE_SENT_HE). */
+    fun addShared(context: Context, name: String, messages: List<ChatMessage>) {
+        update(context, name) { chat -> chat.copy(messages = (chat.messages + messages).sortedBy { it.time }) }
     }
 
     // Chats seen in notifications but not followed: names only, to offer them.
@@ -634,6 +732,19 @@ object Chats {
     }
 
     private fun smsPrefs(context: Context) = context.getSharedPreferences("sms_seen", Context.MODE_PRIVATE)
+
+    /** Who emailed lately, by the name Gmail shows (no address in its
+     *  notifications), the latest first: to follow from "להוסיף". Names only. */
+    fun emailSeen(context: Context): List<String> =
+        emailPrefs(context).all.entries.sortedByDescending { it.value as? Long ?: 0 }.map { it.key }
+
+    fun emailSaw(context: Context, name: String) {
+        val e = emailPrefs(context).edit().putLong(name, System.currentTimeMillis())
+        emailSeen(context).drop(MAX_SEEN).forEach { e.remove(it) }
+        e.apply()
+    }
+
+    private fun emailPrefs(context: Context) = context.getSharedPreferences("email_seen", Context.MODE_PRIVATE)
 
     /** Whether `name` is a WhatsApp group (from its notifications). */
     fun isGroup(context: Context, name: String): Boolean =
@@ -698,7 +809,7 @@ object Chats {
     fun waitingForVoice(chat: Chat, since: Long): Boolean = chat.messages.any { m ->
         m.time >= since && System.currentTimeMillis() - m.time < VOICE_GRACE_MS &&
             ((m.voice != null && m.voice.file == null && m.voice.error == null) ||
-                (m.media != null && m.media.file == null && m.media.error == null))
+                (m.media != null && !m.media.isLink && m.media.file == null && m.media.error == null))
     }
 
     /** Where WhatsApp saves pictures and documents it receives: Private/
@@ -727,11 +838,17 @@ object Chats {
         "WhatsApp/Media/WhatsApp Video",
     )
     private val VIDEO_EXTENSIONS = setOf("mp4", "3gp", "mov", "mkv", "webm")
-    private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
-    /** Documents the app can read: PDFs (page by page) and pictures. */
-    private val READABLE_DOCUMENTS = IMAGE_EXTENSIONS + "pdf"
+    private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "heic", "heif")
+    /** Documents the app can read: PDFs (page by page) and pictures, by the
+     *  vision part; Word, Excel and PowerPoint files, and text (Documents). */
+    private val READABLE_DOCUMENTS = IMAGE_EXTENSIONS + "pdf" + Documents.EXTENSIONS
 
     fun canRead(fileName: String): Boolean = fileName.substringAfterLast('.', "").lowercase() in READABLE_DOCUMENTS
+
+    /** Read with the vision part (ImageReader), not as text. */
+    fun isPicture(fileName: String): Boolean = fileName.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
+
+    const val UNSUPPORTED = "אפשר לקרוא רק תמונות, PDF וקובצי Word, Excel ו-PowerPoint"
 
     /** A picture or document the vision part couldn't read. */
     const val UNREADABLE = "לא הצלחנו לקרוא את הקובץ הזה"
@@ -790,7 +907,7 @@ object Chats {
         for ((name, m) in pending) {
             val media = m.media!!
             if (media.kind == "document" && media.name != null && !canRead(media.name)) {
-                updateMessage(context, name, m) { it.copy(media = media.copy(error = "אפשר לקרוא רק תמונות וקובצי PDF")) }
+                updateMessage(context, name, m) { it.copy(media = media.copy(error = UNSUPPORTED)) }
                 continue
             }
             val window = (m.time - VOICE_EARLY_MS)..(m.time + VOICE_WAIT_MS)
@@ -877,7 +994,14 @@ object Chats {
     /** `about`: who the contact is, in the user's words (ContactProfile). */
     /** `open`: the reminders and events already saved (openItems), numbered,
      *  so the summary can say which the messages cancel or move. */
-    fun summaryInput(chat: Chat, messages: List<ChatMessage>, hebrew: Boolean, about: String = "", open: List<ChatTask> = emptyList(), owner: String = ""): Pair<String, List<String>> {
+    /** `shopping`: the user marked them (ContactProfile.shopping): a list
+     *  they sent is on the shopping list already, and only said here. */
+    /** `family`: a group's, who of the user's family it's about (Family.describe). */
+    /** `names`: the user's and their family's, whose lines of a long document come first (Documents.condense). */
+    fun summaryInput(
+        chat: Chat, messages: List<ChatMessage>, hebrew: Boolean, about: String = "", open: List<ChatTask> = emptyList(), owner: String = "",
+        shopping: Boolean = false, family: String = "", names: List<String> = emptyList(),
+    ): Pair<String, List<String>> {
         val zone = ZoneId.systemDefault()
         fun day(t: Long) = Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
         val locale = if (hebrew) Locale.forLanguageTag("he") else Locale.ENGLISH
@@ -892,14 +1016,19 @@ object Chats {
         // What they are: WhatsApp, SMS, or both; from a service (a clinic, a
         // bank) rather than a person.
         val sms = messages.all { it.sms }
+        val emails = messages.all { it.email }
         // Both sides: brought in (the phone's SMS, a WhatsApp export), or from
-        // WhatsApp as a linked device.
-        val whole = messages.all { it.history || it.linked }
+        // WhatsApp as a linked device. An email is whole too: it's a message of its own.
+        val whole = messages.all { it.history || it.linked || it.email }
         val kind = when {
+            hebrew && emails -> "מיילים"
             hebrew && sms -> "הודעות SMS"
+            hebrew && messages.any { it.email } -> "הודעות ומיילים"
             hebrew && messages.any { it.sms } -> "הודעות WhatsApp ו-SMS"
             hebrew -> "הודעות WhatsApp"
+            emails -> "emails"
             sms -> "SMS messages"
+            messages.any { it.email } -> "messages and emails"
             messages.any { it.sms } -> "WhatsApp and SMS messages"
             else -> "WhatsApp messages"
         }
@@ -909,11 +1038,13 @@ object Chats {
             hebrew -> "פרטי ההודעות: $kind ${if (chat.group) "בקבוצה" else "עם"} ${chat.name}, מ-$from עד $to. היום $today. " +
                 (if (owner.isBlank()) "" else "\"אני\" (בעל הטלפון) הוא ${owner.trim()}. ") +
                 (if (whole) "" else "נשמרו רק הודעות שהגיעו כהתראה, ולכן רוב התשובות שלי חסרות.") +
-                (if (who.isEmpty()) "" else "\nמי זה ${chat.name}: $who")
+                (if (who.isEmpty()) "" else "\nמי זה ${chat.name}: $who") +
+                (if (family.isEmpty()) "" else "\nהקבוצה קשורה למשפחה שלי: $family.")
             else -> "Message details: $kind ${if (chat.group) "in the group" else "with"} ${chat.name}, from $from to $to. Today is $today. " +
                 (if (owner.isBlank()) "" else "\"Me\" (the phone's owner) is ${owner.trim()}. ") +
                 (if (whole) "" else "Only messages that arrived as notifications were saved, so most of my replies are missing.") +
-                (if (who.isEmpty()) "" else "\nWho ${chat.name} is: $who")
+                (if (who.isEmpty()) "" else "\nWho ${chat.name} is: $who") +
+                (if (family.isEmpty()) "" else "\nThe group is about my family: $family.")
         } + saved(open, hebrew)
         val me = if (hebrew) "אני" else "Me"
         val lines = mutableListOf<String>()
@@ -924,8 +1055,37 @@ object Chats {
             lastDay = d
             val who = m.sender ?: me
             val media = m.media
+            // A document read as text (Word, Excel, a linked sheet): a line
+            // each, quoted, so a sheet's rows stay rows; of a sheet, the rows
+            // naming the user or their family (Documents.sheetPart).
+            if (media?.text != null && isText(media)) {
+                // The link itself is only long: what it is says more.
+                val said = if (media.isLink) m.text.replace(media.source.orEmpty(), "").replace('\n', ' ').trim() + " " else ""
+                val sheet = if (isSheet(media)) Documents.sheetPart(media.text, names) else null
+                val part = when {
+                    sheet == null || sheet.total == 0 -> ""
+                    sheet.named -> if (hebrew) " — רק השורות שמופיעים בהן אני או המשפחה שלי, מתוך ${sheet.total}" else " — only the rows naming me or my family, of ${sheet.total}"
+                    names.isEmpty() -> if (hebrew) ": ${sheet.total} שורות. הכותרות שלו" else ": ${sheet.total} rows. Its headings"
+                    else -> if (hebrew) ": ${sheet.total} שורות, ואני והמשפחה שלי לא מופיעים באף אחת. הכותרות שלו" else ": ${sheet.total} rows, none naming me or my family. Its headings"
+                }
+                lines += "$who: " + annotateDates(said + "[" + documentName(media, hebrew) + part + "]", d)
+                (sheet?.lines ?: Documents.condense(media.text, names, DOCUMENT_CHARS).lines()).filter { it.isNotBlank() }.forEach { l ->
+                    pieces(annotateDates(l, d)).forEach { lines += "> $it" }
+                }
+                continue
+            }
             val (label, text) = when {
+                // Its subject, then its first lines.
+                m.email -> who to (if (hebrew) "[מייל] " else "[email] ") + m.text.lines().filter { it.isNotBlank() }.joinToString(" — ")
+                media?.isLink == true && media.error != null ->
+                    who to m.text.replace(media.source.orEmpty(), if (hebrew) "[קישור שלא נפתח]" else "[a link that couldn't be opened]")
+                media?.isLink == true -> who to m.text
                 media != null -> who to mediaLine(media, hebrew)
+                m.voice == null && shopping && m.sender != null && m.media == null -> who to (
+                    Shopping.readList(m.text)?.let { list ->
+                        (list.rest.lines().filter { it.isNotBlank() } + "[רשימת קניות: ${list.items.size} פריטים — כבר ברשימת הקניות]").joinToString(" ")
+                    } ?: m.text
+                    )
                 m.voice == null -> who to m.text
                 // Marked in the text, not the label: as "<name> (voice message):"
                 // the model skipped what was asked in it (a payment due on
@@ -1082,6 +1242,25 @@ object Chats {
         return out.toString()
     }
 
+    /** Of a document read as text, this much goes into a summary (Documents.condense). */
+    private const val DOCUMENT_CHARS = 4000
+
+    /** Read as text (Documents, Links), not by the vision part: shown a line at a time. */
+    private fun isText(d: MediaNote): Boolean = d.isLink || (d.kind == "document" && Documents.canRead(d.file ?: d.name ?: ""))
+
+    /** A sheet: a linked one, or an Excel or CSV file. */
+    private fun isSheet(d: MediaNote): Boolean =
+        if (d.isLink) Links.type(d.source.orEmpty()) == Links.Type.SHEET || d.name.orEmpty().substringAfterLast('.', "").lowercase() in setOf("xlsx", "csv")
+        else (d.file ?: d.name ?: "").substringAfterLast('.', "").lowercase() in setOf("xlsx", "csv")
+
+    /** "גיליון ״תורות נשק וסע״ מהקישור", "מסמך הזמנה.docx". */
+    private fun documentName(d: MediaNote, hebrew: Boolean): String {
+        if (!d.isLink) return (if (hebrew) "מסמך" else "document") + (d.name?.let { " $it" } ?: "")
+        val type = Links.type(d.source.orEmpty())
+        val what = if (hebrew) type?.label ?: "מסמך" else type?.name?.lowercase() ?: "document"
+        return what + (d.name?.let { if (hebrew) " ״$it״" else " \"$it\"" } ?: "") + (if (hebrew) " מהקישור" else " from the link")
+    }
+
     /** A picture, document or video as the model sees it: marked, with its text. */
     private fun mediaLine(d: MediaNote, hebrew: Boolean): String {
         if (d.isVideo) {
@@ -1137,8 +1316,9 @@ object Chats {
                 ?: MOVED.find(l)?.let { m ->
                     val t = open.getOrNull(m.groupValues[1].toInt() - 1) ?: return@let null
                     val d = DUE.findAll(l.substringAfter("|", l.substring(m.range.last + 1))).lastOrNull() ?: return@let null
-                    val at = due(d.groupValues[1], d.groupValues[2], zone) ?: return@let null
-                    Change(t, cancelled = false, at = at, timed = d.groupValues[2].isNotEmpty()).takeIf { at != (t.at ?: t.due) }
+                    val time = timeOf(d.groupValues[2])
+                    val at = due(d.groupValues[1], time, zone) ?: return@let null
+                    Change(t, cancelled = false, at = at, timed = time.isNotEmpty()).takeIf { at != (t.at ?: t.due) }
                 }
         }.distinctBy { it.task.id }
     }
@@ -1183,17 +1363,23 @@ object Chats {
         val after = update(context, name) { chat -> before = chat.tasks; chat.copy(tasks = changed(chat.tasks, changes)) }.tasks
         Reminders.sync(context, name, before, after)
     }
-    /** What a section lists (or that there's none of): "אין אירועים שנקבעו בשיחה". */
-    private const val LISTED = """(?:תזכורות|משימות|אירועים|אירוע|פרטים|בקשות|מידע|פעולות|נושאים|מועדים|תאריכים|ביטולים|שינויים|דברים|תוכניות|תכניות)"""
+    /** What a section lists (or that there's none of): "אין אירועים שנקבעו בשיחה";
+     *  one of them ("אין תזכורת", "לא נדרשת פעולה"); or anything at all ("אין
+     *  צורך לעשות דבר", "אין מה לעשות"). */
+    private const val LISTED = """(?:תי?זכ\S*|משימות|משימה|אירועים|אירוע|פרטים|פרט|בקשות|בקשה|מידע|פעולות|פעולה|נושאים|נושא|""" +
+        """מועדים|מועד|תאריכים|תאריך|ביטולים|ביטול|שינויים|שינוי|דברים|דבר|משהו|צורך|מה|תוכניות|תוכנית|תכניות|תכנית)"""
 
     /** The model saying there's nothing — as asked, "אין", but also quoted
      *  ("\"אין\""), with a word ("אין תזכורות."), for someone ("אני: אין"),
      *  or in a sentence of its own: "אין אירועים שנקבעו בשיחה", "אין פרטים
      *  נוספים על אנשים", "לא נקבעו אירועים" (each saved as a reminder or a
-     *  detail, and notified, until 14.10.2026). */
+     *  detail, and notified, until 14.10.2026), "אין לך שום דבר לעשות", and
+     *  misspelled: "אין תזכירות" (a reminder of its own, 14.10.2026). The
+     *  prompt asks for "0" now, which can't be misspelled; these are for when
+     *  the model writes words anyway. */
     private val NOTHING = Regex(
-        """(?:אין|ללא|none|nothing|n/?a)(?:\s+(?:תזכורות|משימות|אירועים|פרטים|בקשות|כאלה|כאלו|מיוחד\S*|חדש\S*|נוספ\S*|reminders?|tasks?|events?|details?|new|more))*""" +
-            """|(?:אין|ללא)\s+(?:(?:כרגע|עדיין|שום|עוד|כל)\s+)?$LISTED(?:\s.*)?""" +
+        """(?:אין|ללא|none|nothing|n/?a|0)(?:\s+(?:תי?זכ\S*|משימות|אירועים|פרטים|בקשות|כאלה|כאלו|מיוחד\S*|חדש\S*|נוספ\S*|reminders?|tasks?|events?|details?|new|more))*""" +
+            """|(?:אין|ללא)\s+(?:(?:כרגע|עדיין|שום|עוד|כל|לי|לך|לנו|לו|לה|להם)\s+){0,2}$LISTED(?:\s.*)?""" +
             """|לא\s+(?:נקבע\S*|הוזכר\S*|נאמר\S*|על[וה]|הי[וה]|צוינ?\S*|נמצא\S*|התקבל\S*|ניתנ?\S*|נדרש\S*|נקבע)\s+(?:\S+\s+)?$LISTED(?:\s.*)?""" +
             """|no\s+(?:new\s+|other\s+|more\s+)?(?:reminders?|tasks?|events?|details?|information|actions?)(?:\s.*)?""",
         RegexOption.IGNORE_CASE,
@@ -1227,6 +1413,8 @@ object Chats {
     /** A date (and time) in a reminder line, with what led up to it: "| 2026-10-16 10:00" (or "2026-10-16, 10:00"),
      *  "עד 2026-10-16", "[2026-10-16]", "by 2026-10-16". The last one is when it's due. */
     private val DUE = Regex("""\s*(?:\||(?<!\p{L})(?:עד|ב-?|ביום|by|on|before))?\s*[\[(]?(\d{4}-\d{2}-\d{2})(?:,?[ T](\d{1,2}:\d{2}))?[\])]?""")
+    /** A reminder line's "| חוזר: …" (Repeat). */
+    private val REPEAT_MARK = Regex("""(?i)חוזר|repeats?\b""")
     /** A time of day on a reminder's line: "17:00", "10:00-12:30" (its start). */
     private val TIME = Regex("""(?<![\d:])([01]?\d|2[0-3]):[0-5]\d(?![\d:])""")
     /** An empty "| when": "| אין", "| None", "| -". */
@@ -1283,6 +1471,25 @@ object Chats {
         return tasks.filterNot { t -> from(t, sentMedia) || ((t.event || Reminders.isMine(t.who, owner)) && from(t, sent)) }
     }
 
+    /**
+     * A call's `tasks` without the owner's own: what I say on a call (asking
+     * someone, or saying something needs doing) is background, not mine to
+     * do, as what I send is (withoutSent; 17.10.2026). Gone: my reminders
+     * whose words are from what I said rather than the other side. Events
+     * stay: one agreed on is both sides'. Needs the speaker that's me, `me`
+     * as the transcript names them (MyVoice); without it, only the prompt says so.
+     */
+    fun withoutSaid(tasks: List<ParsedTask>, segments: List<Segment>, speakers: List<String>, me: String): List<ParsedTask> {
+        val i = speakers.indexOf(me).takeIf { me.isNotBlank() && it >= 0 } ?: return tasks
+        val said = stems(segments.filter { it.speaker == i }.joinToString(" ") { it.text })
+        val others = stems(segments.filter { it.speaker != null && it.speaker != i }.joinToString(" ") { it.text })
+        return tasks.filterNot { t ->
+            val w = stems(t.what)
+            val there = shared(w, said)
+            !t.event && Reminders.isMine(t.who, me) && there >= 2 && there > 2 * shared(w, others)
+        }
+    }
+
     fun parseTasks(reply: String, zone: ZoneId = ZoneId.systemDefault()): Pair<String, List<ParsedTask>> {
         val lines = reply.lines()
         val starts = lines.indices.filter {
@@ -1302,15 +1509,23 @@ object Chats {
                     val what = raw.substringBefore("|")
                     val asked = DUE.findAll(raw.substringAfter("|", "")).lastOrNull() ?: DUE.findAll(what).lastOrNull()
                     val m = asked ?: DUE.findAll(annotate(raw, LocalDate.now(zone), EXPLICIT_DATES)).lastOrNull()
-                    val time = m?.groupValues?.get(2)?.ifEmpty { if (asked == null) TIME.find(raw)?.value.orEmpty() else "" }.orEmpty()
+                    val time = timeOf(m?.groupValues?.get(2)?.ifEmpty { if (asked == null) TIME.find(raw)?.value.orEmpty() else "" }.orEmpty())
                     val due = m?.let { due(it.groupValues[1], time, zone) }
                     val timed = m != null && time.isNotEmpty()
                     val line = what.replace(DUE, "").replace(NO_DUE, "").trim().trimEnd('|', ' ', ',', '.')
                     val who = line.substringBefore(":", "").trim()
+                    // "| חוזר: כל יום שלישי ב-17:00": a suggestion, for the user to say yes to.
+                    // Its day gave the date above; "כל ערב ב-21:00" has none: its hour,
+                    // from today (Repeat.first moves it on once it repeats).
+                    val repeat = raw.split('|').drop(1).firstOrNull { REPEAT_MARK.containsMatchIn(it) }
+                        ?.let { Repeat.parse(it.substringAfter(':', it))?.encode() }
+                    val hour = if (due == null && repeat != null) TIME.find(raw)?.value?.let(::timeOf)?.takeIf { it.isNotEmpty() } else null
+                    val first = hour?.let { due(LocalDate.now(zone).toString(), it, zone) } ?: due
+                    val firstTimed = timed || hour != null
                     when {
                         event -> ParsedTask("", line, due, timed, event = true)
-                        who.isNotEmpty() && who.length <= 30 -> ParsedTask(everyone(who), line.substringAfter(":").trim(), due, timed)
-                        else -> ParsedTask("", line, due, timed)
+                        who.isNotEmpty() && who.length <= 30 -> ParsedTask(everyone(who), line.substringAfter(":").trim(), first, firstTimed, repeat = repeat)
+                        else -> ParsedTask("", line, first, firstTimed, repeat = repeat)
                     }
                 }
                 .filter { it.what.isNotEmpty() && !isNothing(it.what) }
@@ -1331,6 +1546,10 @@ object Chats {
     private const val EARLY_EVENT_HOUR = 11
     private const val EVENING_BEFORE_HOUR = 20
 
+    /** The model's time, or none for "00:00": it wrote that for "עד 13:00"
+     *  (a courier's SMS, 16.10.2026), and hardly anything is at midnight. */
+    private fun timeOf(time: String): String = if (time.matches(Regex("""0?0:00"""))) "" else time
+
     private fun due(date: String, time: String, zone: ZoneId): Long? = runCatching {
         val d = java.time.LocalDate.parse(date)
         val t = if (time.isEmpty()) java.time.LocalTime.of(DEFAULT_HOUR, 0)
@@ -1341,18 +1560,25 @@ object Chats {
     /** Adds a summary and its tasks. Earlier tasks from the messages it
      *  covers are replaced, except ones already ticked off; the rest stay
      *  until ticked off or removed. */
-    fun saveSummary(context: Context, name: String, summary: ChatSummary, tasks: List<ParsedTask>, notes: List<String> = emptyList()) {
+    /** `names`: not to link a reminder to an event by (Family: the child's
+     *  name is in most of what's about them). */
+    fun saveSummary(context: Context, name: String, summary: ChatSummary, tasks: List<ParsedTask>, notes: List<String> = emptyList(), names: Set<String> = emptySet()) {
         var before = emptyList<ChatTask>()
         val after = update(context, name) { chat ->
             before = chat.tasks
             chat.copy(
                 // By time: one of earlier messages (CatchUp) may come after later ones.
-                summaries = (chat.summaries + summary).sortedBy { it.to }.takeLast(MAX_SUMMARIES),
-                tasks = merge(chat.tasks, if (chat.service) forService(tasks) else forEvents(tasks), "", summary.from, summary.to),
+                // One of the same messages already (summarized twice: asked for
+                // twice): replaced, not kept beside it — two crashed the person's page.
+                summaries = (chat.summaries.filterNot { it.from == summary.from && it.to == summary.to } + summary)
+                    .sortedBy { it.to }.takeLast(MAX_SUMMARIES),
+                tasks = merge(chat.tasks, if (chat.service) forService(tasks) else forEvents(tasks), "", summary.from, summary.to, names),
                 // A group's details have no one subject, a service's aren't personal: not kept.
                 notes = if (chat.group || chat.service) chat.notes else mergeNotes(chat.notes, notes, "", summary.to),
             )
         }.tasks
+        // Written again: what "לסכם מחדש" took away isn't needed any more.
+        redoBackup(context, name).delete()
         Reminders.sync(context, name, before, after)
     }
 
@@ -1376,7 +1602,7 @@ object Chats {
     /** `tasks` (from `source`, covering `from`…`to`) added to `old`: open
      *  reminders the new ones replace go; ticked-off ones, and ones from
      *  elsewhere, stay. */
-    internal fun merge(old: List<ChatTask>, tasks: List<ParsedTask>, source: String, from: Long, to: Long): List<ChatTask> {
+    internal fun merge(old: List<ChatTask>, tasks: List<ParsedTask>, source: String, from: Long, to: Long, names: Set<String> = emptySet()): List<ChatTask> {
         fun key(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
         fun day(ms: Long?) = ms?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() }
         // The same one: the same words; an event, also on the same day (two
@@ -1397,11 +1623,11 @@ object Chats {
                 if (t.event && t.due != null) {
                     ChatTask("", t.what, from, to, due = eventReminder(t.due, t.timed), id = ids + i, source = source, at = t.due, timed = t.timed)
                 } else {
-                    ChatTask(t.who, t.what, from, to, due = t.due, id = ids + i, source = source)
+                    ChatTask(t.who, t.what, from, to, due = t.due, id = ids + i, source = source, timed = t.timed && t.due != null, repeatSuggested = t.repeat)
                 }
             }
         val events = kept + new
-        return kept + new.map { t -> eventFor(t, events)?.let { t.copy(of = it.id) } ?: t }
+        return kept + new.map { t -> eventFor(t, events, ignore = names)?.let { t.copy(of = it.id) } ?: t }
     }
 
     /** Words a reminder and an event can share that don't say which event. */
@@ -1420,14 +1646,15 @@ object Chats {
      * names (not one to do before it): a word of it, said together; two,
      * said later. `cancelledToo`: one already cancelled may be it.
      */
-    fun eventFor(t: ChatTask, events: List<ChatTask>, cancelledToo: Boolean = false): ChatTask? {
+    fun eventFor(t: ChatTask, events: List<ChatTask>, cancelledToo: Boolean = false, ignore: Set<String> = emptySet()): ChatTask? {
         if (t.event || t.done) return null
         val open = events.filter { it.event && (!it.done || cancelledToo && it.cancelled) && it.at != null && it.id != t.id }
         val zone = ZoneId.systemDefault()
         fun day(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
         t.due?.let { due -> return open.firstOrNull { e -> day(e.at!!) == day(due) && due >= (e.due ?: e.at) } }
         if (BEFORE.containsMatchIn(t.what.trim())) return null
-        val words = stems(t.what).filter { w -> ANY_EVENT.none { sameWord(w, it) } }.toSet()
+        val ignored = ignore.flatMap { stems(it) }
+        val words = stems(t.what).filter { w -> ANY_EVENT.none { sameWord(w, it) } && ignored.none { sameWord(w, it) } }.toSet()
         return open.filter { e ->
             shared(words, stems(e.what)) >= (if (e.from == t.from && e.to == t.to && e.source == t.source) 1 else 2)
         }.minByOrNull { e -> (if (e.from == t.from && e.to == t.to) 0L else 1L shl 62) + e.at!! }
@@ -1500,7 +1727,7 @@ object Chats {
      *  it has started. */
     fun forEvents(tasks: List<ParsedTask>): List<ParsedTask> {
         val events = tasks.filter { it.event && it.due != null && it.timed }.mapNotNull { it.due }.toSet()
-        return tasks.map { t -> if (!t.event && t.due != null && t.timed && t.due in events) t.copy(due = eventReminder(t.due, true)) else t }
+        return tasks.map { t -> if (!t.event && t.due != null && t.timed && t.due in events) t.copy(due = eventReminder(t.due, true), timed = false) else t }
     }
 
     private val GO = Regex("""(?i)^\s*(?:ל?הגיע|ללכת|להיות\s+ב|attend|go\s+to|be\s+at)""")
@@ -1508,29 +1735,89 @@ object Chats {
 
     /** A new time for a reminder (snoozed, or the date fixed: the model's
      *  dates can be wrong). For an event, `at` is when it is, and the
-     *  reminder follows (eventReminder). */
-    fun setDue(context: Context, name: String, task: ChatTask, at: Long, timed: Boolean = true) {
+     *  reminder follows (eventReminder). For a task, `ownTime`: `at` is when
+     *  it's to be done (a heads-up rings before it, Reminders.aheadOf), not
+     *  only when to be reminded ("בעוד שעה", "מחר ב-9:00"). */
+    fun setDue(context: Context, name: String, task: ChatTask, at: Long, timed: Boolean = true, ownTime: Boolean = false) {
+        editTask(context, name, task) {
+            if (it.event) it.copy(at = at, timed = timed, due = eventReminder(at, timed))
+            else it.copy(due = at, done = false, timed = ownTime)
+        }
+    }
+
+    /** A task's reminder taken away ("להסיר את התזכורת"): it's in משימות again. */
+    fun clearDue(context: Context, name: String, task: ChatTask) = editTask(context, name, task) { it.copy(due = null, timed = false) }
+
+    /** The heads-up before it, for this one: minutes, 0 for none, null for Settings'. */
+    fun setLead(context: Context, name: String, task: ChatTask, minutes: Int?) = editTask(context, name, task) { it.copy(lead = minutes) }
+
+    /** An event with no reminders at all, or with them again. */
+    fun setQuiet(context: Context, name: String, task: ChatTask, quiet: Boolean) = editTask(context, name, task) { it.copy(quiet = quiet) }
+
+    /**
+     * A task made an event, or the other way (asked for, 20.10.2026: what
+     * the model decided, the user can change). A task becomes an event at its
+     * time (`at`, when it had none); an event becomes a task rung at its time.
+     * The reminders follow; tasks that went with the event stay, on their own.
+     */
+    fun toEvent(context: Context, name: String, task: ChatTask, at: Long = task.due ?: 0, timed: Boolean = task.timed || task.due != null) =
+        editTask(context, name, task) { it.copy(at = at, timed = timed, due = eventReminder(at, timed), repeat = null, lead = null) }
+
+    fun toTask(context: Context, name: String, task: ChatTask) =
+        editTask(context, name, task) { it.copy(due = it.at ?: it.due, timed = it.timed, at = null, lead = null, quiet = false) }
+
+    /** One task changed by `edit`, its alarms following. */
+    private fun editTask(context: Context, name: String, task: ChatTask, edit: (ChatTask) -> ChatTask) {
+        var before = emptyList<ChatTask>()
+        val after = update(context, name) { chat ->
+            before = chat.tasks
+            chat.copy(tasks = chat.tasks.map { if (it.id == task.id) edit(it) else it })
+        }.tasks
+        Reminders.sync(context, name, before, after)
+    }
+
+    /** An event of the user's own (said, VoiceReminder), at `at`; returns it. */
+    fun addEvent(context: Context, name: String, what: String, at: Long, timed: Boolean): ChatTask {
+        val now = System.currentTimeMillis()
+        val event = ChatTask("", what.trim(), now, now, due = eventReminder(at, timed), id = now * 100, source = Reminders.MANUAL, at = at, timed = timed)
+        var before = emptyList<ChatTask>()
+        val after = update(context, name) { chat ->
+            before = chat.tasks
+            chat.copy(tasks = chat.tasks + event)
+        }.tasks
+        Reminders.sync(context, name, before, after)
+        return event
+    }
+
+    /** A reminder the user adds by hand. */
+    /** Adds a reminder (or, without `due`, a task) of the user's own; returns it.
+     *  `timed`: `due` is when it's to be done, said (a heads-up rings before). */
+    fun addTask(context: Context, name: String, what: String, due: Long?, repeat: Repeat? = null, timed: Boolean = false): ChatTask {
+        val now = System.currentTimeMillis()
+        val task = ChatTask("", what.trim(), now, now, due = due, id = now * 100, source = Reminders.MANUAL, repeat = repeat?.encode(), timed = timed && due != null)
+        var before = emptyList<ChatTask>()
+        val after = update(context, name) { chat ->
+            before = chat.tasks
+            chat.copy(tasks = chat.tasks + task)
+        }.tasks
+        Reminders.sync(context, name, before, after)
+        return task
+    }
+
+    /** Makes a reminder repeat (`rule`), or not (null); a suggestion from the
+     *  messages is answered either way. One without a time gets its first. */
+    fun setRepeat(context: Context, name: String, task: ChatTask, rule: Repeat?) {
+        val now = System.currentTimeMillis()
         var before = emptyList<ChatTask>()
         val after = update(context, name) { chat ->
             before = chat.tasks
             chat.copy(tasks = chat.tasks.map {
                 when {
                     it.id != task.id -> it
-                    it.event -> it.copy(at = at, timed = timed, due = eventReminder(at, timed))
-                    else -> it.copy(due = at, done = false)
+                    rule == null -> it.copy(repeat = null, repeatSuggested = null)
+                    else -> it.copy(repeat = rule.encode(), repeatSuggested = null, due = rule.first(it.due ?: Repeat.defaultFrom(now), now), done = false)
                 }
             })
-        }.tasks
-        Reminders.sync(context, name, before, after)
-    }
-
-    /** A reminder the user adds by hand. */
-    fun addTask(context: Context, name: String, what: String, due: Long?) {
-        val now = System.currentTimeMillis()
-        var before = emptyList<ChatTask>()
-        val after = update(context, name) { chat ->
-            before = chat.tasks
-            chat.copy(tasks = chat.tasks + ChatTask("", what.trim(), now, now, due = due, id = now * 100, source = Reminders.MANUAL))
         }.tasks
         Reminders.sync(context, name, before, after)
     }
@@ -1540,18 +1827,25 @@ object Chats {
         var before = emptyList<ChatTask>()
         val after = update(context, name) { chat ->
             before = chat.tasks
-            if (chat.tasks.any { it.id == task.id }) chat else chat.copy(tasks = chat.tasks + task)
+            // Or as it was before ("לבטל" after a repeating one moved on).
+            if (chat.tasks.any { it.id == task.id }) chat.copy(tasks = chat.tasks.map { if (it.id == task.id) task else it })
+            else chat.copy(tasks = chat.tasks + task)
         }.tasks
         Reminders.sync(context, name, before, after)
     }
 
-    /** Ticks a reminder off (`done`), back on, or removes it (null). */
+    /** Ticks a reminder off (`done`), back on, or removes it (null). A
+     *  repeating one ticked off moves on to its next time instead. */
     fun setTask(context: Context, name: String, task: ChatTask, done: Boolean?) {
+        val now = System.currentTimeMillis()
         var before = emptyList<ChatTask>()
         val after = update(context, name) { chat ->
             before = chat.tasks
             chat.copy(tasks = chat.tasks.mapNotNull {
+                val rule = Repeat.decode(it.repeat)
                 when {
+                    it.id == task.id && done == true && rule != null && !it.event ->
+                        it.copy(due = rule.next(it.due ?: Repeat.defaultFrom(now), maxOf(now, it.due ?: now)), done = false)
                     it.id == task.id -> done?.let { d -> it.copy(done = d, cancelled = it.cancelled && d) }
                     // An event taking place after all ("מתקיים בכל זאת"): what's for it is back too.
                     task.event && task.cancelled && done == false && it.of == task.id && it.cancelled -> it.copy(done = false, cancelled = false)

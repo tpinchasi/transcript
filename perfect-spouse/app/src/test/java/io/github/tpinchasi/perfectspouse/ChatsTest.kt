@@ -37,6 +37,44 @@ class ChatsTest {
         assertEquals(listOf(ParsedTask("Me", "pay the invoice", null), ParsedTask("Dana", "call", at("2026-10-15T09:00:00Z"))), tasks)
     }
 
+    /** "00:00" is a day without a time: the model wrote it for a courier's "עד 13:00" (16.10.2026). */
+    @Test
+    fun midnightIsNoTime() {
+        val (_, tasks) = Chats.parseTasks("**אירועים:**\n- משלוח מ-HFD מגיע | 2026-10-16 00:00\n- מסיבה | 2026-10-17 0:00", utc)
+        assertEquals(
+            listOf(
+                ParsedTask("", "משלוח מ-HFD מגיע", at("2026-10-16T09:00:00Z"), event = true),
+                ParsedTask("", "מסיבה", at("2026-10-17T09:00:00Z"), event = true),
+            ),
+            tasks,
+        )
+    }
+
+    /** "| חוזר: כל יום שלישי": a suggestion on the reminder, not a date. */
+    @Test
+    fun saidToRepeat() {
+        val (_, tasks) = Chats.parseTasks("**תזכורות:**\n- אני: לאסוף את נועה מהחוג | 2026-10-20 17:00 | חוזר: כל יום שלישי\n- אני: לקנות חלב", utc)
+        assertEquals("week:2", tasks[0].repeat)
+        assertEquals(at("2026-10-20T17:00:00Z"), tasks[0].due)
+        assertEquals("לאסוף את נועה מהחוג", tasks[0].what)
+        assertNull(tasks[1].repeat)
+        // No day, an hour (as the model wrote it, 17.10.2026): today at that hour.
+        val (_, pills) = Chats.parseTasks("**תזכורות:**\n- אני: להזכיר לאמא לקחת את הכדור כל ערב | חוזר: כל ערב ב-21:00", utc)
+        assertEquals("day", pills[0].repeat)
+        assertEquals(java.time.LocalDate.now(utc).atTime(21, 0).toInstant(utc).toEpochMilli(), pills[0].due)
+        assertEquals(true, pills[0].timed)
+    }
+
+    /** Taken off the queue (TranscribeService.remove): not new any more, also once saved and read back. */
+    @Test
+    fun skippedMessagesArentNew() {
+        val chat = Chat("מיכל", messages = listOf(ChatMessage(10, "מיכל", "א"), ChatMessage(20, "מיכל", "ב"), ChatMessage(30, "מיכל", "ג")))
+        assertEquals(3, chat.unsummarized.size)
+        val skipped = Chat.fromJson(chat.copy(skippedTo = 20).toJson())
+        assertEquals(listOf(30L), skipped.unsummarized.map { it.time })
+        assertEquals(0L, Chat.fromJson(chat.toJson()).skippedTo)
+    }
+
     @Test
     fun noTasks() {
         assertEquals(emptyList<ParsedTask>(), Chats.parseTasks("**In short:** Hi.\n**Reminders:** None").second)
@@ -348,6 +386,39 @@ class NothingTest {
         // Real ones that start the same way.
         listOf("אין לשכוח להביא חלב", "אין להגיע לפני 10:00", "לא לשכוח את האירוע של דנה", "לבדוק אם יש אירועים בשבוע הבא")
             .forEach { assert(!Chats.isNothing(it)) { it } }
+    }
+
+    /** One of them, or nothing at all to do, as the model also puts it. */
+    @Test
+    fun nothingToDo() {
+        listOf(
+            "אין תזכורת", "אין תזכורת חדשה מהשיחה.", "אין משימה", "לא נדרשת פעולה", "לא נדרשת ממני פעולה", "אין פעולה נדרשת",
+            "אין צורך לעשות דבר", "אין צורך בפעולה", "אין שום דבר שדורש את תשומת ליבך", "אין לך משימות", "אין לך שום דבר לעשות",
+            "אין מה לעשות", "אין משהו מיוחד", "לא נקבעה תזכורת",
+        ).forEach { assert(Chats.isNothing(it)) { it } }
+        listOf("אין חלב בבית, לקנות בדרך", "לא לשכוח לקנות מתנה", "אין להשאיר את הדלת פתוחה", "לבדוק אם יש צורך במתורגמן")
+            .forEach { assert(!Chats.isNothing(it)) { it } }
+        // In a reply: the reminder stays, "אין תזכורת" doesn't.
+        val reply = "**בקצרה:** קצר.\n**תזכורות:**\n- אני: אין תזכורת\n- אני: לא נדרשת פעולה\n- אני: לקנות חלב בדרך"
+        assertEquals(listOf("לקנות חלב בדרך"), Chats.parseTasks(reply).second.map { it.what })
+    }
+
+    /** As the prompt asks now, "0"; and misspelled, as saved on the phone on 14.10.2026 ("אין תזכירות"). */
+    @Test
+    fun zeroAndMisspelled() {
+        listOf("0", "\"0\"", "0.", "0 תזכורות", "אין תזכירות", "אין תזכירות.", "אין תיזכורות").forEach { assert(Chats.isNothing(it)) { it } }
+        listOf("0 ש\"ח לשלם עד ראשון", "לשלם 0 ש\"ח").forEach { assert(!Chats.isNothing(it)) { it } }
+        val reply = """
+            **בקצרה:** דיברנו על השבוע.
+            **אירועים:** 0
+            **תזכורות:**
+            0
+            **לזכור:**
+            - 0
+            **ביטולים ושינויים:** 0
+        """.trimIndent()
+        assertEquals(emptyList<String>(), Chats.parseTasks(reply).second.map { it.what })
+        assertEquals(emptyList<String>(), Chats.parseNotes(reply))
     }
 }
 

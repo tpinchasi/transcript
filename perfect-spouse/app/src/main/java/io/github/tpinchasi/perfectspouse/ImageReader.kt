@@ -1,5 +1,6 @@
 package io.github.tpinchasi.perfectspouse
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -22,12 +23,17 @@ import java.util.concurrent.CancellationException
  * Hebrew wedding invitation with llama.cpp, the copy had every date, time,
  * place and phone number right (and a few words wrong); the description
  * got the weekday and the street wrong.
+ *
+ * Hebrew and Latin letters only (LlamaLib.nativeSetHebrewOnly): with the
+ * 8-bit vision part, Gemma put Arabic letters in Hebrew words it copied.
+ * Text in other scripts can't be copied as written.
  */
 class ImageReader(
+    private val context: Context,
     private val modelFile: File,
     private val visionFile: File,
+    /** At most (Device.summaryThreads); fewer while the work is gentle (Device.limit). */
     private val threads: Int,
-    private val keepMs: Long,
 ) {
     companion object {
         private const val TAG = "ImageReader"
@@ -54,11 +60,12 @@ class ImageReader(
      *  the vision part once for all of them. */
     fun read(files: List<File>, progress: (stage: String, fraction: Float) -> Unit): List<Result<String>> {
         if (!SummaryModel.loaded) progress("מתכוננים…", 0f)
-        val (h, _) = SummaryModel.acquire(modelFile)
+        val (h, _) = SummaryModel.acquire(context, modelFile)
         handle = h
+        LlamaLib.nativeSetHebrewOnly(h, true)
         try {
             progress("מתכוננים לקרוא תמונות…", 0f)
-            require(LlamaLib.nativeLoadVision(h, visionFile.path, threads)) { "Couldn't load ${visionFile.name} — is the file complete?" }
+            require(LlamaLib.nativeLoadVision(h, visionFile.path, Device.limit(threads))) { "Couldn't load ${visionFile.name} — is the file complete?" }
             val marker = LlamaLib.nativeMediaMarker()
             return files.mapIndexed { i, f ->
                 if (cancelled) throw CancellationException("cancelled")
@@ -81,7 +88,7 @@ class ImageReader(
             // The vision part is ~1GB: don't keep it with the model.
             LlamaLib.nativeFreeVision(h)
             handle = 0L
-            SummaryModel.release(keepMs)
+            SummaryModel.release(context)
         }
     }
 
@@ -98,7 +105,7 @@ class ImageReader(
         }
         val out = LlamaLib.nativeChatImage(
             h, SYSTEM.toByteArray(), "$marker\n$PROMPT".toByteArray(), w, hgt, rgb,
-            MAX_OUTPUT_TOKENS, CONTEXT_TOKENS, threads, 0.2f,
+            MAX_OUTPUT_TOKENS, CONTEXT_TOKENS, Device.limit(threads), 0.2f,
         ) { phase, done, total ->
             progress(if (phase == 0) 0.6f * done / total.coerceAtLeast(1) else 0.6f + 0.4f * done / total.coerceAtLeast(1))
         } ?: throw CancellationException("cancelled")

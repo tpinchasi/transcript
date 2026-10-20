@@ -1,4 +1,8 @@
-# שמתי לב — Perfect Spouse (Android)
+# IFocus — Perfect Spouse (Android)
+
+The app is called IFocus (since 18.10.2026; before that EasyLife, and until
+15.10.2026 "שמתי לב"); Perfect Spouse is
+the project's name here.
 
 A Hebrew app that keeps track of what the people who matter to you say and
 ask for, in calls and on WhatsApp. It sums up each conversation and reminds
@@ -12,7 +16,9 @@ the same requirements:
 - Speech to text uses whisper.cpp with ivrit.ai's Hebrew model.
 - Speaker labels use sherpa-onnx.
 - Summaries, reminders and reading pictures use Gemma 4 E4B through llama.cpp.
-- Calls come from Samsung's call recorder.
+- Calls come from the phone's own call recorder: Samsung's, another maker's
+  (Xiaomi, OPPO, Huawei…), or shared by hand from Google's Phone app (see
+  "Other phones").
 - WhatsApp messages come from WhatsApp's notifications, or, if the user
   links it, from WhatsApp itself as a linked device
   ([whatsmeow](https://github.com/tulir/whatsmeow), see below).
@@ -72,88 +78,113 @@ native symbols are named after it. Everything else is in
 
 ## First start
 
-The first-start flow (`OnboardingScreen.kt`) resumes where it was left off,
-and every step can be skipped. Anything skipped shows up as a "לתקן" banner
-on the Today screen and in Settings → "הכול עובד?" (`Health.kt`).
+The designer's screens (the "EasyLife UX and onboarding" canvas, 17.10.2026):
+four screens, then בקרוב (`OnboardingScreen.kt`). It resumes where it was
+left off, and every step can be skipped.
 
-1. **Welcome.** What the app does, and that everything stays on the phone.
-2. **Getting ready.** The app checks free space, then starts the 6.1GB download
-   (Gemma 4 E4B, 5.15GB, plus its pictures part, 0.99GB):
-   - It uses Android's DownloadManager, which carries on with the app closed
-     and resumes after a lost connection.
-   - It downloads over Wi-Fi only, unless the user agrees to mobile data.
-   - The user can carry on with setup meanwhile.
-   - Calls and voice messages are transcribed even before it finishes, since
-     the speech model is inside the APK.
-   - When it finishes, everything that waited is summarized and a "הכול מוכן!"
-     notification appears (`Backlog.kt`).
-3. **Your name.** Calls then say "תומר" instead of "Speaker 1". The voice
-   sample is asked for later: a card appears on Today after the first call
-   that has "דובר 1" in it.
-4. **Your people.** Picked with the phone's contact picker. This needs no
-   contacts permission: Android lets the app read only the contact picked.
-   - The contact's name is the one Samsung's recordings and WhatsApp's
-     notifications use. Their number covers calls that show a number instead.
-   - "מי X בשבילך?" chips (אשתי, אמא, מהעבודה…) fill in who the person is for
-     the summaries. Without that, the model sometimes gives a reminder to the
-     wrong person.
-5. **Permissions, by what they're for.** Steps that are already granted are
-   skipped.
+1. **Welcome:** what you get, on an example (a WhatsApp message becoming a
+   task and an event), three lines (no effort, no forgetting, only who you
+   chose and only on the phone), and the one-time download, over Wi-Fi.
+   "בואו נתחיל" starts the download: Gemma 4 E4B, 4.2GB, plus its pictures
+   part, 0.56GB (see "The summary model and its pictures part"), through
+   Android's DownloadManager, which carries on with the app closed. Calls and
+   voice messages are transcribed meanwhile (the speech model is in the APK);
+   what waited for the summary model is summarized when it's done
+   (`Backlog.kt`). Summaries asked for meanwhile, such as "להביא מה שכבר
+   היה" right after adding someone, are kept as asked, with their days, and
+   done first when it is; until then they're under "מחכים להורדה" in "מה
+   קורה עכשיו", with the calls waiting, and בקרוב says how many. They used to
+   be dropped unseen, and history brought in before the first summary was
+   never summarized (17.10.2026).
+2. **Three permissions, by what they're worth.** Each page: "שלב N מתוך 3",
+   what it's for, an example of what it brings, what Android is going to say
+   (its exact words, before it says them), what the app won't do, and
+   "לאפשר" / "לא עכשיו". The download's progress is at the top.
+   - **Messages:** notification access (WhatsApp, SMS, Gmail). If it comes
+     back still off, the app explains Android 13's "restricted setting" for
+     apps installed from a file.
+   - **Calls:** call recordings and phone state; then, if it isn't on, the
+     Phone app's auto-record, with that maker's steps (`Recorders.howTo`).
+     With Google's Phone app, only phone state, and how to share a recording
+     (see "Other phones").
    - **Reminders:** notifications. Exact alarms come with `USE_EXACT_ALARM`,
      which is granted at install.
-   - **Calls:** call recordings and phone state, then a guide to turning on
-     Samsung's auto-record.
-   - **WhatsApp and SMS:** notification access, where to read WhatsApp from
-     (its notifications, or directly with WhatsApp linked: see below),
-     reading SMS (only to bring in earlier ones), then All files access.
-     - If notification access comes back still off, the app explains Android
-       13's "restricted setting" block for apps installed from a file, and how
-       to lift it.
-   - **Background:** battery Unrestricted.
-   
-   Before Android's own wording appears, the app explains what it means:
-   "music and audio" is where call recordings are, and "make and manage
-   phone calls" only means knowing when a call starts.
-6. **Done.** The app offers to summarize the past week's calls with the
-   people chosen, so day one isn't empty.
+   - **"לא עכשיו"** opens a sheet: what's lost without it, and that Settings ›
+     הרשאות turns it on any time; "לאפשר גישה" or "להמשיך בלי".
+3. **בקרוב, the first time** (no one followed yet): "הי, טוב שבאת!", one next
+   step ("להגדיר אנשי קשר רלוונטיים" › "מי חשוב לך?": people and WhatsApp
+   groups, each with what they are to the user (below); the user's name for
+   the summaries, kept as it's typed, and right under it 30 seconds of their
+   voice, so calls say their name rather than "דובר 1"), the download, which
+   of the three is on ("דילגת על זה · להפעיל"), and where tasks and events
+   will appear. "מי ומה" starts the tour.
+
+The rest is asked when it's needed, or found in Settings › הרשאות: background
+work, the folder for voice messages and pictures, linking WhatsApp, earlier
+SMS. Before, first start was 13 screens with 6 trips into Android's settings.
 
 ## Screens
 
-**Tabs.** In RTL order, starting from the right: **היום · תזכורות · אנשים**.
-Settings is the gear icon in the top bar.
+The designer's screens (17.10.2026), in their look (`Theme.kt`, `Look.kt`):
+an off-white ground, one colour (terracotta) only for what can be pressed,
+section titles small and grey, one line per item with its time on the side,
+where it came from as a small icon, an event's date as a block, and anything
+missing as one quiet line instead of a red banner. With the phone dark
+(Samsung's power saving turns it dark) the same look in dark colours: text
+and icons without a colour of their own take the theme's (they were black,
+unseen, on first start's pages), and Android doesn't darken it again
+(`Theme.IFocus`, `forceDarkAllowed` off; 17.10.2026).
 
-**היום (Today)** shows, from the top:
-- one health banner, if something is broken. Anything the app can work
-  without has "לא עכשיו", which hides it for a week.
-- the download progress, while the models are getting ready
-- what's being worked on, in plain words ("מסכמים את השיחה עם אשתי…")
-- overdue reminders and today's
-- "חדש": new reminders of yours with no date, from the last two days ("לקנות
-  חלב בדרך" usually comes without one)
-- events in the next week
-- "מה חדש": the past week's call and WhatsApp summaries, without ones that
-  say nothing and brought no reminder (they stay on the person's page)
+**Tabs.** In RTL order, from the right: **בקרוב · אנשים · משימות**. The round
+mic button is on בקרוב and משימות; the gear is on בקרוב.
 
-**תזכורות (Reminders)** lists everyone's reminders, grouped as באיחור · היום ·
-מחר · השבוע · בהמשך · בלי תאריך, with completed ones at the bottom.
-- **שלי / של אחרים:** "שלי" is what was asked of you. "של אחרים" is what
-  others took on ("Dana: bring the cake"), shown under a filter and never
-  rung (`Reminders.isMine`).
-- **Swipe** one way to mark a reminder done, the other way to be reminded in
-  an hour.
-- **Tap a reminder** for:
-  - בוצע (done)
-  - remind me later: in an hour, tonight at 20:00, tomorrow at 9:00, or a time
-    you choose
-  - change the date (the model's dates can be wrong)
-  - add to the calendar (events)
-  - see where it came from
-  - delete, with undo
-- **Notifications** have "בוצע" (done) and "בעוד שעה" (in an hour) buttons.
+**בקרוב** (was היום; `SoonScreen.kt`):
+- one quiet line for each thing missing ("שנתחיל לסכם שיחות? לאפשר"), and,
+  until WhatsApp is linked or turned down, "שנקרא גם את מה שענית בוואטסאפ,
+  וצ׳אטים מושתקים? לחבר" (the linking screen, below);
+- the download while it's going, and what's being worked on ("מסכמים את
+  השיחה עם אשתי…" › "מה קורה עכשיו");
+- "N משימות פתוחות", which opens משימות;
+- reminders and events with a day, by day: באיחור, היום, מחר, השבוע (a day
+  with nothing is left out). Today's and tomorrow's show their time on the
+  side; this week's, the day's block. What to bring for an event is its
+  second line.
+- "עוד N בהמשך · כל התזכורות והאירועים": every reminder, past ones too
+  (`RemindersScreen`): mine and others', swipe for done or an hour later.
+- a tap opens the reminder's sheet: done, later, another time, repeat,
+  where it came from, delete.
 
-**אנשים (People)** lists the people followed, each with how many reminders are
-open. "להוסיף" adds someone from the contacts, from recent calls, or a
-WhatsApp group. "אולי גם…" suggests people called often this week.
+**משימות** (was קניות; `TasksScreen.kt`):
+- **רשימות קבועות:** the shopping list (`ShoppingScreen`), and lists of the
+  user's own ("לפני שבת", `Lists.kt`): a checklist kept as it is until it's
+  started over. "+ רשימה קבועה חדשה" asks its name and **מה נכנס לרשימה**,
+  in the user's words ("מה שצריך להכין או לקנות לשבת: פרחים, חלה, יין").
+  With that, the list fills itself as the shopping list does: after a
+  summary, the user's tasks without a time (with a day, it goes with them:
+  "לקנות פרחים וחלה · 24.10") are put to the summary model in one short
+  question, which of them goes on which list (`Lists.fromTasks`);
+  those go on the list, with who asked ("מ-מיכל"), instead of into משימות,
+  and the summary's notification says so ("ל״לפני שבת״: פרחים"). Recent
+  ones only: going back over old messages fills no list. On the Mac
+  (llama.cpp, the app's model, 17.10.2026): 7 tasks and 2 or 3 lists, all
+  right in 3 of 3 runs each, the rest left as tasks.
+- **משימות:** what's to do without a day and a time, newest first, with
+  where it came from ("אמא · בשיחה היום"). Ticked off: "N הושלמו ›".
+
+**The mic** (`VoiceReminder.kt`):
+- from בקרוב: "מה ליצור?" while it listens, with "משימה" and "תזכורת" to
+  pick. A day and a time said: a reminder, saved at once ("נוצרה תזכורת: …"
+  with "לבטל"). Otherwise "איך לשמור את זה?": a task (shown once more, to
+  fix, before saving) or a reminder ("מתי להזכיר?": tonight, tomorrow
+  morning or evening, next week, or a day and time).
+- from משימות: no date said, a task at once ("נוספה משימה" with "לבטל"); a
+  date said, "משימה או תזכורת?".
+- from the shopping list, or "תוסיף לרשימה…": things to buy.
+
+**אנשים** (`PeopleScreen.kt`): "+ להוסיף" (contacts, recent callers, a WhatsApp
+group), and each one followed with who they are and what's next with them
+("2 משימות · אסיפת הורים מחר"). Below: those no longer followed, the family,
+services that send appointments by SMS, and "אולי גם…" (people called often).
 
 With WhatsApp read directly, "להוסיף" also has **מוואטסאפ**:
 - what it lists: the contacts saved on the phone that have WhatsApp, and
@@ -163,26 +194,41 @@ With WhatsApp read directly, "להוסיף" also has **מוואטסאפ**:
 - a person is added by their name on the phone and their number, so their
   calls and SMS are theirs too.
 
-A **person's page** shows:
-- their open reminders, with others' tasks folded away
-- upcoming events
-- **כדאי לזכור:** personal details (below)
-- **מה היה:** calls and WhatsApp summaries in one timeline
-- **על X:** three questions in your own words that steer that person's
-  summaries:
-  - who they are
-  - what matters in these conversations
-  - what to remind you of
+**A person's page** is about them: who they are and what's read from them
+(and "שיחות לא מחוברות" if calls aren't), **לעשות** (with "+ להוסיף"),
+**בקרוב** (events), **מה היה** (calls and messages in one timeline), and one
+row for **דברים לזכור** (personal details, below). How the app treats them is
+one sheet behind the settings button, its top the same as "על X" (from
+"לספר" on their page; `ProfileFields`):
+- **what they are** (`Kinds.kt`): people (אשתי, בעלי, בת/בן הזוג, אמא, אבא,
+  הבת/הבן שלי, אח, אחות, חבר, חברה, עמית/ה לעבודה, מנהל/ת) or groups (הורי
+  הכיתה, ילדי הכיתה, חוג, עבודה, משפחה, חברים, הבניין), also asked when
+  they're added. Each sets the rest by default: what to show, what the
+  summaries focus on, what becomes a reminder, the shopping list (a partner:
+  everything, with the shopping list; a co-worker or a class's parents: only
+  what concerns the user, reminders only of their kind). Another kind
+  changes only what wasn't changed by hand; "להחזיר את ההגדרות של ׳X׳"
+  puts all of them back;
+- who they are, in the user's words; **מה להראות לך** (`ContactProfile.show`):
+  הכול, רק מה שקשור אליי (a summary only when it brought a reminder or an
+  event: busy groups), רק סיכומים, רק התראה על מה שביקשתי;
+- **מה יגיע אליך:** what will come of it, in three lines, worked out as the
+  summaries are (`Kinds.outcome`): summaries (and what they focus on),
+  reminders (all, only of a kind, or none) and notifications (only with a
+  reminder or event for the user, or none). It changes
+  as things are chosen and written, so each choice is seen to do what it
+  does;
+- what matters to you (the summaries' focus; with an alert, what to alert
+  on), what to remind you of (reminders only of that kind; hidden where
+  there are none), each saying what it changes; the shopping list switch
+  (people), or hiding a group's notifications;
+- family, earlier calls and messages, summarizing again;
+- stop following, or delete everything about them. A service (a clinic, a
+  bank) has keeping all its messages, and "להפסיק לקרוא ולמחוק".
 
-  It also has **מה להראות לך** (`ContactProfile.show`):
-  - **הכול:** every summary in "מה חדש" and as a notification. This is
-    the default.
-  - **רק מה שנוגע אליי:** a summary shows and notifies only when it brought
-    you a reminder or an event (`People.news`). "על מה להזכיר לך" decides
-    what counts. Meant for busy groups, like a class's parents' group.
-  - **רק סיכומים:** no reminders from them.
-
-  Their page has the past week's summaries whatever is chosen (below).
+**The tour** (`Tour.kt`): "מי ומה" on בקרוב (until seen) and "סיור קצר" in
+Settings: five steps over the real screens, one area lit and one card each
+(בקרוב, open tasks, the mic, people, משימות), "לדלג" at any point.
 
 **A week back.** A person's page keeps a week (`People.pruneHistory`, every
 6 hours, `Chats.pruned`):
@@ -215,12 +261,14 @@ themselves, folded. Voice messages can be played, with their transcript, and
 pictures and documents show what was read in them.
 
 **Settings** has:
-- "הכול עובד?": every permission and setting the app needs, with "לתקן"
+- "הרשאות": every permission and setting the app needs, "פעיל" or "לאפשר"; "סיור קצר" under עזרה
 - your name and voice
 - where to read WhatsApp from: its notifications, or directly (below)
-- whether to notify on new summaries. A summary that says nothing ("אין",
-  "לא התקבלו הודעות משמעותיות…") gets no notification, unless it brought a
-  reminder (`Summaries.saysNothing`).
+- whether to notify when a summary brings something for the user. Since
+  18.10.2026 (0.9.4) a summary is notified only if it brought a reminder or
+  an event, or changed one, whatever the person's settings: one with nothing
+  to do was "simply annoying" (the user). It's on their page and in "מה
+  חדש".
 - privacy, with "delete all the data"
 - storage
 - help
@@ -248,8 +296,9 @@ Each SMS goes one of two ways:
 
 - **From someone you follow:** it goes into their timeline with their
   WhatsApp messages, and is summarized the same way.
-- **From a service** (a clinic, a bank, the city): only an appointment, a
-  payment or a deadline that says when is read. One-time codes and ads are
+- **From a service** (a clinic, a bank, the city, a courier): only an
+  appointment, a payment, a deadline or a delivery that says when is read,
+  or a parcel waiting to be picked up. One-time codes and ads are
   not. An ad is one marked "פרסומת", or with a way to unsubscribe and a
   sales pitch ("הנחה", "10%", "מבצע"): `Sms.isAd`. A way to unsubscribe
   alone isn't enough, since a clinic's appointments come with "להסרה" too.
@@ -258,6 +307,12 @@ Each SMS goes one of two ways:
   - The appointment becomes an event, reminded of that morning, or the
     evening before if it starts before 11:00.
   - A deadline becomes a reminder ("לשלם ארנונה" by 31.10).
+  - A delivery coming on a given day becomes an event ("משלוח מ-KSP מגיע",
+    today at 14:00), and a parcel at a pickup point a reminder to pick it up
+    by its last day. A delivery due that day had been dropped as not worth
+    reading (BUGS.md, bug 23). Tried on made-up SMS, 3 runs each: the
+    delivery with its hours and the locker came out right every time; a post
+    office's letter got no reminder, though it's kept and summarized.
   - A notification says what was added: "נוסף: תור לד״ר אורית כהן · 20.10
     ב-10:30".
   - Services are listed under **שירותים** on the People tab. A service's page
@@ -307,14 +362,231 @@ that just restate the appointment ("להגיע לתור") are dropped
   next time the app opens (`Backlog`). Phones the app is meant for have more
   memory.
 
+## Gmail: emails from people, appointments and bills
+
+Emails are read from Gmail's notifications (`Mail.kt`, `MessageListener`),
+with the notification access the app already has: no Google sign-in, so
+none of the restricted Gmail access that would need Google's security
+review (ROADMAP.md). A new email's notification has the sender's name (as
+Gmail shows it, not the address), the subject and the first lines; not
+the attachments.
+
+- **From the people followed** (by that name): every email, into their
+  timeline, summarized with their messages ("סיכום מייל · …", "במייל").
+- **From anyone else:** as a service's SMS (above): only an appointment, a
+  payment or a deadline, never an ad, into the sender's own list.
+- **Blocking:** "להפסיק לקרוא ולמחוק", one button on a sender's
+  notification (`BlockSender`) or their page (`People.stopReading`), by
+  the name shown: a store that writes from a new address each time
+  ("AliExpress") stays blocked. Its SMS and emails aren't read any more,
+  and what was kept from it (messages, summaries, reminders) is deleted;
+  the page asks once first. Blocked senders are listed in Settings, with
+  "להחזיר"; the list is shared with SMS.
+- **Said where people look** (asked for, 19.10.2026): senders are read until
+  blocked, not chosen first, and that wasn't said for SMS. Settings' "SMS
+  ומיילים" opens with it (what's read from a sender nobody chose, how to
+  block, contacts not chosen aren't read at all), the list is "שולחים
+  חסומים", אנשים' "שירותים" says where to block, and the first service
+  notification ever adds one line about it (prefs "hints").
+- Settings → "SMS ומיילים" → "תזכורות ממיילים ב-Gmail" turns it off.
+- **Following someone who only emails:** "להוסיף" › "ממיילים" lists who
+  emailed lately (their names only, `Chats.emailSeen`), and "לפי שם השולח"
+  takes the name as Gmail shows it. Their emails are then theirs, as a
+  person's, from then on.
+- Not yet: other mail apps (Samsung Email, Outlook).
+
+## Voice reminders
+
+"תזכורת קולית", on Today and Reminders, and as a home-screen widget
+(`VoiceReminderWidget`, which opens the app already recording):
+"תזכיר לי מחר בשמונה להתקשר לאמא" becomes a reminder for tomorrow at
+8:00, with its alarm (`VoiceReminder.kt`, `ui/VoiceReminder.kt`).
+
+1. **Recorded** for up to 30 seconds (`Mic`), then written down by the
+   built-in Hebrew speech model; the recording is deleted. Whisper looks
+   at the recording's length plus 5 seconds (`VoiceReminder.window`,
+   `nativeTranscribeWindow`), not the 30 seconds it always takes. On the
+   S25 Ultra, 2–10 seconds took 2.4–4.6s instead of 6.8–10.1s, with the
+   same words for 4 reminder sentences. Cut to the length alone it repeated
+   itself; with twice the length, 2 seconds lost a word (17.10.2026, 15
+   clips, the app's model). Calls keep the whole 30.
+2. **Read** by the summary model, for three lines: what, when, and who it's
+   about, of the people followed (not groups: "Noa's dentist" went on her
+   class's group). Dates are written next to "מחר", "ביום שלישי", "בעוד
+   שעה", "בעשרים לחודש" first, as for messages, and the model copies them.
+   "היום בשמונה" said in the afternoon is 20:00.
+3. **Saved:** a day and a time said, at once, with "לבטל"; otherwise as a
+   task or a reminder, as the user picks (see "Screens": the mic). It goes
+   on the page of whoever it's about, or the user's own list
+   (`Reminders.SELF`).
+
+Tried on the Mac with 9 typical sentences, 3 runs each: all right. On the
+emulator, end to end: about 15 seconds from "סיימתי" to the sheet (5 of
+them loading the model).
+
+While it records, writes down or shows what it understood, only its own
+buttons close the sheet: a tap beside it had closed it, and what was said
+was lost (BUGS.md, bug 22).
+
+### Repeating reminders
+
+A reminder can repeat: every day, every week (on given days, or on its
+own), every month or every year (`Repeat.kt`). Ticked off, it moves on to
+its next time rather than being done, as in the phone's own reminders; one
+never ticked off stays where it is. "לבטל" puts it back.
+- **By voice:** "כל יום ראשון ורביעי", "כל בוקר", "פעם בחודש", "כל שנה" are
+  read from the words themselves (`Repeat.parse`), not by the model. Its
+  first time is the model's if that's ahead and on one of its days, else
+  the next one: said on a Friday, "כל יום ראשון בשמונה" is the coming
+  Sunday at 8:00. The sheet has a "חוזר" choice to change it.
+- **In the reminder's sheet:** "לחזור על התזכורת"; and for a repeating one,
+  "לדלג על הפעם הזו" or "למחוק את כל הפעמים".
+- **From messages and calls, once the user says yes:** the model adds "|
+  חוזר: כל יום שלישי ב-17:00" to a reminder said to repeat. The reminder
+  is saved as it is, with the suggestion (`ChatTask.repeatSuggested`); the
+  row says "חוזר כל יום שלישי?", and its sheet has "להפוך לתזכורת חוזרת"
+  and "לא חוזרת". Tried on 4 chats, 3 runs each (17.10.2026): a child's
+  weekly pickup and a mother's nightly pill were marked every time, with
+  their hour 5 times of 6; a class's weekly book 2 of 3; a chat with
+  nothing repeating, never.
+
+## Shopping list
+
+"קניות", a tab of its own: one list of what to buy, by the headlines it
+came with, ticked off in the store (`Shopping.kt`, `ui/ShoppingScreen.kt`).
+What comes onto it:
+
+- **From the people the user marks:** "רשימת קניות" on a person's page
+  (`ContactProfile.shopping`; people only, not groups or services).
+  - **A list in one message**, as a spouse sends them, is read by rules as
+    it arrives (`Shopping.readList`), not by the model: the summary's input
+    joins a message's lines into one, so the model would have to guess
+    where "גבינה צהובה" ends, and a long list could lose items. Headlines
+    are lines underlined ("______"), ending with ":", in bold, known ones
+    ("פארם"), or unbulleted among bulleted lines; an item is a short line,
+    and a line with commas is several. Amounts stay with the item ("תפוא
+    8"); "*עשיר*" inside one is shown bold. The message's other lines
+    ("תודה", "ותאסוף את אליק ב-6") are summarized as before, with the list
+    said as "[רשימת קניות: 29 פריטים]". A real list (29 items under three
+    headlines) is the test case, `app/src/test/resources/shopping/`.
+  - **A request in a sentence** ("תקנה חלב ולחם בדרך הביתה") is read by the
+    summary, as a reminder ("לקנות חלב ולחם בדרך הביתה"), and goes on the
+    list instead, item by item (`Shopping.fromTasks`): the user's, with no
+    date or that day's without a time. A later date is a deadline, and
+    stays a reminder ("לקנות מתנה ליום ההולדת ביום שישי"). On the emulator
+    the model once gave her request to her ("מיכל: לקנות חלב"), so if what
+    she wrote says "תקנה" or "תביא" with the thing, it's the user's anyway.
+    Only for recent messages and calls: what's brought in from before stays
+    reminders.
+  - **"קניתי כבר", "אל תקנה לחם", "בלי ביצים"** in a message, from either
+    side, ticks the item off (`Shopping.crossedOff`).
+- **By hand:** a line, a line with commas, or a pasted list.
+- **By voice:** "להוסיף בקול" on the tab, or "תוסיף לרשימה …" with the
+  voice reminder. The summary model writes one thing per line ("חלב לחם
+  ושתי חבילות ביצים" has no commas to go by), to confirm or fix.
+
+The same thing twice is one item ("ביצים", "ביצים 2" and "שתי חבילות
+ביצים"); the newer wording wins. Something bought and asked for again is
+back on the list. The summary's notification says what was added
+("לרשימת הקניות: חלב, לחם ועוד 27"); the list has no notifications of its
+own. "לשלוח" shares what's left as text; bought items go after a day.
+
+Tried on the emulator, with a WhatsApp-like notification: the real list
+(29 items, 3 headlines), a cross-off, a request in a sentence through the
+summary model, and "תוסיף לרשימה חלב לחם ושתי חבילות ביצים" by voice (8
+seconds to the sheet).
+
+## Family members, and the groups about them
+
+On the People tab, "המשפחה": the user's family, kids first, who may have no
+phone: a name, who they are ("הבת שלי, כיתה ג׳2") and nicknames ("נועל׳ה").
+A group is linked to them on its page ("הקבוצה קשורה ל…") or in theirs
+(`Family.kt`, `ui/FamilyScreen.kt`; `ContactProfile.family`, on the group).
+
+In a linked group, what names the family member is the user's, even in a
+busy group set to "רק מה שנוגע אליי"; a request to the whole class ("כולם
+להביא חולצה לבנה") stays everyone's (decided 15.10.2026).
+
+- **How:** the group's summary is told who they are, but not asked whose
+  things are. Told to write the child's name as whose a request is, the
+  model didn't: "הורים של נועל׳ה, דני ותמר — חסר אישור" came out "דני ותמר:
+  להחזיר אישור" (2 of 3). So the messages that mention them (by name or
+  nickname, with Hebrew's prefixes: "לנועה") are asked about on their own,
+  in a short question: what's asked of me or of her, to do, bring or answer
+  (`Family.prompt`). Asked about a test group's messages (a pencil case
+  left at a friend's, a missing permission slip, a playdate invitation): all
+  three, 10 of 10 on the Mac, and 3 of 4 on the emulator (once without
+  the playdate); nothing for "כל הכבוד לנועה".
+- **The answer** replaces what the summary made of those messages: the
+  user's reminders, with her name ("נועה: להחזיר אישור לטיול השנתי"). A date
+  only if the messages have it (the model wrote today's for "מתי שנוח").
+  Her name doesn't tie a reminder to an event ("לאסוף את הקלמר של נועה"
+  isn't for "משחק של נועה אצל מירב").
+- **Their contact, if they have a phone** (not required): picked from the
+  phone's contacts, or one of the people followed. Then what they write in a
+  linked group counts as about them too ("אבא תביא לי מחר את הנעליים של
+  הבלט", from עופרי in her dance group: "להביא את נעלי הבלט", 5 of 5 on the
+  Mac); their calls and messages can be summarized (offered when linking),
+  with who they are in their contact's "מי זה"; and their page shows what's
+  open with them too.
+- **Their page:** their groups, and what's open that names them, from every
+  chat and call.
+- **Cost:** a few seconds more for such a group's summary (6 on the
+  emulator), only when a message mentions them.
+
+## Only what you asked to know
+
+For a chat where one thing matters, "מה להראות לך" on its "על X" screen has
+"רק התראה על מה שחשוב לי" (`ContactProfile.Show.ALERT`, `Watch.kt`): the
+user writes what, in "מה חשוב לך לדעת", in their own words: anything
+("רק התראה על שיח אלים", "תודיע לי אם מישהו מחפש בייביסיטר", "רק כשמזכירים
+את איתי"). It's chosen, never chosen for the user: words like these get
+"רצית רק התראה כשזה עולה? לבחור ׳רק התראה׳" under the field. Until
+17.10.2026 they chose it by themselves, unseen, and a chat went quiet
+without the user knowing why; a profile saved before keeps what its words
+chose. "בלי התראות" or "לא להזכיר כלום" in "על מה להזכיר לך" means no
+reminders, for any choice, and "מה יגיע אליך" says so.
+
+- **The chat isn't summarized:** the summary model is asked, on its own,
+  which of the messages, numbered, are about what was asked. Those messages,
+  quoted as written, are the summary; a notification ("מה שביקשת לדעת", a
+  channel that stands out) comes only when there are some. Nothing else is
+  kept: no reminders, events or details. A long chat is asked about in
+  parts.
+- **Why this way:** first tried on הגשש העצל (15.10.2026). Asked as part of
+  the summary ("focus on…"), the model left some messages out, and the
+  invitations still became events and notifications. Asked to copy the
+  messages, it dropped one of four when they came twice (8 of 8). Asked for
+  their numbers: on a 15-message neighbourhood group, six unrelated requests
+  (an item for sale, payments, a child's name, a strike, violent talk, a
+  babysitter), 4 runs each: every message found, nothing unrelated ("אתה
+  הורג אותי" wasn't taken for violence); and nothing at all where there was
+  nothing. A few seconds a chat.
+- **Calls** with someone shown this way: summarized as usual, without
+  reminders, with what was asked about on top; notified only then.
+
 ## Bringing in what was said before
 
 Adding someone used to start from their next message, so the message that
 made you add them was lost. Now, right after adding someone (after "מי X
-בשבילך?"), a sheet asks how far back to go: היום, שבוע, חודש, 3 חודשים, שנה
-or הכול. It shows what there is from then, and "להביא ולסכם" transcribes and
+בשבילך?"), a sheet asks how far back to go: היום, שבוע or חודש (a month at
+most). It shows what there is from then, and "להביא ולסכם" transcribes and
 summarizes it in the background, with reminders, like new calls and
-messages (`CatchUp.kt`, `ui/CatchUp.kt`). The same sheet is on each
+messages (`CatchUp.kt`, `ui/CatchUp.kt`).
+
+It's done gently, after anything new: 25 calls brought in at full speed
+kept an S25 Ultra scorching hot for two hours (14.10.2026). So what's
+brought in from before (`Jobs.background`), and what waited for the models
+to download (`Backlog`), runs on a quarter of the cores instead of three
+quarters: 2 threads instead of 6 on the S25 Ultra (`Device.gentle`), with a minute's pause after each call or chat, and
+waits while the phone is warm (`Device.hot`: Android's thermal status, or
+the battery at 39°C) for up to 20 minutes at a time. A new call or message
+meanwhile goes first, and hurries the one from before: jobs run one at a
+time, and at 2 threads one can take minutes (a picture took 5, 15.10.2026),
+so it finishes at full speed (`TranscribeService.hurry`). Only that work is
+held back: a voice reminder meanwhile gets full speed (`Device.gentleThread`).
+In power saving, everything gets the quarter, new work and voice reminders
+too (`Device.powerSaving`), from the next piece of work once it's turned on. "לסכם מחדש" isn't gentle: the user is waiting for it. The same sheet is on each
 person's page (⋮ → "להביא שיחות והודעות קודמות"), and on the last page of
 first start for the people chosen there.
 
@@ -325,7 +597,9 @@ first start for the people chosen there.
   known. A service's are found by its sender name.
 - **WhatsApp, read directly:** asked of WhatsApp when you bring them in,
   for the period chosen (`WhatsAppLink.fetchHistory`, below). The sheet
-  doesn't count them beforehand.
+  doesn't count them beforehand. Right after linking, WhatsApp hasn't sent
+  its chats yet; then the request is kept and made once their chat arrives
+  (`WhatsAppLink.fetchLater`).
 - **Nothing is kept for this.** Messages of chats you don't follow aren't
   kept at all, only their names, to offer in "להוסיף". (An earlier version
   kept them 30 days; what it kept is deleted on the first start of this
@@ -333,7 +607,7 @@ first start for the people chosen there.
   comes only from an export, and SMS only from the phone's SMS.
 - **WhatsApp from notifications, or from before linking:** export the chat from WhatsApp
   (⋮ → More → Export chat, with media to include voice messages) and share
-  it to "שמתי לב" (`ChatImport.kt`, `WhatsAppExport.kt`). The app reads the
+  it to IFocus (`ChatImport.kt`, `WhatsAppExport.kt`). The app reads the
   text file, a .zip, or the files shared together, in the date formats
   Android and iPhone use. It asks whose chat it is and how far back, then
   adds the messages, transcribes the voice messages, reads the pictures, and
@@ -363,8 +637,9 @@ So the app can also be linked to WhatsApp the way WhatsApp Web is
 a Go library for WhatsApp's linked-device protocol. It's in `whatsapp/`,
 bound for Android with gomobile (`whatsapp/build.sh`, run by Gradle).
 
-**Notifications or directly: the user chooses.** First-run setup asks,
-after notification access, and Settings → וואטסאפ can switch at any time
+**Notifications or directly: the user chooses.** בקרוב offers it ("שנקרא גם
+את מה שענית בוואטסאפ? לחבר") until it's linked or turned down, and Settings
+→ וואטסאפ can switch at any time
 (`Settings.whatsAppDirect`, `WhatsAppLink.setDirect`). Notifications are the
 default, and work as before. Choosing "ישירות מוואטסאפ" the first time links
 WhatsApp. Switching back to notifications keeps the link, disconnected, so
@@ -375,11 +650,16 @@ notifications never showed, are added. "לנתק את וואטסאפ" removes th
 altogether.
 
 **Linking.** The user types their number. The app gets
-a pairing code from WhatsApp (`Wa.pairCode`), and WhatsApp shows a
-notification that opens where the code goes. QR codes don't work here: the
-app runs on the same phone as WhatsApp. The code is good for about two
-minutes, and "קוד חדש" gets another. The app then appears in WhatsApp's
-"Linked devices".
+a pairing code from WhatsApp (`Wa.pairCode`), shows it with one button,
+"להעתיק את הקוד ולפתוח את וואטסאפ", and the way to where it goes, in
+WhatsApp's own Hebrew words (read from WhatsApp 2.26): ⋮ → "מכשירים
+מקושרים" → "קישור מכשיר" → "קישור באמצעות מספר הטלפון במקום זאת". WhatsApp
+may also show a notification, "יש להזין קוד כדי לקשר מכשיר חדש", that
+leads there. QR codes don't work here: the app runs on the same phone as
+WhatsApp. The code is good for about two minutes, and "קוד חדש" gets
+another. The app then appears in WhatsApp's "Linked devices". Opening
+WhatsApp needs it named in the manifest (`<queries>`): since Android 11,
+other apps are hidden from an app otherwise, and the button did nothing.
 
 **Once linked:**
 - Every message of the people followed is saved, both sides, with the
@@ -513,6 +793,141 @@ invitation (`ChatsTest.writeInvitationPrompt`, `INVITE_PROMPT_OUT`):
 E4B doesn't follow the allergies rule. Such a reminder can be removed by
 hand.
 
+## Documents, Google links, and sharing into the app
+
+Since 18.10.2026 the app reads three more kinds of things:
+
+**Word, Excel and PowerPoint files** (docx, xlsx, pptx), and text and CSV
+files, read on the phone without a model (`Documents.kt`). The Office formats
+are zipped XML.
+- A table comes out a row per line, cells between " | ".
+- Excel's dates (numbers with a date format) come out as "20.10.2026", and
+  the summary writes the full date next to them, as it does in messages.
+- Every tab that isn't hidden is read.
+- Old binary files (doc, xls, ppt) aren't read; they're marked "אפשר לקרוא
+  רק תמונות, PDF וקובצי Word, Excel ו-PowerPoint".
+- They're read when sent in WhatsApp (from notifications, read directly, or
+  in an export), or shared into the app.
+
+**Google Docs, Sheets and Slides linked in a message**, and files on Google
+Drive (`Links.kt`). They're opened when the chat is summarized, if anyone
+with the link may open them:
+- Google sends the document as a file, without signing in: a sheet as
+  Excel (every tab), a doc or slides as text, a Drive file as itself.
+- Nothing of the user's leaves the phone, only the request for that document.
+- A document shared only with people by name needs their Google account.
+  It's marked so, with how to send a copy into the app instead.
+- Settings → פרטיות → "לפתוח קישורים למסמכים של Google" turns it off.
+- "לסכם מחדש" opens them again, so a sheet that was filled in since is read
+  as it is now.
+
+**A sheet in a summary: only the family's rows.** Tried with llama.cpp on the
+Mac, on a class group whose committee shared a month of נשק וסע turns (22
+rows, נועה in two):
+- Given the whole sheet, Gemma made every row an event (22 of them) and gave
+  the user a turn that wasn't theirs.
+- Given its first 10 rows, said to be others', it made those 10 events.
+- Given only the rows naming the user or their family (with the tab's name
+  and its headings), it made the two right events, on both runs. These are
+  the user's name (from "הקול שלך"), and the family members the group is
+  linked to, or all of them (`Documents.sheetPart`).
+- When no row names them, only the headings go in, with how many rows there
+  are. The summary then says the family isn't in it, and makes no events.
+
+Other documents go in whole, a line at a time, up to 4,000 characters. A
+longer one keeps its lines that name the family, then its beginning
+(`Documents.condense`).
+
+**Sharing into the app.** A picture, a PDF, a Word, Excel or PowerPoint file,
+a link or some text can be shared into IFocus from any app
+(`SharedFiles.kt`, `SharedFileSheet`). Examples: an attachment from Gmail, a
+file from Drive or Files, a Google doc sent as a PDF ("שליחת עותק"), or a link
+from the browser.
+- The sheet asks whose it is: a person or a group, followed or new.
+- It's kept in their chat as theirs, read, and summarized with their
+  messages. Something the user sends themselves is only background to a
+  summary, so it isn't kept as the user's.
+- Text that isn't a WhatsApp chat goes there too, after the export check.
+
+Tried on the emulator:
+- A message with a public sheet's link: the sheet was opened, and only the
+  linked family member's row went into the summary.
+- A shared Word file about a class trip: the trip became an event (4.11,
+  08:00), and the signed form a reminder (by 30.10).
+- A shared Slides link was opened and read.
+- A link to a document that doesn't exist was marked "המסמך לא נמצא — אולי
+  נמחק".
+
+## Signing up in a shared sheet
+
+A sign-up sheet linked in a chat — turns on dates (נשק וסע), things to bring
+to a party, roles — can be signed up in from the app (`SignUps.kt`,
+`ui/SignUpSheet.kt`):
+- **Finding where to sign up.** In the sheet as Excel gives it
+  (`Documents.grids`, cell by cell, with merged cells), the columns for
+  names are found by their headings ("מי מביא", "שם", "הורה מלווה"; in a
+  sheet of dates, any heading that isn't the date's, a weekday's, a time's
+  or a note's). A row is what its date says, or its first column's words
+  with the rest ("עוגה · 2"). Its empty, unmerged name cells are free. A
+  layout without such columns (names across the top, marks) finds nothing,
+  and the sheet is offered to open instead.
+- **Offered** on the chat's page ("אפשר להירשם בגיליון ״…״: 14 מקומות
+  פנויים"), when the user's family isn't down in it yet, and under the
+  link on the messages page.
+- **Picking.** The free rows, with who else is down on each, and, on a
+  date, what the user already has that day; what will be written (the
+  child's name with the family name, in a group about one child; else the
+  user's), editable; where it goes.
+- **"לרשום"** asks Google for the permission the first time (`GoogleAccess`,
+  Google Play services: the token stays on the phone). The cell is read,
+  written only if it's empty, and read back (`GoogleSheets`). Someone faster
+  is reported, and the list is read again. A turn on a date becomes an
+  event, reminded of the evening before; anything else a task. "לבטל" clears
+  the cell only if it still holds what was written.
+- **Without the permission** (refused, a user Google doesn't allow yet, an
+  account the sheet doesn't let edit), "לפתוח את הגיליון ולכתוב בעצמי"
+  copies the name and opens the sheet.
+- Settings → פרטיות shows the account, with "לנתק", which takes the
+  permission back from Google too.
+
+What's needed from Google, and while it's in testing: PLAY.md, "Google
+sign-in". Tried on the emulator up to Google's screen, with a sheet of
+November's turns: 14 free days, who's with whom, a clash with a saved event.
+Not tried yet: writing, which needs the console set up.
+
+## Events in your calendar
+
+Events can go into the user's calendar by themselves (`CalendarSync.kt`),
+through the phone's calendar. Google Calendar syncs them on its own: no
+Google sign-in, no Google review. Samsung's calendar works the same.
+- **Per person or group:** their settings, "להוסיף אירועים ליומן"
+  (`ContactProfile.calendar`). The first time, Android asks for the
+  calendar; then the calendar picked last, or the only one, or a choice.
+  Turned on, their events from today on go in; "מה יגיע אליך" says so.
+- **Which calendar:** every calendar on the phone the user can add to, by
+  account (`ui/CalendarPicker.kt`): a work account's apart from the personal
+  one, a family calendar shared with them, the phone's own marked as not
+  synced. An account's main calendar, which Google names by the address,
+  shows as "היומן הראשי". Each person or group can have their own; Settings
+  → יומן holds the one picked last.
+- **One at a time:** an event's "להוסיף ליומן" adds it to that calendar
+  directly (without one picked yet, the calendar app's own screen, as
+  before); "להסיר מהיומן" takes it out, for good.
+- **Kept in sync:** each entry made is remembered with its event. After
+  every change of a chat's events (`Reminders.sync`), an entry is changed
+  when its event moves or is renamed, and deleted when it's cancelled,
+  done or deleted in the app. An entry the user deleted in the calendar
+  isn't made again. Turning a person off stops adding; what was added keeps
+  following.
+- **No alerts on the entries:** the app reminds already.
+- All-day events are all-day in the calendar; one at an hour lasts an hour.
+  The description says where it came from ("מ-IFocus · הורי כיתה ג׳2").
+
+Tried on the emulator, with three calendars in two accounts: switching
+רונית on added her 2 coming events to "משפחה"; moving one in the app moved
+its entry; deleting one deleted it; one deleted in the calendar wasn't
+made again when its event moved.
+
 ## Whose a reminder is, and what goes with an event
 
 From a bug list on 14.10.2026, each traced on the phone's own data
@@ -526,6 +941,12 @@ writes for it (`PhonePromptsTest`, `PHONE_PROMPTS`):
   from it anyway: anything whose words come from a picture or document I
   sent, and my own reminders whose words come from my messages rather than
   the others'.
+- **What I said on a call** (asking someone, or saying something needs
+  doing) is background too, not mine to do (17.10.2026): the prompt says
+  so, and `Chats.withoutSaid` drops my reminders whose words come from my
+  own lines rather than the other side's. It needs to know which speaker is
+  me, from my voice (`MyVoice`): one more reason first start asks for it.
+  An event agreed on stays: it's both sides'.
 - **In a group,** a reminder is mine only if it was addressed to me; a
   request to the whole group is "כולם", listed with others' and never rung.
 - **Conditions and options** ("if you can't come, cancel or change the
@@ -539,7 +960,7 @@ writes for it (`PhonePromptsTest`, `PHONE_PROMPTS`):
   reminder or a detail.
 - **Hebrew only:** summaries can't have letters of other scripts: the
   engine rules out the vocabulary's tokens with them (`nativeSetHebrewOnly`;
-  not for reading pictures). Gemma had put Arabic words in ("מواعד רכבת").
+  since 15.10.2026 for reading pictures too). Gemma had put Arabic words in ("מواعד רכבת").
 - **A weekday after its date** ("25/10/2026, יום א'") is that date, not the
   next such day.
 - **A conversation** is summarized after an hour of quiet (5 minutes
@@ -607,6 +1028,74 @@ To try prompt changes:
    writes the prompts (`ChatsTest`).
 2. Give them to `llama-server` with `enable_thinking: false`, as the app does.
 
+## The summary model and its pictures part
+
+Gemma 4 E4B, in Unsloth's 4.2GB build (`gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf`).
+It's made from the same quantization-aware weights as Google's own 5.15GB
+Q4_0 file, which the app used until 15.10.2026. The download is pinned to
+the revision that was tested.
+
+**Tried** on the phone's own data: the prompts the app wrote for 10 chat
+summaries and 8 calls (`PhonePromptsTest`), 3 runs each, scored blind
+against a reference written from each input.
+
+| | Size | Score /10 | Replies with a serious error | S25 reading / writing, tok/s |
+|---|---|---|---|---|
+| Google's Q4_0 (before) | 5.15GB | 5.7 | 23/54 | 77–86 / 14–16 |
+| **Unsloth UD-Q4_K_XL (now)** | 4.2GB | 6.0 | 18/54 | 77 / 16 |
+| Qwen3.5-4B Q4_K_M | 2.7GB | 3.6 | 38/54 | 45 / 16 |
+
+- **The 3.2GB build** (Unsloth UD-Q2_K_XL) loops and drops the summary.
+- **Gemma 4 E2B**, with or without thinking, made far more wrong reminders
+  and events. Thinking also made each summary about twice as slow.
+- **The 4.2GB build** reads pictures as well as Google's file did.
+
+**The pictures part** is llama.cpp's 8-bit build (`ggml-org`,
+`mmproj-gemma-4-E4B-it-Q8_0.gguf`), 560MB instead of Google's 0.99GB, also
+pinned. It was tried on the phone's 8 pictures, 2 runs each:
+- It read the same dates and times: the birthday invitation, the Razi
+  Studio flyer.
+- It got stuck repeating on long Hebrew documents as often as Google's
+  file: 3 of 16 runs each.
+- It put Arabic letters in Hebrew words ("בوعيت"). So reading pictures now
+  rules out letters of other scripts too, as summaries do; with that, the
+  same words came out right in Hebrew.
+- On the S25, it encodes a picture in about 20s instead of 140–160s (with
+  `llama-mtmd-cli`, 6 threads). A picture went from about 3 minutes to
+  under 40 seconds.
+
+**Memory**, as measured on a tester's S24 and the S25 Ultra (17.10.2026,
+ROADMAP.md §8):
+- **Kept loaded until memory is needed.** After a job, the summary model
+  stays loaded, without the service or its notification. While it's idle,
+  the app checks free memory every 5 seconds and frees it under 1.5GB
+  (`SummaryModel`, `Device.memoryLow`). Since Android 14, apps aren't told
+  that memory is running low. Loading takes 5–12s on the S25 Ultra.
+- **Some of its layers, on 8GB phones.** llama.cpp copies the model's 42
+  layers into the CPU's own layout as it loads: about 2.5GB that Android
+  can't drop. A tester's S24 lost its wallpaper and home screen during
+  summaries that way (BUGS.md, bug 24). On a phone with under 9GB (an 8GB
+  S24 reports about 7.5), only as many are copied as free memory allows, up
+  to 28 (`Device.layersToCopy`, `LlamaLib.nativeLoadCopying`). The rest are
+  read from the file, which Android can drop and read again. With 28, the
+  S24 killed nothing on screen and read chats twice as fast. The S25 Ultra
+  (reporting 11.4GB) copies all 42.
+- **Threads.** The summary model, also when reading pictures, uses half
+  the cores (`Device.summaryThreads`): 5 on the S24, 4 on the S25 Ultra.
+  Whisper keeps three quarters (`Device.threads`).
+- **Not both models on a tight phone.** On a phone with under 9GB, or with
+  under 1.5GB free, the summary model is freed before the speech model
+  loads (`Pipeline.openWhisper`, `Device.memoryTight`). The speech model is
+  freed right after each use, since it loads in 1–2 seconds.
+
+**On a phone that has the earlier files** (updated from Google Play):
+- The app keeps using them, with no "מכינים…" card.
+- The new ones download in the background, starting right after the update
+  (`BootReceiver`), over Wi-Fi only even if mobile data was allowed for the
+  first download.
+- Each old file is deleted once its replacement is in and the right size
+  (`Models.replaced`).
+
 ## What's fixed, and why
 
 | Was a setting in Call Transcripts | Here |
@@ -631,12 +1120,22 @@ To try prompt changes:
 - All files access
 - battery
 - exact alarms
-- Samsung auto-record
+- the Phone app's auto-record
 
-Auto-record can't be read by another app, so the app infers it. A call that
-lasts over 90 seconds and leaves no recording means auto-record is probably
-off. The app then shows "השיחה האחרונה לא הוקלטה", at most once a week, and
-the flag clears when a recording turns up or the user taps "הפעלתי".
+Samsung's Phone app keeps its auto-record switch in Android's settings
+(`record_calls_automatically_on_off`), where the app can read it
+(`Health.autoRecord`; tried on the emulator, Android 15). When it's off:
+- setup's step stays open until it's on (checked on coming back);
+- בקרוב has the line "הקלטת השיחות כבויה — אין שיחות לסכם · לתקן";
+- a call that starts says "השיחה לא מוקלטת", while it can still be recorded
+  (`CallReceiver`), at most once a day; and no recording is waited for
+  during it.
+
+Where the switch can't be read, the app infers it while it follows a call
+(so on Samsung phones only: see "Other phones"). A call that lasts over 90
+seconds and leaves no recording means auto-record is probably off. The app then shows "השיחה האחרונה לא הוקלטה", at most once a
+day, and the flag clears when a recording turns up or the user taps
+"הפעלתי".
 
 Two problems are told by notification even with the app closed, at most once
 a day:
@@ -647,6 +1146,230 @@ a day:
 The app is in Hebrew even on a phone set to another language. Its locale is
 he-IL (`MainActivity.attachBaseContext`), so Android's own date and time
 pickers are in Hebrew too, with the week starting on Sunday.
+
+## Other phones
+
+Calls were read from Samsung's recorder only. Now (`Recorders.kt`,
+`Recordings.kt`, `PhoneCalls.kt`, ROADMAP §9):
+
+- **Which Phone app records** (`Recorders.kind`):
+  - Samsung's: as before, transcribed as the call goes. Every call starts
+    a session, as who it's with shows only once its recording appears;
+    a recording of no one followed ends it within seconds
+    (`LiveSession.OTHERS_MS`), so nothing waits for that call to end.
+    Only the phone's own calls: a WhatsApp call (or another app's) also
+    puts the phone off hook, but isn't recorded, so `CallReceiver` leaves
+    it alone (Telecom's `isInManagedCall`: apps' calls are self-managed).
+  - Another maker's own (Xiaomi, OPPO, OnePlus, Realme, Huawei, Honor,
+    vivo, Asus…, mostly on models sold in China and India): read from its
+    folder once the call is over. Setup gives that maker's own steps to
+    auto-record (`Recorders.howTo`: Xiaomi's, OPPO/Realme/OnePlus's,
+    Huawei/Honor's, vivo's; for others, the usual place), then searching
+    the phone's settings for "הקלטה", as menus differ between versions.
+  - Google's (Pixels, and most other phones sold here): it keeps its
+    recordings where no other app can read them. A recording is shared
+    into the app by hand: in the Phone app, the call ← ▶ ← Share ←
+    IFocus.
+- **Folders:** any folder with "call" and "rec" in its path, plus
+  Samsung's old `Call/` and OnePlus's `PhoneRecord`. That covers Samsung's
+  `Recordings/Call/`, OPPO's `Music/Recordings/Call Recordings/`, Huawei's
+  `Sounds/CallRecord/`, Xiaomi's `MIUI/sound_recorder/call_rec/`, vivo's
+  `Record/Call/` and Asus's `Recordings/callrecordings/`, but not the voice
+  recorder's own folder.
+- **Who and when, from the file name** (`CallName`): the time at the end
+  (Samsung's `_yyMMdd_HHmmss`, 14 digits, with separators, or OPPO's
+  `-yyMMddHHmm`), then the name and/or number before it (Huawei's
+  `name@number`, `name(number)`, "Call@" in front). A number alone is never
+  taken for a time: it would be from 200X.
+- **A name that doesn't say** ("Call recording 3", Asus since Android 13):
+  the call it was. The app keeps when each call rang, was answered and
+  ended (phone state), and who it was with, from the Phone app's own call
+  notification (notification access), but only when that's someone
+  followed. A recording that turns up within 10 minutes of a call's end,
+  about as long as it was talked, is that call's. Kept 30 days.
+- **Shared by hand** (`SharedCalls`, `SharedCallSheet`): "לסכם את השיחה",
+  with who and when filled in from the latest call as long as it, or from
+  the file's name; who can be changed. It's kept in the app's own files,
+  named the way Samsung's are, and summarized like any other call.
+- **"The call wasn't recorded"** on another maker's phone: there's no
+  switch to read, so 20 seconds after a call of over 90 seconds with someone
+  followed, no new recording means auto-record is off (or only for some
+  numbers): "השיחה האחרונה לא הוקלטה", at most once a day, as on Samsung's
+  without a readable switch. Only where recordings did come or the user
+  said it's on: a phone that can't record calls would be told after every
+  call.
+- **Not on these phones:** transcribing during the call (other recorders
+  write formats that can't be read half-written), and warning as a call
+  starts (no switch to read).
+- **Tried on the emulator** (Google's Phone app), with a call placed from
+  the emulator's console and files named the way each maker's are. A
+  maker's own Phone app can't be tried there: Android's emulator only
+  runs Google's software, so those formats come from what's published
+  (ROADMAP §9).
+
+## Sharing with groups (Settings → "שיתוף")
+
+Asked for (19.10.2026): tasks, events and lists shared between people — a
+partner, the family — kept in step both ways, with no server of ours.
+- **Up to four groups** (`Sharing.MAX_GROUPS`), each a sheet in the owner's
+  Google Drive, made by the app (`SharedSheets.create`: tabs "items",
+  "members", and "מה זה" saying what it is). The owner's permission is for
+  the sheets and for the Drive files the app itself creates (`drive.file`,
+  not sensitive); a member's, for the sheets.
+- **What's shared:** what the user picks — "לשתף עם…" on a task or an
+  event's sheet, the shopping list's share button, a list's menu, or by
+  voice ("…ושתף עם הבית", `Sharing.said`) — and what the user accepts of
+  what a group's rule suggests (below). What others share comes in as the group's tasks (the
+  chat "<name> · משותף", not listed among the people; its rows say who
+  added them), into the shopping list, or into a list of the same name.
+- **Syncing** (`Sharing.sync`): after a change to a task, a list or the
+  shopping list (a few seconds later), when the app is opened, and every 15
+  minutes with a network (`SharingJob`). Three-way (`Sharing.plan`): each
+  row against how it was at the last sync; the side that changed wins; both,
+  the sheet's, but done stays done; deleted anywhere, or no longer shared,
+  deleted everywhere. Without push from a server, a change takes up to a
+  quarter of an hour to show on the other phone, unless it's opened.
+- **The rule only suggests** (20.10.2026: "מה משותף מעצמו", in the user's
+  words). New tasks and events from summaries (`Sharing.assign`), and what's
+  already saved when a rule is set or changed (`Sharing.checkRules`, once per
+  rule, finished on the next start if cut short), are put to the summary
+  model, one group at a time, yes or no for each (`Sharing.rulePrompt`, at
+  temperature 0). What it takes is offered — "לשתף עם ״הבית״" on the
+  summary's notification (`SharingReceiver`), a line on בקרוב and on the
+  group's page, opening a ticked list (`SuggestionsSheet`) — and shared only
+  on a yes; what's unticked isn't offered again (`declined:<id>`). Why: the
+  first prompt (the groups' numbers per item) shared every item with one
+  group, whatever the rule; yes or no, in shuffled batches of ten, still got
+  about 1 in 8 wrong each way (gemma 4 E4B, 19–20.10.2026).
+- **Inviting is by Google address** (20.10.2026). "להזמין" lists the people
+  followed, each with their address (`ContactProfile.email`: picked from
+  the contact card with Android's email picker — with no contacts
+  permission, a picked card shows the app nothing but its name — or typed,
+  in their settings or right there, where a missing one is required), and
+  another address. The sheet is shared with exactly those accounts (no
+  email from Google); then a QR code and a link (`Sharing.inviteLink`:
+  `tpinchasi.github.io/join/#g=…&n=…&f=…`), which only tell the other app
+  which sheet. The other phone scans it ("להצטרף בסריקה", Google Play
+  services' scanner, no camera permission), opens the link (an app link:
+  the site's `.well-known/assetlinks.json`), or sees it in a message from
+  someone followed ("…הזמין/ה אותך · להצטרף" on בקרוב). Joining with an
+  account that wasn't invited says which account, to send the inviter.
+  Until then (0.9.9) "להזמין" opened the sheet to anyone with the link for
+  two days; the owner's sync now closes any link access still open.
+- **Leaving** deletes what came from the group here; the owner's "למחוק את
+  הקבוצה" moves the sheet to Drive's trash.
+- **Tried:** the merge, rows, invitations, the rule's answer and "שתף עם"
+  by unit tests; the screens on the emulator (no Google account there: the
+  join stops at Google's sign-in, and a sync says Google must be approved
+  again, with "לאשר את Google"); two phones with two accounts by the user
+  (0.9.9, 19.10.2026). The rule's suggestions, the address picked from a
+  contact and the invite's screens on the emulator (20.10.2026); inviting by
+  address on two phones, not yet.
+
+## Events and tasks, notified differently
+
+Asked for (19.10.2026): they serve different ends. An event comes with a
+time (and often a place), so it's notified without asking; a task is
+asked about.
+- **An event** rings that morning at 9:00 (the evening before at 20:00, if
+  it's before 11:00), as before, and, with a time, a heads-up before it:
+  an hour by default (Settings → התראות → "התראה לפני אירוע": none, 15
+  minutes to 2 hours). Its own sheet: "התראה מוקדמת" for this one, and
+  "בלי תזכורות לאירוע הזה" (`ChatTask.quiet`), which rings neither.
+- **A task whose time was said** ("להתקשר לרופא מחר ב-10", `ChatTask.timed`,
+  kept from the summary's line): it rings then, and 15 minutes before
+  (Settings → "התראה לפני משימה עם שעה"; per task, "התראה מוקדמת",
+  `ChatTask.lead`). A time the user picks only as when to be reminded
+  ("בעוד שעה", "מחר ב-9:00") rings then, with nothing before.
+- **A task without a time** doesn't ring. The notification that tells of
+  new ones has "להזכיר לי" (one: its sheet, asking "מתי להזכיר?"; more: the
+  list), and its sheet has "להוסיף תזכורת"; one with a reminder has
+  "להסיר את התזכורת".
+- **Voice** (`ui/VoiceReminder.kt`): "מה ליצור?" — "משימה" or "אירוע". A day
+  and a time said: saved at once, a task rung then (and before), or the
+  event. A task without one: "להזכיר לך?", "בלי תזכורת" by default; an
+  event without one: "מתי?".
+- `Reminders.aheadOf` decides the heads-up; each task has two alarms
+  (`reminder://id` and `reminder://id/ahead`), and the reminder itself
+  replaces the heads-up's notification.
+- **Tried on the emulator:** an event at 19:30 had alarms at 9:00 and
+  18:30, both gone with "בלי תזכורות לאירוע הזה"; "להזכיר לי" opened "מתי
+  להזכיר?", and "מחר ב-9:00" rang then only; a task at 16:32 rang "בעוד 10
+  דק׳: …" at 16:22 (the setting at 10).
+
+## Help ("עזרה")
+
+Asked for (19.10.2026): questions on how to do things, answered and
+guided, and every setting and every option of a person explained.
+- **Where:** the "?" beside the gear on בקרוב, Settings → עזרה → "שאלות
+  ותשובות", and the first tour's last step.
+- **"איך…?"** (`Help.search`): the question's words (without Hebrew's
+  prefixes and small words) matched to 47 topics, by section (`Help.TOPICS`):
+  first steps, calls, messages, notifications, a person's settings, lists,
+  Google, privacy. It works with no model. Once the summary model is in,
+  it also writes an answer from the matched topics only (`Help.answer`,
+  in the app's gender-neutral Hebrew), about 9 seconds on the emulator.
+- **"קח אותי לשם"** (`ui/Guide.kt`): the topic's screen opens, what it's
+  about is scrolled up and lit, with the answer on a card. Places are
+  marked with `Modifier.spot("settings:sms")` and the like.
+- **Tours:** the first one (Tour.kt), and two more over the real screens:
+  Settings (each section) and a person's settings (each option, on the
+  first person followed; a group's own options on a group). A person's
+  settings are also a screen of their own (`PersonSettingsScreen`), since
+  nothing can be lit over a sheet.
+
+## Only the start of a call (Settings → "שיחות")
+
+Asked for (19.10.2026): long calls are mostly talk after the point, and
+transcribing them works the phone for minutes.
+- **"כמה מכל שיחה לתמלל":** 2, 5 (the default), 10, 15 or 30 minutes from
+  the start, or the whole call (`Settings.callMinutes`).
+- **After the call** (`Pipeline.run`): the audio is cut at a pause in the
+  last 5 seconds before the limit (`Pipeline.cutPoint`), so whisper, the
+  speakers and the length are all of the start. **During it**
+  (`LiveSession`): nothing past the limit is transcribed, or even decoded.
+- **The transcript** keeps the whole call's length (`wholeDuration`, JSON
+  `whole_duration`). The summary is told "כאן רק X הדקות הראשונות שלה;
+  השיחה נמשכה אחרי זה", so it doesn't take the cut for the end.
+- **The rest, asked for** (`CutCalls`):
+  - On the call's page, "תמללנו וסיכמנו רק את 5 הדקות הראשונות של השיחה,
+    מתוך 42 דק׳" with "לתמלל את כל השיחה".
+  - On בקרוב, "N שיחות תומללו רק בחלקן · לבחור": those cut in the last 48
+    hours, to pick from ("לא צריך" sets them aside).
+  - The dialog says about how long it takes (by how fast the start went).
+    Over 15 minutes left, it adds that the phone will work hard and may
+    heat up and use battery, and offers "בזמן טעינה": a job that waits for
+    the charger (`WholeCallsJob`).
+  - Only the rest is transcribed: what's there stays, the speakers are
+    found again over the whole call, and the call is summarized again (its
+    open reminders replaced, as "לסכם מחדש").
+- **Tried on the emulator** (a 2:35 call, the limit at 2 minutes): cut at
+  1:59.5, summarized without the dentist asked for at 2:20; the rest, from
+  the call's page, brought it in; the dialog's long version (the length
+  set to 42 minutes); "בזמן טעינה" ran 25 seconds after the charger was
+  connected.
+
+## What's being done now ("מה קורה עכשיו")
+
+From the progress notification, בקרוב's work line, and, on every tab, the
+sync icon beside the gear while the app is at work, a call going on
+included (`ui/WorkScreen.kt`, `Look.WorkButton`; 18.10.2026: the
+notification showed work the app had no way to):
+- **The job being done:** what and for whom, its stage, how far along, for
+  how long, and about how much longer (once a tenth is done). And why it's
+  slow when it's held back: work from before (a quarter of the cores),
+  power saving, a pause between jobs from before, or waiting for the phone
+  to cool down. "לעצור" stops it.
+- **The queue:** each call and chat waiting, with what's to be done, each
+  with an X to take it off. "לעצור הכול" stops everything (also on the
+  notification).
+- **What's stopped or taken off doesn't come back by itself:** a call is
+  remembered (`Jobs.skipped`) so new-recording pickup and the waiting-work
+  sweep skip it; a chat's messages up to then are marked (`Chat.skippedTo`)
+  so they aren't summarized as new. "לסכם" on its page still does it.
+
+Asked for (16.10.2026): long work left people not knowing what the app was
+doing, and the only way out was stopping everything.
 
 ## Not done yet
 
@@ -668,12 +1391,19 @@ The UX review suggested these follow-ups:
   `WhatsAppExport.kt`: bringing in what was said before (above).
 - `WhatsAppLink.kt`, `ui/LinkWhatsApp.kt`, and `whatsapp/` (Go): WhatsApp as
   a linked device (above).
+- `Documents.kt`, `Links.kt`, `SharedFiles.kt`, `ui/SharedFileSheet.kt`:
+  Word, Excel and PowerPoint files, Google links, and sharing into the app
+  (above).
+- `SignUps.kt`, `GoogleSheets.kt`, `GoogleAccess.kt`, `ui/SignUpSheet.kt`:
+  signing up in a shared sheet (above).
+- `CalendarSync.kt`, `ui/CalendarPicker.kt`: events in the user's calendar
+  (above).
 - `People.kt`: the people-centered views over the stores.
 - `Reminders.kt`: alarms and notifications.
 - `Dates.kt`: Hebrew dates.
 - `Summaries.kt`: reads a summary's sections.
 - `ui/`: the screens.
-  - `Setup.kt`: each permission step, shared by first start and "לתקן".
+  - `Setup.kt`: each permission step, shared by first start and "לאפשר".
   - `Theme.kt`: the warm palette and Rubik.
 - **Copied from Call Transcripts and adapted:** the pipeline, live call
   transcription, WhatsApp listener, chats and summarizer. Their README

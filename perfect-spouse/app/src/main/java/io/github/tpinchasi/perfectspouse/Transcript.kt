@@ -40,11 +40,17 @@ data class Transcript(
     /** Each speaker's voiceprint (MyVoice.kt), by speaker index; null where a
      *  speaker said too little. Null in transcripts made before voiceprints. */
     val voices: List<FloatArray?>? = null,
+    /** The whole call's length, in seconds, when only its start (`duration`)
+     *  was transcribed (Settings.callMinutes); null when all of it was. */
+    val wholeDuration: Double? = null,
 ) {
+    /** Only the call's start was transcribed: the rest can be asked for. */
+    val cut: Boolean get() = wholeDuration != null
     fun toJson(): JSONObject = JSONObject().apply {
         put("language", language ?: JSONObject.NULL)
         put("model", model)
         put("duration", duration)
+        wholeDuration?.let { put("whole_duration", it) }
         put("speakers", JSONArray(speakers))
         put("warning", warning ?: JSONObject.NULL)
         put("segments", JSONArray().apply {
@@ -108,6 +114,7 @@ data class Transcript(
                 language = o.optString("language").takeUnless { o.isNull("language") },
                 model = o.optString("model"),
                 duration = o.optDouble("duration", 0.0),
+                wholeDuration = if (o.has("whole_duration")) o.getDouble("whole_duration") else null,
                 speakers = List(spk.length()) { spk.getString(it) },
                 warning = o.optString("warning").takeUnless { o.isNull("warning") || it.isEmpty() },
                 segments = List(segs.length()) {

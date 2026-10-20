@@ -18,8 +18,23 @@ data class ContactProfile(
     val relationship: String = "",
     /** What of theirs to show: a busy group's every summary is noise. */
     val show: Show = Show.ALL,
+    /** What they ask the user to buy goes on the shopping list (Shopping),
+     *  not into reminders: a list they send, "תקנה חלב בדרך". */
+    val shopping: Boolean = false,
+    /** A group's: the family members it's about (Family), by name: "הורי
+     *  כיתה ג׳2" is נועה's class. */
+    val family: List<String> = emptyList(),
+    /** The calendar their events go into (CalendarSync), by its id on the phone; null: none. */
+    val calendar: Long? = null,
+    /** Their Google address, to invite them to a sharing group (Sharing.invite): picked from
+     *  their contact card or typed; Android shows the app no more than what's picked. */
+    val email: String = "",
 ) {
-    val isEmpty: Boolean get() = about.isBlank() && focus.isBlank() && remind.isBlank() && show == Show.ALL
+    val isEmpty: Boolean get() = about.isBlank() && focus.isBlank() && remind.isBlank() && show == Show.ALL && !shopping && family.isEmpty() && calendar == null && email.isBlank()
+
+    /** No reminders or events from them: chosen ("רק סיכומים", an alert), or
+     *  said in "על מה להזכיר לך" ("בלי התראות", "לא להזכיר כלום"). */
+    val noReminders: Boolean get() = show == Show.SUMMARIES || show == Show.ALERT || Watch.saysNone(remind)
 
     /** Where a summary of theirs appears: "מה חדש" and its notification (it's
      *  always on their page). */
@@ -30,6 +45,9 @@ data class ContactProfile(
         MINE,
         /** Summaries, without reminders. */
         SUMMARIES,
+        /** Only what "מה חשוב לך לדעת" (focus) asks about, found in the
+         *  messages (Watch), notified when there is some; nothing else. */
+        ALERT,
     }
 }
 
@@ -38,25 +56,38 @@ object Profiles {
     private fun prefs(context: Context) = context.getSharedPreferences("profiles", Context.MODE_PRIVATE)
 
     fun load(context: Context, name: String): ContactProfile =
-        prefs(context).getString(name, null)?.let { s ->
-            runCatching {
-                JSONObject(s).let { o ->
-                    ContactProfile(
-                        o.optString("about"), o.optString("focus"), o.optString("remind"), o.optString("relationship"),
-                        runCatching { ContactProfile.Show.valueOf(o.optString("show")) }.getOrDefault(ContactProfile.Show.ALL),
-                    )
-                }
-            }.getOrNull()
-        } ?: ContactProfile()
+        prefs(context).getString(name, null)?.let { parse(it) } ?: ContactProfile()
+
+    /**
+     * What to show is what was chosen. Until 17.10.2026, words in "מה חשוב
+     * לך לדעת" asking to be told ("רק התראה על שיח אלים") chose an alert by
+     * themselves, unseen; the user couldn't tell why a chat went quiet. A
+     * profile saved then (no "chosen") keeps what its words chose.
+     */
+    internal fun parse(s: String): ContactProfile? = runCatching {
+        JSONObject(s).let { o ->
+            val focus = o.optString("focus")
+            val show = runCatching { ContactProfile.Show.valueOf(o.optString("show")) }.getOrDefault(ContactProfile.Show.ALL)
+            ContactProfile(
+                o.optString("about"), focus, o.optString("remind"), o.optString("relationship"),
+                if (!o.optBoolean("chosen") && show == ContactProfile.Show.ALL && focus.isNotBlank() && Watch.asksForAlert(focus)) ContactProfile.Show.ALERT else show,
+                o.optBoolean("shopping"),
+                (o.optJSONArray("family") ?: org.json.JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } },
+                if (o.has("calendar")) o.optLong("calendar") else null,
+                o.optString("email"),
+            )
+        }
+    }.getOrNull()
+
+    internal fun json(p: ContactProfile): String =
+        JSONObject().put("about", p.about.trim()).put("focus", p.focus.trim()).put("remind", p.remind.trim())
+            .put("relationship", p.relationship.trim()).put("show", p.show.name).put("chosen", true).put("shopping", p.shopping)
+            .put("family", org.json.JSONArray(p.family)).put("email", p.email.trim()).apply { p.calendar?.let { put("calendar", it) } }.toString()
 
     fun save(context: Context, name: String, p: ContactProfile) {
         val e = prefs(context).edit()
         if (p.isEmpty && p.relationship.isBlank()) e.remove(name)
-        else e.putString(
-            name,
-            JSONObject().put("about", p.about.trim()).put("focus", p.focus.trim()).put("remind", p.remind.trim())
-                .put("relationship", p.relationship.trim()).put("show", p.show.name).toString(),
-        )
+        else e.putString(name, json(p))
         e.apply()
     }
 

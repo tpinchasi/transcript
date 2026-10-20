@@ -61,6 +61,8 @@ object People {
             val summary: ChatSummary,
             val newTasks: Int,
             val sms: Boolean = false,
+            /** All emails (Mail.kt). */
+            val email: Boolean = false,
             override val forMe: Int = newTasks,
         ) : Entry() {
             override val time: Long get() = summary.to
@@ -83,7 +85,7 @@ object People {
         val recordings = runCatching { Recordings.list(context) }.getOrDefault(emptyList())
         val have = recordings.map { it.fileName }.toHashSet()
         val gone = Store.names(context).filter { it !in have }.mapNotNull { name ->
-            Store.load(context, name)?.let { recordingFromName(name, (it.duration * 1000).toLong(), Store.savedAt(context, name)) }
+            Store.load(context, name)?.let { recordingFromName(name, (it.duration * 1000).toLong(), Store.savedAt(context, name), PhoneCalls.matched(context, name)) }
         }
         return recordings + gone
     }
@@ -111,13 +113,17 @@ object People {
         val owner = MyVoice.load(context).name
         val chats = if (person != null) listOfNotNull(Chats.load(context, person)) else Chats.all(context)
         return chats.flatMap { c ->
-            c.summaries.filter { it.to >= since }.map { s ->
+            // Of the same messages once (Entry.key: a list's rows must differ).
+            c.summaries.filter { it.to >= since }.distinctBy { it.from to it.to }.map { s ->
                 val mine = c.tasks.filter {
                     !it.done && it.source.isEmpty() && it.from >= s.from && it.to <= s.to && Reminders.isMine(it, owner)
                 }
+                val those = c.messages.filter { it.time in s.from..s.to }
+                val email = those.isNotEmpty() && those.all { it.email }
                 Entry.Messages(
                     c.name, s, mine.count { !it.event },
-                    sms = c.service || c.messages.filter { it.time in s.from..s.to }.let { m -> m.isNotEmpty() && m.all { it.sms } },
+                    sms = !email && (c.service || those.isNotEmpty() && those.all { it.sms }),
+                    email = email,
                     forMe = mine.size,
                 )
             }
@@ -134,12 +140,22 @@ object People {
     }
 
     /** Whether a summary is shown in "מה חדש" (and notified), for someone shown `show`. */
-    fun shown(e: Entry, show: ContactProfile.Show): Boolean = show != ContactProfile.Show.MINE || e.forMe > 0
+    fun shown(e: Entry, show: ContactProfile.Show): Boolean = when (show) {
+        ContactProfile.Show.MINE -> e.forMe > 0
+        // Only what was asked about (Watch).
+        ContactProfile.Show.ALERT -> Watch.found(
+            when (e) {
+                is Entry.Messages -> e.summary.text
+                is Entry.Call -> e.transcript?.summary?.text.orEmpty()
+            },
+        ).isNotEmpty()
+        else -> true
+    }
 
     /** Calls and WhatsApp summaries together, newest first. */
     fun feed(context: Context, person: String?, since: Long = 0): List<Entry> {
         val s = Settings.load(context)
-        return (calls(context, s, person, since) + messages(context, person, since)).sortedByDescending { it.time }
+        return (calls(context, s, person, since) + messages(context, person, since)).sortedByDescending { it.time }.distinctBy { it.key }
     }
 
     /** When something last happened with each person: a message, a call, a reminder. */
@@ -159,7 +175,7 @@ object People {
 
     /** People with something saved who aren't followed any more. */
     fun unfollowed(context: Context, settings: Settings): List<String> =
-        Chats.all(context).filter { !it.service && it.name !in settings.autoContacts && (it.tasks.isNotEmpty() || it.summaries.isNotEmpty()) }.map { it.name }
+        Chats.all(context).filter { !it.service && it.name != Reminders.SELF && !Sharing.isChat(it.name) && it.name !in settings.autoContacts && (it.tasks.isNotEmpty() || it.summaries.isNotEmpty()) }.map { it.name }
 
     /** Recent callers not followed yet, most calls first (suggestions). */
     fun frequentCallers(context: Context, settings: Settings, days: Int = 14): List<Pair<String, Int>> {
@@ -220,14 +236,25 @@ object People {
         unfollow(context, person)
     }
 
+    /** A service ("להפסיק לקרוא ולמחוק"): its SMS and emails aren't read any
+     *  more (Settings.ignoredSenders, undone in Settings), and what was kept
+     *  from it is deleted, with what's queued for it. One button, asked for
+     *  (16.10.2026), in place of two. */
+    fun stopReading(context: Context, sender: String) {
+        Settings.update(context) { it.copy(ignoredSenders = it.ignoredSenders + sender) }
+        synchronized(Jobs) { Jobs.chats.value = Jobs.chats.value.filter { it.chat != sender } }
+        delete(context, sender)
+    }
+
     /** Everything, for everyone ("למחוק את כל המידע"); the models stay. */
     fun deleteAll(context: Context) {
         WhatsAppLink.forget(context)
+        SharingJob.cancel(context)
         Chats.all(context).forEach { Chats.delete(context, it.name); ChatSummaryJob.cancel(context, it.name) }
         File(context.filesDir, "transcripts").deleteRecursively()
         File(context.filesDir, "voice.json").delete()
         dropKeptMessages(context)
-        listOf("settings", "profiles", "whatsapp_seen", "whatsapp_groups", "sms_seen", "health", "backlog", "onboarding").forEach {
+        listOf("settings", "profiles", "whatsapp_seen", "whatsapp_groups", "sms_seen", "email_seen", "health", "backlog", "onboarding", "calendar", "google", "cutCalls", "hints", "sharing").forEach {
             context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply()
         }
     }

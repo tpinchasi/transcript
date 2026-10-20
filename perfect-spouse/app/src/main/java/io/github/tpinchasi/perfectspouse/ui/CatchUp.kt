@@ -51,6 +51,7 @@ import io.github.tpinchasi.perfectspouse.CatchUp
 import io.github.tpinchasi.perfectspouse.ChatImport
 import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.Settings
+import io.github.tpinchasi.perfectspouse.SharedFiles
 import io.github.tpinchasi.perfectspouse.SmsInbox
 import io.github.tpinchasi.perfectspouse.WhatsAppLink
 import io.github.tpinchasi.perfectspouse.WhatsAppExport
@@ -63,7 +64,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun CatchUpSheet(name: String, onDone: () -> Unit) {
     val nav = LocalNav.current
-    ModalBottomSheet(onDismissRequest = onDone) {
+    // Open all the way: half open, "להביא ולסכם" was below the screen's edge (17.10.2026).
+    ModalBottomSheet(onDismissRequest = onDone, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
             CatchUpContent(listOf(name), onStarted = { nav.tell(it); onDone() }, onSkip = onDone)
         }
@@ -80,6 +82,7 @@ fun CatchUpSheet(name: String, onDone: () -> Unit) {
 @Composable
 fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () -> Unit, skipLabel: String = "לא עכשיו") {
     val context = LocalContext.current
+    val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     var period by rememberSaveable { mutableStateOf(CatchUp.Period.WEEK) }
     // Bumped when something that changes what's found was allowed or picked.
@@ -111,7 +114,7 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
         )
         Text(
             (if (service) "נסכם את ההודעות מהתקופה שבחרת" else "נתמלל ונסכם שיחות והודעות מהתקופה שבחרת") +
-                ", ונוסיף מהן תזכורות. הכול על הטלפון, ברקע.",
+                ", ונוסיף מהן משימות ותזכורות. הכול על הטלפון, ברקע, ולאט — כדי שהטלפון לא יתחמם.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -141,16 +144,22 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
                     Icons.Default.Forum,
                     when {
                         f.whatsApp > 0 -> "הודעות וואטסאפ מהתקופה הזו — נבקש אותן מוואטסאפ"
+                        f.whatsAppLater > 0 -> "הודעות וואטסאפ מהתקופה הזו — נבקש אותן מוואטסאפ כשהצ׳אט יגיע"
                         direct -> "לא מצאנו את הצ׳אט בוואטסאפ"
                         else -> "הודעות וואטסאפ קודמות אפשר להביא בייצוא של הצ׳אט"
                     },
                     note = when {
                         f.whatsApp > 0 -> null
+                        f.whatsAppLater > 0 -> "וואטסאפ שולח את הצ׳אטים כמה דקות אחרי החיבור, או כשמגיעה מהם הודעה. אם זה לא קורה, אפשר לייצא את הצ׳אט."
                         direct -> "אפשר להביא אותן בייצוא של הצ׳אט."
-                        else -> "או לקרוא את וואטסאפ ישירות (בהגדרות), ואז נבקש אותן מוואטסאפ."
+                        else -> "או לחבר את וואטסאפ, ואז נבקש אותן מוואטסאפ."
                     },
                 ) {
-                    if (f.whatsApp == 0) TextButton(onClick = { exportHelp = !exportHelp }) { Text(if (exportHelp) "להסתיר" else "איך מייצאים?") }
+                    if (f.whatsApp == 0) Column {
+                        TextButton(onClick = { exportHelp = !exportHelp }) { Text(if (exportHelp) "להסתיר" else "איך מייצאים?") }
+                        // Linking, right here: it was "בהגדרות" (17.10.2026).
+                        if (!direct) TextButton(onClick = { onSkip(); nav.fix(SetupStep.WHATSAPP_LINK) }) { Text("לחבר") }
+                    }
                 }
                 if (exportHelp) ExportHelp(one)
             }
@@ -180,7 +189,11 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
             onClick = {
                 val what = f ?: return@Button
                 scope.launch { withContext(Dispatchers.IO) { runCatching { CatchUp.run(context, what) } } }
-                onStarted("מביאים " + CatchUp.describe(what) + ". נודיע כשהסיכום מוכן.")
+                onStarted(
+                    "מביאים " + CatchUp.describe(what) + ". " +
+                        if (io.github.tpinchasi.perfectspouse.Models.summaryModelFile(context) == null) "נסכם כשההורדה תסתיים, ובינתיים זה מחכה ב״מה קורה עכשיו״."
+                        else "זה ייקח זמן: עובדים לאט, כדי שהטלפון לא יתחמם.",
+                )
             },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("להביא ולסכם") }
@@ -210,7 +223,7 @@ fun ExportHelp(name: String?) {
             "1. לפתוח את הצ׳אט" + (name?.let { " עם ${Dates.bidi(it)}" } ?: "") + " בוואטסאפ\n" +
                 "2. ⋮ ← עוד ← ייצוא צ׳אט\n" +
                 "3. ״לצרף מדיה״ — כדי שנשמע גם הודעות קוליות\n" +
-                "4. בחלון השיתוף: ״שמתי לב״",
+                "4. בחלון השיתוף: IFocus",
             style = MaterialTheme.typography.bodyMedium,
         )
         OutlinedButton(onClick = { openWhatsApp(context, name) }) { Text("לפתוח את וואטסאפ") }
@@ -234,7 +247,7 @@ private fun openWhatsApp(context: Context, name: String?) {
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun ImportSheet(intent: Intent, onDone: () -> Unit) {
+fun ImportSheet(intent: Intent, onOther: () -> Unit = {}, onDone: () -> Unit) {
     val context = LocalContext.current
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
@@ -242,6 +255,12 @@ fun ImportSheet(intent: Intent, onDone: () -> Unit) {
     var person by rememberSaveable { mutableStateOf<String?>(null) }
     val export by produceState<ChatImport.Export?>(null, intent) {
         value = withContext(Dispatchers.IO) { runCatching { ChatImport.read(context, intent) }.getOrNull() }
+        // Something else, the app reads (a link, text, pictures): SharedFileSheet.
+        if (value == null && withContext(Dispatchers.IO) { runCatching { SharedFiles.items(context, intent).any { it.kind != null } }.getOrDefault(false) }) {
+            ChatImport.discard(context)
+            onOther()
+            return@produceState
+        }
         // As followed, if they are (a number may be written differently).
         if (person == null) person = value?.name?.let { Settings.load(context).contactFor(it) ?: it }
         reading = false

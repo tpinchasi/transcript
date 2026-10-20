@@ -22,6 +22,16 @@ class Pipeline(private val context: Context) {
         private const val CHUNK_SECONDS = 300
         /** sherpa-onnx's diarization stops getting faster beyond ~4 threads. */
         private const val DIARIZATION_THREADS = 4
+
+        /** Where to cut a call to its first `limitSeconds` (a pause in the last
+         *  five seconds before, so no word is cut); null if it's no longer, or
+         *  hardly (a second). */
+        internal fun cutPoint(pcm: PcmFile, limitSeconds: Int): Int? {
+            if (limitSeconds <= 0) return null
+            val limit = limitSeconds * PcmFile.RATE
+            if (pcm.size <= limit + PcmFile.RATE) return null
+            return pcm.quietPoint(limit - 5 * PcmFile.RATE, limit)
+        }
     }
 
     @Volatile private var whisperHandle = 0L
@@ -32,11 +42,21 @@ class Pipeline(private val context: Context) {
         whisperHandle.takeIf { it != 0L }?.let { WhisperLib.nativeCancel(it) }
     }
 
+    /**
+     * `limitSeconds`: only the call's start, so many seconds of it (0, all
+     * of it; Settings.callMinutes), cut at a pause; the transcript then says
+     * how long the whole call was. `resume`: a transcript of the call's start
+     * (Transcript.cut): what it has stays, only the rest is transcribed, and
+     * the speakers are found again over the whole call (the pieces already
+     * there by their span: they have no word timings).
+     */
     fun run(
         uri: Uri,
         model: ModelRef,
         settings: Settings,
         progress: (stage: String, fraction: Float) -> Unit,
+        limitSeconds: Int = 0,
+        resume: Transcript? = null,
     ): Transcript {
         progress("מכינים את ההקלטה…", 0f)
         var t = SystemClock.elapsedRealtime()
@@ -47,33 +67,47 @@ class Pipeline(private val context: Context) {
                 AudioDecoder.decode(context, uri, pcm)
                 val decodeMs = SystemClock.elapsedRealtime() - t
                 checkCancelled()
+                val whole = pcm.seconds
+                val cutAt = cutPoint(pcm, limitSeconds)
+                if (cutAt != null) pcm.truncate(cutAt)
+                val kept = resume?.takeIf { it.cut }?.segments.orEmpty()
+                val start = if (kept.isEmpty()) 0 else minOf(pcm.size, (resume!!.duration * PcmFile.RATE).toInt())
 
                 t = SystemClock.elapsedRealtime()
                 progress("מתכוננים…", 0f)
                 val handle = openWhisper(model)
-                val raw = mutableListOf<RawSegment>()
+                val raw = kept.map { RawSegment(it.start, it.end, it.text, emptyList()) }.toMutableList()
                 try {
                     val chunk = CHUNK_SECONDS * PcmFile.RATE
-                    val nChunks = maxOf(1, (pcm.size + chunk - 1) / chunk)
+                    val nChunks = maxOf(1, (pcm.size - start + chunk - 1) / chunk)
                     for (c in 0 until nChunks) {
-                        val from = c * chunk
+                        val from = start + c * chunk
+                        if (from >= pcm.size) break
                         raw += transcribePiece(
                             handle, pcm.read(from, minOf(pcm.size, from + chunk)),
                             from.toDouble() / PcmFile.RATE, settings, Device.transcriptionThreads(),
-                        ) { pct -> progress("כותבים את השיחה…", (c + pct / 100f) / nChunks) }
+                        ) { pct -> progress("מתמללים את השיחה…", (c + pct / 100f) / nChunks) }
                     }
                 } finally {
                     closeWhisper(handle)
                 }
                 val transcribeMs = SystemClock.elapsedRealtime() - t
-                return finish(pcm, raw, model, settings, decodeMs, transcribeMs, progress)
+                val transcript = finish(pcm, raw, model, settings, decodeMs, transcribeMs, progress)
+                return if (cutAt != null) transcript.copy(wholeDuration = whole) else transcript
             } finally {
                 file.delete()
             }
         }
     }
 
+
     fun openWhisper(model: ModelRef): Long {
+        // Not both models at once where memory is tight: the summary model,
+        // kept loaded between jobs, holds ~2.9GB, and the speech model ~1GB
+        // more. On an 8GB S24 Android then killed the home screen
+        // (wallpaper gone, a black screen, 16.10.2026). Live calls freed it
+        // already; calls, voice messages and voice reminders now do too.
+        if (Device.memoryTight(context)) SummaryModel.freeIfIdle()
         val handle = Models.openWhisper(context, model)
         require(handle != 0L) { "Couldn't load ${model.name} — is the file complete?" }
         whisperHandle = handle
@@ -105,19 +139,23 @@ class Pipeline(private val context: Context) {
         }
     }
 
-    /** Whisper over one piece of audio starting `offset` seconds into the call. */
+    /** Whisper over one piece of audio starting `offset` seconds into the
+     *  call. `audioCtx`: a short recording's window (VoiceReminder.window);
+     *  0, the whole 30 seconds. */
     fun transcribePiece(
         handle: Long,
         samples: FloatArray,
         offset: Double,
         settings: Settings,
         threads: Int,
+        audioCtx: Int = 0,
         onProgress: (Int) -> Unit,
     ): List<RawSegment> {
         checkCancelled()
-        val bytes = WhisperLib.nativeTranscribe(handle, samples, settings.language, threads, settings.beamSize) {
-            onProgress(it)
-        } ?: run { checkCancelled(); error("transcription failed") }
+        val bytes = (
+            if (audioCtx > 0) WhisperLib.nativeTranscribeWindow(handle, samples, settings.language, threads, settings.beamSize, audioCtx) { onProgress(it) }
+            else WhisperLib.nativeTranscribe(handle, samples, settings.language, threads, settings.beamSize) { onProgress(it) }
+            ) ?: run { checkCancelled(); error("transcription failed") }
         return parseSegments(bytes, offset)
     }
 
@@ -145,7 +183,7 @@ class Pipeline(private val context: Context) {
             progress("מזהים מי אמר מה…", 1f)
             val t = SystemClock.elapsedRealtime()
             try {
-                val threads = minOf(DIARIZATION_THREADS, Device.allowedCores())
+                val threads = Device.limit(minOf(DIARIZATION_THREADS, Device.allowedCores()))
                 turns = Diarization.run(context, pcm, settings.speakers, threads)
                 if (turns.isEmpty()) warning = "No speaker labels: no speech detected"
             } catch (e: Exception) {

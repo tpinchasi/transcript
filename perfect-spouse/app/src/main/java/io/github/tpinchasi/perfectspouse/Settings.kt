@@ -32,12 +32,33 @@ data class Settings(
     val backfillAsked: Boolean = false,
     /** Appointments and deadlines in services' SMS become reminders (Sms.kt). */
     val smsReminders: Boolean = true,
-    /** Services whose SMS the user doesn't want read. */
+    /** Appointments, payments and deadlines in emails (Gmail's notifications, Mail.kt) become reminders. */
+    val emailReminders: Boolean = true,
+    /** Senders the user doesn't want read, by the name shown: services' SMS,
+     *  and emails ("AliExpress", from a new address each time). */
     val ignoredSenders: Set<String> = emptySet(),
     /** WhatsApp's messages are read directly, with WhatsApp linked
      *  (WhatsAppLink), rather than from its notifications (MessageListener). */
     val whatsAppDirect: Boolean = false,
+    /** Google Docs, Sheets and Slides linked in messages are opened and read,
+     *  if anyone with the link may (Links). */
+    val openLinks: Boolean = true,
+    /** How much of each call is transcribed and summarized, in minutes from
+     *  its start; 0, all of it. The rest of one can be asked for later
+     *  (CallScreen, CutCalls). Asked for (19.10.2026): long calls are mostly
+     *  small talk after the start, and transcribing them heats the phone. */
+    val callMinutes: Int = DEFAULT_CALL_MINUTES,
+    /** A heads-up this many minutes before an event with a time, besides its
+     *  reminder that morning or the evening before; 0, none (asked for,
+     *  19.10.2026: "as today + 1 hour before"). */
+    val eventLeadMinutes: Int = 60,
+    /** A heads-up this many minutes before a task whose time was said, besides
+     *  the one at its time; 0, none (asked for, 19.10.2026: 15 by default). */
+    val taskLeadMinutes: Int = 15,
 ) {
+    /** Whether a service's messages (not followed) are read at all: by SMS or by email. */
+    val serviceReminders: Boolean get() = smsReminders || emailReminders
+
     // Fixed, not settings.
     /** Transcription language: Hebrew (the built-in model is ivrit.ai's). */
     val language: String get() = "he"
@@ -50,10 +71,9 @@ data class Settings(
     /** Calls of people followed are transcribed while they go on. */
     val liveDuringCalls: Boolean get() = true
     val whatsAppAutoSummary: Boolean get() = true
-    /** The summary model stays loaded this long after a summary (SummaryModel):
-     *  long enough for the next job in the queue, not to wait around for
-     *  one (that would keep 3GB of memory and a notification). */
-    val keepModelMs: Long get() = 30_000
+
+    /** How much of a call to transcribe, in seconds; 0, all of it. */
+    val callSeconds: Int get() = callMinutes * 60
 
     /** Whether anything is transcribed automatically. */
     val anyAuto: Boolean get() = autoContacts.isNotEmpty()
@@ -84,6 +104,12 @@ data class Settings(
 
     companion object {
         private const val PREFS = "settings"
+        const val DEFAULT_CALL_MINUTES = 5
+        /** The choices offered (0: the whole call). */
+        val CALL_MINUTES = listOf(2, 5, 10, 15, 30, 0)
+        /** Heads-ups offered, in minutes (0: none). */
+        val EVENT_LEADS = listOf(0, 15, 30, 60, 120)
+        val TASK_LEADS = listOf(0, 5, 10, 15, 30, 60)
 
         /** A number's last 9 digits (without the country code or leading 0). */
         private fun phoneKey(s: String): String? =
@@ -104,8 +130,13 @@ data class Settings(
                 notifySummaries = p.getBoolean("notifySummaries", true),
                 backfillAsked = p.getBoolean("backfillAsked", false),
                 smsReminders = p.getBoolean("smsReminders", true),
+                emailReminders = p.getBoolean("emailReminders", true),
                 ignoredSenders = p.getStringSet("ignoredSenders", emptySet())!!.toSet(),
                 whatsAppDirect = p.getBoolean("whatsAppDirect", false),
+                openLinks = p.getBoolean("openLinks", true),
+                callMinutes = p.getInt("callMinutes", DEFAULT_CALL_MINUTES),
+                eventLeadMinutes = p.getInt("eventLead", 60),
+                taskLeadMinutes = p.getInt("taskLead", 15),
             )
         }
 
@@ -119,8 +150,13 @@ data class Settings(
                 .putBoolean("notifySummaries", s.notifySummaries)
                 .putBoolean("backfillAsked", s.backfillAsked)
                 .putBoolean("smsReminders", s.smsReminders)
+                .putBoolean("emailReminders", s.emailReminders)
                 .putStringSet("ignoredSenders", s.ignoredSenders)
                 .putBoolean("whatsAppDirect", s.whatsAppDirect)
+                .putBoolean("openLinks", s.openLinks)
+                .putInt("callMinutes", s.callMinutes)
+                .putInt("eventLead", s.eventLeadMinutes)
+                .putInt("taskLead", s.taskLeadMinutes)
                 .apply()
         }
 

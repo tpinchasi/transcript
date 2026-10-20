@@ -1,11 +1,7 @@
 package io.github.tpinchasi.perfectspouse.ui
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.pm.PackageManager
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -64,7 +60,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.sqrt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,7 +73,12 @@ fun SettingsScreen() {
     var recording by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmUnlink by remember { mutableStateOf(false) }
+    var pickingMinutes by remember { mutableStateOf(false) }
+    var pickingEventLead by remember { mutableStateOf(false) }
+    var pickingTaskLead by remember { mutableStateOf(false) }
     val linked = remember(refresh) { WhatsAppLink.linked(context) }
+    /** The Google account that let the app write in sheets (GoogleAccess), if one did. */
+    var google by remember(refresh) { mutableStateOf(io.github.tpinchasi.perfectspouse.GoogleAccess.account(context)) }
     // As chosen, once linked (WhatsAppLink.active, but shown even when it's down).
     val direct = remember(refresh) { linked && WhatsAppLink.direct(context) }
     val linkState by WhatsAppLink.state.collectAsState()
@@ -104,34 +104,35 @@ fun SettingsScreen() {
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            SectionTitle("הכול עובד?")
+            SectionTitle("הרשאות", Modifier.spot("settings:permissions"))
             Health.Item.entries.filter { Health.applies(it) && (it != Health.Item.WHATSAPP_LINK || !Health.ok(context, it)) }.forEach { item ->
                 val ok = remember(refresh, item) { if (item == Health.Item.AUTO_RECORD) stepOk(context, SetupStep.AUTO_RECORD) else Health.ok(context, item) }
                 ListItem(
                     headlineContent = { Text(item.title) },
                     supportingContent = when {
+                        item == Health.Item.AUTO_RECORD && Health.autoRecord(context) != null && ok -> null
                         item == Health.Item.AUTO_RECORD && ok && Health.recordingsSeenRecently(context) -> ({ Text("נראה שזה פועל") })
                         item == Health.Item.AUTO_RECORD && ok -> ({ Text("סומן כמופעל") })
-                        item == Health.Item.AUTO_RECORD && !Health.ok(context, item) -> ({ Text(item.problem) })
+                        item == Health.Item.AUTO_RECORD && !Health.ok(context, item) -> ({ Text(Health.problem(context, item)) })
                         item == Health.Item.AUTO_RECORD -> ({ Text("אי אפשר לבדוק אוטומטית") })
-                        !ok -> ({ Text(item.problem) })
+                        !ok -> ({ Text(Health.problem(context, item)) })
                         else -> null
                     },
                     trailingContent = {
-                        if (ok) Row { Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.tertiary); Text(" פועל") }
-                        else TextButton(onClick = { nav.fix(SetupStep.of(item)) }) { Text("לתקן") }
+                        if (ok) Text("פעיל", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else TextButton(onClick = { nav.fix(SetupStep.of(item)) }) { Text(if (item == Health.Item.WHATSAPP_LINK) "לחבר" else "לאפשר") }
                     },
                 )
             }
 
-            SectionTitle("עליי")
+            SectionTitle("עליי", Modifier.spot("settings:me"))
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("השם שלי") })
             ListItem(
                 headlineContent = { Text("הקול שלי") },
                 supportingContent = { Text(if (voice.hasVoice) "שמור — כך מופיע השם שלך בשיחות ולא ״דובר 1״" else "עוד לא הוקלט") },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { recording = true }) { Text(if (voice.hasVoice) "להקליט מחדש" else "להקליט") }
+                OutlinedButton(onClick = { recording = true }) { Text(if (voice.hasVoice) "להקליט שוב" else "להקליט") }
                 if (voice.hasVoice) TextButton(onClick = {
                     MyVoice.forgetVoice(context)
                     voice = MyVoice.load(context)
@@ -139,7 +140,23 @@ fun SettingsScreen() {
                 }) { Text("למחוק את הקול שלי") }
             }
 
-            SectionTitle("וואטסאפ")
+            SectionTitle("שיחות", Modifier.spot("settings:calls"))
+            ListItem(
+                headlineContent = { Text("כמה מכל שיחה לתמלל") },
+                supportingContent = {
+                    Text(
+                        "מהתחלת השיחה. שיחה ארוכה יותר — נסכם רק את ההתחלה, והטלפון לא יעבוד עליה זמן רב ולא יתחמם. " +
+                            "את השאר אפשר לתמלל אחר כך, מהדף של השיחה או מ״בקרוב״.",
+                    )
+                },
+                trailingContent = { TextButton(onClick = { pickingMinutes = true }) { Text(callMinutesLabel(settings.callMinutes)) } },
+            )
+            if (pickingMinutes) CallMinutesDialog(settings.callMinutes, onDismiss = { pickingMinutes = false }) { m ->
+                settings = Settings.update(context) { it.copy(callMinutes = m) }
+                pickingMinutes = false
+            }
+
+            SectionTitle("וואטסאפ", Modifier.spot("settings:whatsapp"))
             Text("מאיפה לקרוא את ההודעות", style = MaterialTheme.typography.titleSmall)
             // Directly needs the link: the first time, through linking.
             WhatsAppModeOptions(direct) { on ->
@@ -149,7 +166,7 @@ fun SettingsScreen() {
                 WhatsAppLink.problem(context)?.let { "$it." },
                 when {
                     !linked -> null
-                    !direct -> "וואטסאפ עדיין מקושר, אז אפשר לחזור לקריאה ישירה בלי קוד."
+                    !direct -> "וואטסאפ עדיין מחובר, אז אפשר לחזור לקריאה ישירה בלי קוד."
                     linkState == WhatsAppLink.State.CONNECTED ->
                         "מחובר" + (WhatsAppLink.phone(context)?.let { " · " + io.github.tpinchasi.perfectspouse.Dates.bidi("+$it") } ?: "")
                     else -> "כרגע לא מחובר — מתחבר לבד כשיש אינטרנט."
@@ -158,25 +175,42 @@ fun SettingsScreen() {
             if (linkStatus.isNotEmpty()) SmallNote(linkStatus.joinToString("\n"))
             if (linked) TextButton(onClick = { confirmUnlink = true }) { Text("לנתק את וואטסאפ") }
 
-            SectionTitle("SMS")
+            SectionTitle("SMS ומיילים", Modifier.spot("settings:sms"))
+            Text(
+                "שירותים — קופת החולים, הבנק, העירייה, חברת משלוחים — לא צריך להוסיף מראש: מכל שולח שלא בחרת אנחנו קוראים " +
+                    "רק הודעות עם תור, תשלום, משלוח או מועד, ומדלגים על פרסומות וקודי אימות. שולח שלא רוצים שנקרא בכלל — חוסמים: " +
+                    "״להפסיק לקרוא ולמחוק״ בהתראה שהגיעה ממנו, או בדף שלו (אנשים ← שירותים). אנשי קשר שלא בחרת לא נקראים בכלל.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+            )
             ListItem(
                 headlineContent = { Text("תזכורות מהודעות SMS") },
-                supportingContent = {
-                    Text(
-                        "תורים, בדיקות ותשלומים בהודעות מקופת החולים, מהבנק, מהעירייה ועוד — נוסיף לתזכורות. " +
-                            "לא נקראים קודי אימות ופרסומות, וגם לא הודעות מאנשים שלא ברשימה שלך.",
-                    )
-                },
+                supportingContent = { Text("תורים, בדיקות ותשלומים בהודעות מקופת החולים, מהבנק, מהעירייה ועוד — נוסיף לתזכורות.") },
                 trailingContent = {
                     Switch(settings.smsReminders, onCheckedChange = { on ->
                         settings = Settings.update(context) { it.copy(smsReminders = on) }
                     })
                 },
             )
+            ListItem(
+                headlineContent = { Text("תזכורות ממיילים ב-Gmail") },
+                supportingContent = {
+                    Text(
+                        "מהתראות של Gmail: כל המיילים מהאנשים שלך, ומשאר השולחים רק תורים, תשלומים ומועדים. לא נקראות פרסומות.",
+                    )
+                },
+                trailingContent = {
+                    Switch(settings.emailReminders, onCheckedChange = { on ->
+                        settings = Settings.update(context) { it.copy(emailReminders = on) }
+                    })
+                },
+            )
+            if (settings.ignoredSenders.isNotEmpty()) Text("שולחים חסומים", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             settings.ignoredSenders.sorted().forEach { sender ->
                 ListItem(
                     headlineContent = { Text(sender) },
-                    supportingContent = { Text("לא נקרא") },
+                    supportingContent = { Text("לא נקרא. ״להחזיר״ — נקרא שוב תורים, תשלומים ומועדים ממנו.") },
                     trailingContent = {
                         TextButton(onClick = {
                             settings = Settings.update(context) { it.copy(ignoredSenders = it.ignoredSenders - sender) }
@@ -185,10 +219,55 @@ fun SettingsScreen() {
                 )
             }
 
-            SectionTitle("התראות")
+            SectionTitle("שיתוף", Modifier.spot("settings:sharing"))
+            SharingSection()
+
+            SectionTitle("יומן", Modifier.spot("settings:calendar"))
+            CalendarDefault()
+
+            SectionTitle("התראות", Modifier.spot("settings:notifications"))
             ListItem(
-                headlineContent = { Text("להודיע כשיש סיכום חדש") },
-                supportingContent = { Text("תזכורות מגיעות תמיד.") },
+                headlineContent = { Text("התראה לפני אירוע") },
+                supportingContent = {
+                    Text("לאירוע עם שעה — בנוסף לתזכורת בבוקר של היום (או בערב שלפני, לאירוע מוקדם). אפשר לשנות לכל אירוע בנפרד.")
+                },
+                trailingContent = {
+                    TextButton(onClick = { pickingEventLead = true }) {
+                        Text(if (settings.eventLeadMinutes <= 0) "בלי" else io.github.tpinchasi.perfectspouse.Reminders.leadText(settings.eventLeadMinutes) + " לפני")
+                    }
+                },
+            )
+            ListItem(
+                headlineContent = { Text("התראה לפני משימה עם שעה") },
+                supportingContent = {
+                    Text(
+                        "משימה שנאמרה עם שעה (״להתקשר לרופא מחר ב-10״) מזכירה בשעה הזו, ועוד קודם. " +
+                            "משימה בלי שעה לא מזכירה, אלא אם ביקשת: ״להזכיר לי״ בהתראה עליה או בדף שלה.",
+                    )
+                },
+                trailingContent = {
+                    TextButton(onClick = { pickingTaskLead = true }) {
+                        Text(if (settings.taskLeadMinutes <= 0) "בלי" else io.github.tpinchasi.perfectspouse.Reminders.leadText(settings.taskLeadMinutes) + " לפני")
+                    }
+                },
+            )
+            if (pickingEventLead) ChoiceDialog(
+                "כמה זמן לפני אירוע להתריע?", leadOptions(Settings.EVENT_LEADS), settings.eventLeadMinutes, { pickingEventLead = false },
+            ) { m ->
+                settings = Settings.update(context) { it.copy(eventLeadMinutes = m) }
+                pickingEventLead = false
+                io.github.tpinchasi.perfectspouse.Reminders.rescheduleAll(context)
+            }
+            if (pickingTaskLead) ChoiceDialog(
+                "כמה זמן לפני משימה להתריע?", leadOptions(Settings.TASK_LEADS), settings.taskLeadMinutes, { pickingTaskLead = false },
+            ) { m ->
+                settings = Settings.update(context) { it.copy(taskLeadMinutes = m) }
+                pickingTaskLead = false
+                io.github.tpinchasi.perfectspouse.Reminders.rescheduleAll(context)
+            }
+            ListItem(
+                headlineContent = { Text("להודיע כשסיכום מביא משהו בשבילך") },
+                supportingContent = { Text("תזכורת או אירוע חדשים, או שינוי באחד מהם. סיכום בלי משהו לעשות מחכה בדף של האדם, בלי התראה. התזכורות עצמן מגיעות תמיד בזמן.") },
                 trailingContent = {
                     Switch(settings.notifySummaries, onCheckedChange = { on ->
                         settings = Settings.update(context) { it.copy(notifySummaries = on) }
@@ -196,8 +275,42 @@ fun SettingsScreen() {
                 },
             )
 
-            SectionTitle("פרטיות")
+            SectionTitle("פרטיות", Modifier.spot("settings:privacy"))
             Text(PRIVACY, style = MaterialTheme.typography.bodyMedium)
+            ListItem(
+                headlineContent = { Text("לפתוח קישורים למסמכים של Google") },
+                supportingContent = {
+                    Text(
+                        "כשנשלח קישור ל-Google Docs, Sheets או Slides — למשל טבלת תורנויות בקבוצת ההורים — נוריד את המסמך ונקרא אותו כאן, " +
+                            "אם הוא פתוח לכל מי שיש לו את הקישור. יוצאת רק הבקשה להוריד אותו, בלי שום דבר שלך.",
+                    )
+                },
+                trailingContent = {
+                    Switch(settings.openLinks, onCheckedChange = { on ->
+                        settings = Settings.update(context) { it.copy(openLinks = on) }
+                    })
+                },
+            )
+            google?.let { account ->
+                ListItem(
+                    headlineContent = { Text("רישום בגיליונות של Google") },
+                    supportingContent = {
+                        Text(
+                            "מחובר: ${io.github.tpinchasi.perfectspouse.Dates.bidi(account)}. האפליקציה כותבת בגיליון רק כשלוחצים ״לרשום״ על תאריך, " +
+                                "ורק בתא ריק. ״לנתק״ מבטל את האישור גם אצל Google.",
+                        )
+                    },
+                    trailingContent = {
+                        TextButton(onClick = {
+                            scope.launch {
+                                io.github.tpinchasi.perfectspouse.GoogleAccess.disconnect(context)
+                                google = null
+                                nav.tell("נותק מ-Google")
+                            }
+                        }) { Text("לנתק") }
+                    },
+                )
+            }
             Text("שבוע אחורה", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
             Text(
                 "ההודעות, הסיכומים והתמלולים של כל אדם נשמרים שבוע ונמחקים. תזכורות פתוחות, אירועים ופרטים ששווה לזכור " +
@@ -218,19 +331,25 @@ fun SettingsScreen() {
                 style = MaterialTheme.typography.bodyMedium,
             )
 
-            SectionTitle("עזרה")
+            SectionTitle("עזרה", Modifier.spot("settings:help"))
+            ListItem(
+                headlineContent = { Text("שאלות ותשובות") },
+                supportingContent = { Text("איך עושים משהו, מה כל הגדרה עושה, וסיורים בהגדרות ובהגדרות של איש קשר.") },
+                modifier = Modifier.clickableRow { nav.help() },
+            )
+            TextButton(onClick = { nav.startTour() }) { Text("סיור קצר באפליקציה") }
             Text("איך זה עובד", style = MaterialTheme.typography.titleSmall)
             Text(
-                "אחרי כל שיחה עם מישהו מהאנשים שבחרת, האפליקציה כותבת את השיחה ומסכמת אותה — על הטלפון עצמו. " +
-                    "מה שביקשו ממך הופך לתזכורת עם מועד, ופרטים ששווה לזכור נשמרים בדף של אותו אדם. " +
+                "אחרי כל שיחה עם מישהו מהאנשים שבחרת, האפליקציה מתמללת את תחילת השיחה ומסכמת אותה — על הטלפון עצמו. " +
+                    "מה שביקשו ממך הופך למשימה, ומה שקורה ביום ובשעה — לאירוע עם תזכורת; פרטים ששווה לזכור נשמרים בדף של אותו אדם. " +
                     "הודעות וואטסאפ מסוכמות כמה דקות אחרי ההודעה האחרונה.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text("למה חלק מההודעות בוואטסאפ חסרות?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
             Text(
-                if (direct) "ההודעות נקראות ישירות מוואטסאפ, אז נשמרות כולן. הודעות מלפני שחיברת אפשר להביא בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← ״שמתי לב״."
+                if (direct) "ההודעות נקראות ישירות מוואטסאפ, אז נשמרות כולן. הודעות מלפני שחיברת אפשר להביא בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← IFocus."
                 else "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ. " +
-                    "כדי שיישמרו כל ההודעות, אפשר לקרוא אותן ישירות מוואטסאפ (למעלה). את כל הצ׳אט אפשר להביא גם בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← ״שמתי לב״.",
+                    "כדי שיישמרו כל ההודעות, אפשר לקרוא אותן ישירות מוואטסאפ (למעלה). את כל הצ׳אט אפשר להביא גם בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← IFocus.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             SmallNote("גרסה ${BuildConfig.VERSION_NAME}")
@@ -273,6 +392,20 @@ fun SettingsScreen() {
 fun FixScreen(step: SetupStep) {
     val context = LocalContext.current
     val nav = LocalNav.current
+    // The three first start asks, and auto-record: the same pages (the designer's).
+    if (step in setOf(SetupStep.WHATSAPP, SetupStep.CALLS, SetupStep.AUTO_RECORD, SetupStep.NOTIFICATIONS)) {
+        BackScreen(null) { padding ->
+            androidx.compose.foundation.layout.Box(Modifier.padding(padding)) {
+                when (step) {
+                    SetupStep.WHATSAPP -> MessagesAccess(null, onDone = { nav.back() }, onSkip = { nav.back() }, inFlow = false)
+                    SetupStep.CALLS -> CallsAccess(null, onDone = { if (stepOk(context, SetupStep.AUTO_RECORD)) nav.back() else { nav.back(); nav.fix(SetupStep.AUTO_RECORD) } }, onSkip = { nav.back() }, inFlow = false)
+                    SetupStep.AUTO_RECORD -> AutoRecord(null, onDone = { nav.back() }, inFlow = false)
+                    else -> NotifyAccess(null, onDone = { nav.back() }, onSkip = { nav.back() }, inFlow = false)
+                }
+            }
+        }
+        return
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -313,6 +446,7 @@ fun VoiceRecordDialog(onDone: () -> Unit) {
     var cancelled by remember { mutableStateOf(false) }
     var micDenied by remember { mutableStateOf(false) }
     var micDeniedForGood by remember { mutableStateOf(false) }
+    var askedAt by remember { mutableStateOf(0L) }
 
     fun start() {
         state = "recording"
@@ -322,7 +456,7 @@ fun VoiceRecordDialog(onDone: () -> Unit) {
                     val file = File(context.cacheDir, "my-voice.pcm").apply { delete() }
                     try {
                         PcmFile(file).use { pcm ->
-                            record(pcm, onProgress = { s, l -> elapsed = s; level = l }, shouldStop = { stop })
+                            io.github.tpinchasi.perfectspouse.Mic.record(pcm, RECORD_SECONDS, onProgress = { s, l -> elapsed = s; level = l }, shouldStop = { stop })
                             if (cancelled) return@runCatching null
                             if (pcm.seconds < MIN_SECONDS) return@runCatching "ההקלטה קצרה מדי. אפשר לנסות שוב."
                             state = "saving"
@@ -348,9 +482,7 @@ fun VoiceRecordDialog(onDone: () -> Unit) {
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) start() else {
             micDenied = true
-            micDeniedForGood = context.findActivity()?.let {
-                !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.RECORD_AUDIO)
-            } == true
+            micDeniedForGood = refusedWithoutAsking(askedAt, listOf(ok))
         }
     }
 
@@ -387,7 +519,7 @@ fun VoiceRecordDialog(onDone: () -> Unit) {
                 }) { Text("לפתוח את ההגדרות") }
                 state == "ready" -> TextButton(onClick = {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
-                    else mic.launch(Manifest.permission.RECORD_AUDIO)
+                    else { askedAt = android.os.SystemClock.elapsedRealtime(); mic.launch(Manifest.permission.RECORD_AUDIO) }
                 }) { Text("להתחיל") }
                 state == "recording" -> TextButton(enabled = elapsed >= MIN_SECONDS, onClick = { stop = true }) { Text("סיימתי") }
             }
@@ -402,27 +534,36 @@ fun VoiceRecordDialog(onDone: () -> Unit) {
     )
 }
 
-/** Records the microphone into `pcm` (16kHz) for up to RECORD_SECONDS, with
- *  the processing the phone applies to calls, so it sounds like a call. */
-@SuppressLint("MissingPermission")  // checked before recording starts
-private fun record(pcm: PcmFile, onProgress: (Float, Float) -> Unit, shouldStop: () -> Boolean) {
-    val rate = PcmFile.RATE
-    val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-    val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate))
-    check(rec.state == AudioRecord.STATE_INITIALIZED) { "microphone not available" }
-    val buf = ShortArray(rate / 10)
-    try {
-        rec.startRecording()
-        while (pcm.size < RECORD_SECONDS * rate && !shouldStop()) {
-            val n = rec.read(buf, 0, buf.size)
-            if (n <= 0) continue
-            val samples = FloatArray(n) { buf[it] / 32768f }
-            pcm.append(samples)
-            val rms = sqrt(samples.sumOf { it.toDouble() * it } / n).toFloat()
-            onProgress(pcm.seconds.toFloat(), (rms * 6).coerceAtMost(1f))
-        }
-    } finally {
-        rec.stop()
-        rec.release()
+/**
+ * The calendar events go into, unless a person's or group's own says
+ * otherwise (their settings, "להוסיף אירועים ליומן"): the one picked last.
+ */
+@Composable
+private fun CalendarDefault() {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    var picking by remember { mutableStateOf(false) }
+    var chosen by remember { mutableStateOf(io.github.tpinchasi.perfectspouse.CalendarSync.defaultCalendar(context)) }
+    val cal = remember(chosen) { io.github.tpinchasi.perfectspouse.CalendarSync.calendar(context, chosen) }
+    val ask = rememberCalendarAccess { ok -> if (ok) picking = true else nav.tell("בלי גישה ליומן אי אפשר להוסיף אליו. אפשר לאפשר אותה בהגדרות הטלפון.") }
+    ListItem(
+        headlineContent = { Text("היומן לאירועים") },
+        supportingContent = {
+            Text(
+                (cal?.let { "אירועים נכנסים ל" + calendarName(it) + "." } ?: "עוד לא נבחר יומן.") +
+                    " מה נכנס ליומן — בהגדרות של כל אדם או קבוצה (״להוסיף אירועים ליומן״), ואפשר לבחור שם יומן אחר לכל אחד. " +
+                    "מה שנוסף מתעדכן ונמחק ביומן כשהאירוע משתנה כאן.",
+            )
+        },
+        trailingContent = { TextButton(onClick = ask) { Text(if (cal == null) "לבחור" else "לשנות") } },
+    )
+    if (picking) CalendarPicker(chosen, onDismiss = { picking = false }) { c ->
+        io.github.tpinchasi.perfectspouse.CalendarSync.setDefault(context, c.id)
+        chosen = c.id
+        picking = false
     }
 }
+
+/** "בלי התראה מוקדמת", "15 דק׳ לפני", "שעה לפני". */
+private fun leadOptions(minutes: List<Int>): List<Pair<Int, String>> =
+    minutes.map { it to if (it <= 0) "בלי התראה מוקדמת" else io.github.tpinchasi.perfectspouse.Reminders.leadText(it) + " לפני" }

@@ -69,10 +69,10 @@ class ChatSummaryJob : JobService() {
                 .setSmallIcon(R.drawable.ic_notification)
                 .setColor(context.getColor(R.color.launcher_bg))
                 .setContentTitle("הודעות חדשות · " + Dates.bidi(chat))
-                .setContentText("לגעת כדי לסכם.")
+                .setContentText("ללחוץ כדי לסכם.")
                 .setAutoCancel(true)
                 .setContentIntent(PendingIntent.getActivity(context, chat.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE))
-                .addAction(Notification.Action.Builder(null, "לאשר עבודה ברקע", Health.batteryIntent(context)).build())
+                .addAction(Notification.Action.Builder(null, "לאפשר עבודה ברקע", Health.batteryIntent(context)).build())
                 .build()
             context.getSystemService(NotificationManager::class.java).notify(3_000_000 + (chat.hashCode() and 0xFFFF), n)
         }
@@ -81,7 +81,7 @@ class ChatSummaryJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val chat = params.extras.getString(EXTRA_CHAT) ?: return false
         val s = Settings.load(this)
-        if (chat !in s.autoContacts && !(s.smsReminders && chat !in s.ignoredSenders && Chats.load(this, chat)?.service == true)) return false
+        if (chat !in s.autoContacts && !(s.serviceReminders && chat !in s.ignoredSenders && Chats.load(this, chat)?.service == true)) return false
         try {
             TranscribeService.chat(this, chat, auto = true)
         } catch (e: Exception) {

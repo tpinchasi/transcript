@@ -15,12 +15,16 @@ object LlamaLib {
 
     @JvmStatic private external fun nativeInit()
     @JvmStatic external fun nativeLoad(modelPath: String): Long
+    /** Like [nativeLoad], with only the first `copyLayers` layers' weights
+     *  copied into the CPU's own layout; the rest are read from the mapped
+     *  file, which Android can drop rather than kill other apps. */
+    @JvmStatic external fun nativeLoadCopying(modelPath: String, copyLayers: Int): Long
     @JvmStatic external fun nativeFree(handle: Long)
     @JvmStatic external fun nativeCancel(handle: Long)
     @JvmStatic external fun nativeCountTokens(handle: Long, text: ByteArray): Int
-    /** From now on, [nativeChat]'s replies on `handle` have no letters but
-     *  Hebrew and Latin (the tokens with others are ruled out); not
-     *  [nativeChatImage]'s. Off by default. */
+    /** From now on, [nativeChat]'s and [nativeChatImage]'s replies on
+     *  `handle` have no letters but Hebrew and Latin (the tokens with others
+     *  are ruled out). Off by default. */
     @JvmStatic external fun nativeSetHebrewOnly(handle: Long, on: Boolean)
 
     /** Loads the model's vision part (mmproj) for [nativeChatImage]. */

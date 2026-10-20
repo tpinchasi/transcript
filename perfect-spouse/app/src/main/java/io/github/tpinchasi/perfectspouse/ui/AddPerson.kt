@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Forum
@@ -55,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.tpinchasi.perfectspouse.Chats
 import io.github.tpinchasi.perfectspouse.Dates
+import io.github.tpinchasi.perfectspouse.Kinds
 import io.github.tpinchasi.perfectspouse.People
 import io.github.tpinchasi.perfectspouse.Profiles
 import io.github.tpinchasi.perfectspouse.Settings
@@ -62,19 +65,12 @@ import io.github.tpinchasi.perfectspouse.WhatsAppLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Chosen relationship → what goes into the person's "who are they" (ContactProfile.about). */
-val RELATIONSHIPS = listOf(
-    "אשתי" to "אשתי", "בעלי" to "בעלי", "בת הזוג שלי" to "בת הזוג שלי", "בן הזוג שלי" to "בן הזוג שלי",
-    "אמא" to "אמא שלי", "אבא" to "אבא שלי", "הבת שלי" to "הבת שלי", "הבן שלי" to "הבן שלי",
-    "חבר" to "חבר קרוב", "חברה" to "חברה קרובה", "עמית/ה לעבודה" to "מישהו מהעבודה",
-)
-
 /** What someone is to the user, under their name: the chip chosen; or, in
  *  the user's own words, what "who are they" (ContactProfile.about, which
  *  starts as those words) says now — edited there, the name's line kept the
  *  words it was added with ("הכיתה של זוהר" for אריאל's class, 14.10.2026). */
 fun shownRelationship(p: io.github.tpinchasi.perfectspouse.ContactProfile): String =
-    if (p.relationship.isEmpty() || p.about.isBlank() || RELATIONSHIPS.any { it.first == p.relationship }) p.relationship
+    if (p.relationship.isEmpty() || p.about.isBlank() || io.github.tpinchasi.perfectspouse.Kinds.of(p.relationship) != null) p.relationship
     else p.about.lineSequence().first().trim()
 
 /** Follows `name` (calls, WhatsApp and SMS), with their number if picked
@@ -111,32 +107,37 @@ fun rememberContactPicker(onPicked: (name: String, phone: String?) -> Unit): () 
     return { launcher.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
 }
 
-/** "מי X בשבילך?": chips, or one's own words. */
+/** "מי X בשבילך?" (a group: "איזו קבוצה זו?"): a kind, which sets their
+ *  settings by default (Kinds), or one's own words. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RelationshipSheet(name: String, onDone: () -> Unit) {
     val context = LocalContext.current
+    val group = remember(name) { Chats.isGroup(context, name) }
     var other by remember { mutableStateOf<String?>(null) }
-    fun choose(relationship: String, about: String) {
-        setRelationship(context, name, relationship, about)
-        onDone()
-    }
-    ModalBottomSheet(onDismissRequest = onDone) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("מי ${Dates.bidi(name)} בשבילך?", style = MaterialTheme.typography.titleLarge)
-            Text("זה עוזר לנו להבין מי ביקש מה.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Open all the way: half open, "לדלג" was below the screen's edge (17.10.2026).
+    ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(if (group) "איזו קבוצה זו?" else "מי ${Dates.bidi(name)} בשבילך?", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "לפי זה נגדיר מה לסכם, על מה להזכיר ומתי להתריע. אפשר לשנות הכול בהגדרות של ${Dates.bidi(name)}.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RELATIONSHIPS.forEach { (label, about) ->
-                    FilterChip(selected = false, onClick = { choose(label, about) }, label = { Text(label) })
+                (if (group) Kinds.GROUPS else Kinds.PEOPLE).forEach { k ->
+                    FilterChip(selected = false, onClick = {
+                        Profiles.save(context, name, Kinds.apply(Profiles.load(context, name), k))
+                        onDone()
+                    }, label = { Text(k.label) })
                 }
                 FilterChip(selected = other != null, onClick = { other = "" }, label = { Text("אחר…") })
             }
             other?.let { text ->
                 OutlinedTextField(
                     text, { other = it }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("במילים שלך") }, placeholder = { Text("למשל: השכנה, מנהלת הגן") },
+                    label = { Text("במילים שלך") }, placeholder = { Text(if (group) "למשל: ועד הגן" else "למשל: השכנה, מנהלת הגן") },
                 )
-                Button(enabled = text.isNotBlank(), onClick = { choose(text.trim(), text.trim()) }) { Text("לשמור") }
+                Button(enabled = text.isNotBlank(), onClick = { setRelationship(context, name, text.trim(), text.trim()); onDone() }) { Text("שמירה") }
             }
             TextButton(onClick = onDone) { Text("לדלג") }
         }
@@ -178,6 +179,10 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (name: String, person: Boolea
     val smsSenders by loaded(Unit, emptyList<Pair<String, Boolean>>()) {
         Chats.smsSeen(context).filter { settings.contactFor(it.first) == null }.take(8)
     }
+    val emailSenders by loaded(Unit, emptyList<String>()) {
+        Chats.emailSeen(context).filter { settings.contactFor(it) == null }.take(8)
+    }
+    var byEmailName by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             Text("להוסיף", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
@@ -232,6 +237,24 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (name: String, person: Boolea
                     )
                 }
             }
+            // Email: by the sender's name, as Gmail shows it (its notifications have no address).
+            SubHeader("ממיילים")
+            emailSenders.forEach { name ->
+                ListItem(
+                    headlineContent = { Text(name) },
+                    supportingContent = { Text("מייל לאחרונה") },
+                    leadingContent = { Icon(Icons.Default.Email, null) },
+                    modifier = Modifier.clickableRow { follow(context, name); onAdded(name, true) },
+                    colors = SHEET_ROW,
+                )
+            }
+            ListItem(
+                headlineContent = { Text("לפי שם השולח") },
+                supportingContent = { Text("כמו שהוא מופיע ב-Gmail") },
+                leadingContent = { Icon(Icons.Default.Email, null) },
+                modifier = Modifier.clickableRow { byEmailName = true },
+                colors = SHEET_ROW,
+            )
             SubHeader("קבוצת וואטסאפ")
             groups.forEach { name ->
                 ListItem(
@@ -250,6 +273,36 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (name: String, person: Boolea
             Spacer(Modifier.height(8.dp))
         }
     }
+    if (byEmailName) EmailSenderDialog(onDismiss = { byEmailName = false }) { name ->
+        byEmailName = false
+        follow(context, name)
+        onAdded(name, true)
+    }
+}
+
+/** Following someone by the name their emails come from: Gmail's
+ *  notifications show the name, not the address. */
+@Composable
+private fun EmailSenderDialog(onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("לעקוב אחרי מיילים") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "השם של השולח, בדיוק כמו שהוא מופיע ב-Gmail. מיילים ממנו יסוכמו כמו הודעות, ויגיעו מכאן והלאה.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("שם השולח") }, placeholder = { Text("למשל: בית ספר אורט") },
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onDone(name.trim()) }, enabled = name.isNotBlank()) { Text("להוסיף") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
+    )
 }
 
 /**

@@ -1,5 +1,6 @@
 package io.github.tpinchasi.perfectspouse.ui
 
+import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +23,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -65,9 +65,9 @@ private const val CODE_MS = 150_000L
 
 /**
  * Linking WhatsApp as a linked device (WhatsAppLink): what it gives and what
- * it means, the user's number, then the code to type in WhatsApp. WhatsApp
- * shows a notification that leads to where the code goes; done once it's
- * typed. `chooseFirst` (first-run setup): asks first whether to read WhatsApp
+ * it means, the user's number, then the code to type in WhatsApp, with the
+ * way there in WhatsApp's own words (WhatsApp may also show a notification
+ * that leads there); done once it's typed. `chooseFirst` (first-run setup): asks first whether to read WhatsApp
  * from its notifications or directly; from "לתקן" and Settings, directly was
  * chosen already.
  */
@@ -84,6 +84,7 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
     var asking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var noWhatsApp by remember { mutableStateOf(false) }
     val linkedNow by WhatsAppLink.linkedNow.collectAsState()
     val pairError by WhatsAppLink.pairError.collectAsState()
     val problem = remember { WhatsAppLink.problem(context) }
@@ -142,7 +143,8 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
                 val failed = left <= 0 || pairError != null
                 Text("להקליד את הקוד בוואטסאפ", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "הקוד הוא לוואטסאפ של ${Dates.bidi(WhatsAppLink.display(codeFor))}, ועובד רק שם. אם זה לא המספר של הוואטסאפ שלך — ״לשנות את המספר״ למטה.",
+                    "הקוד מחבר את הוואטסאפ של ${Dates.bidi(WhatsAppLink.display(codeFor))}, ומקלידים אותו בוואטסאפ בטלפון הזה. " +
+                        "אם זה לא המספר שלך בוואטסאפ — ״לשנות את המספר״ למטה.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -152,34 +154,39 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
                         color = if (failed) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary,
                     )
                 }
-                Text(
-                    "בוואטסאפ: ⋮ ← מכשירים מקושרים ← קישור מכשיר ← ״קישור באמצעות מספר טלפון״, ולהקליד את הקוד. " +
-                        "לפעמים וואטסאפ גם שולח התראה שמובילה לשם.",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
                 if (failed) {
                     Text(
                         when {
                             pairError == WhatsAppLink.DROPPED -> "וואטסאפ סגר את החיבור לפני שהקוד הוקלד."
-                            pairError != null -> "הקישור לא הצליח ($pairError)."
+                            pairError != null -> "החיבור לא הצליח ($pairError)."
                             else -> "הקוד כבר לא בתוקף."
                         },
                         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
                     )
                     Button(onClick = ::ask, enabled = !asking, modifier = Modifier.fillMaxWidth()) { Text(if (asking) "מבקשים קוד…" else "קוד חדש") }
                 } else {
+                    Button(onClick = {
+                        clipboard.setText(AnnotatedString(code!!.replace("-", "")))
+                        noWhatsApp = !openWhatsApp(context)
+                    }, Modifier.fillMaxWidth()) { Text("להעתיק את הקוד ולפתוח את וואטסאפ") }
+                    if (noWhatsApp) Text(
+                        "לא מצאנו את וואטסאפ בטלפון הזה. הקוד הועתק: אפשר לפתוח את וואטסאפ לבד.",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("בוואטסאפ:", style = MaterialTheme.typography.titleSmall)
+                            PAIR_STEPS.forEachIndexed { i, step -> Text("${i + 1}. $step", style = MaterialTheme.typography.bodyLarge) }
+                            Text(
+                                "אם וואטסאפ מציג התראה ״יש להזין קוד כדי לקשר מכשיר חדש״, אפשר ללחוץ עליה במקום שלבים 1 ו-2.",
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(12.dp))
                         Text("מחכים לוואטסאפ… הקוד בתוקף עוד ${left / 60}:${"%02d".format(left % 60)}", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { clipboard.setText(AnnotatedString(code!!.replace("-", ""))) }) { Text("להעתיק את הקוד") }
-                        OutlinedButton(onClick = {
-                            context.packageManager.getLaunchIntentForPackage("com.whatsapp")?.let {
-                                runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                            }
-                        }) { Text("לפתוח את וואטסאפ") }
                     }
                 }
                 TextButton(onClick = { code = null }, Modifier.align(Alignment.CenterHorizontally)) { Text("לשנות את המספר") }
@@ -225,6 +232,20 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
             }
         }
     }
+}
+
+/** Where the code goes, in WhatsApp's own words (Hebrew WhatsApp 2.26). */
+private val PAIR_STEPS = listOf(
+    "⋮ למעלה ← ״מכשירים מקושרים״ ← ״קישור מכשיר״. וואטסאפ יבקש לפתוח את נעילת הטלפון.",
+    "במסך הסריקה שנפתח, למטה: ״קישור באמצעות מספר הטלפון במקום זאת״.",
+    "להדביק את הקוד (לחיצה ארוכה ← הדבקה) או להקליד אותו, ולחזור לכאן.",
+)
+
+/** Opens WhatsApp (or WhatsApp Business); false if neither is installed. */
+private fun openWhatsApp(context: Context): Boolean {
+    val intent = listOf("com.whatsapp", "com.whatsapp.w4b").firstNotNullOfOrNull { context.packageManager.getLaunchIntentForPackage(it) }
+        ?: return false
+    return runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
 }
 
 private const val NOTIFICATIONS = "בלי חיבור לוואטסאפ. נשמר מה שמופיע כהתראה בטלפון — חסרים מה שענית, צ׳אטים מושתקים " +
