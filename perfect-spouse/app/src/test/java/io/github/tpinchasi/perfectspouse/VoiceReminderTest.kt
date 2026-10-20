@@ -120,4 +120,35 @@ class VoiceReminderTest {
         assertEquals(0, VoiceReminder.window(25 * 16000))
         assertEquals(0, VoiceReminder.window(60 * 16000))
     }
+
+    @Test
+    fun theModelsOwnNowIsNoTime() {
+        val now = java.time.ZonedDateTime.of(2026, 10, 19, 17, 52, 0, 0, zone)
+        // No time said: what it wrote, "now", is dropped (it showed as overdue).
+        val d = VoiceReminder.parse("מה: להתקשר לרופא השיניים\nמתי: 2026-10-19 17:52\nמי: 0", people, "להתקשר לרופא השיניים לקבוע תור לנועה", zone, now)
+        assertEquals(null, d.due)
+        assertEquals(false, d.timed)
+        // Said: kept.
+        val soon = VoiceReminder.parse("מה: להוציא את העוגה\nמתי: 2026-10-19 17:53\nמי: 0", people, "בעוד דקה להוציא את העוגה", zone, now)
+        assertEquals(now.plusMinutes(1).toInstant().toEpochMilli(), soon.due)
+        // Later today: kept.
+        val later = VoiceReminder.parse("מה: להתקשר לאמא\nמתי: 2026-10-19 20:00\nמי: אמא", people, "היום בשמונה להתקשר לאמא", zone, now)
+        assertEquals(now.withHour(20).withMinute(0).toInstant().toEpochMilli(), later.due)
+    }
+
+    @Test
+    fun theModelSaysTaskOrEvent() {
+        val e = VoiceReminder.parse("סוג: אירוע\nמה: אסיפת הורים\nמתי: 2027-03-16 19:00\nמי: 0", people, "ביום שלישי בשבע אסיפת הורים", zone)
+        assertEquals(true, e.event)
+        assertEquals("אסיפת הורים", e.what)
+        val t = VoiceReminder.parse("**סוג:** משימה\n**מה:** לקבוע תור לרופא\n**מתי:** 0\n**מי:** 0", people, "לקבוע תור לרופא", zone)
+        assertEquals(false, t.event)
+        // Without headings, the kind first.
+        val bare = VoiceReminder.parse("אירוע\nיום הולדת לדנה\n2027-03-19\n0", people, "יום ההולדת של דנה בשישי", zone)
+        assertEquals(true, bare.event)
+        assertEquals("יום הולדת לדנה", bare.what)
+        // Not said: null, and a repeating one is a task.
+        assertEquals(null, VoiceReminder.parse("מה: לקנות לחם\nמתי: 0\nמי: 0", people, "לקנות לחם", zone).event)
+        assertEquals(false, VoiceReminder.parse("סוג: אירוע\nמה: חוג\nמתי: 2027-03-16 17:00\nמי: 0", people, "כל יום שלישי בחמש חוג", zone).event)
+    }
 }

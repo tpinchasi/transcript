@@ -86,6 +86,10 @@ private data class SoonData(
     val cutCalls: List<CutCalls.Call> = emptyList(),
     /** Invitations to sharing groups, in messages (chat → invitation). */
     val invites: List<Pair<String, io.github.tpinchasi.perfectspouse.Sharing.Invite>> = emptyList(),
+    /** Sharing groups their owners closed, waiting for the user's choice. */
+    val closedGroups: List<io.github.tpinchasi.perfectspouse.Sharing.Group> = emptyList(),
+    /** What sharing groups' rules suggest, waiting for a yes: (group, how many). */
+    val suggested: List<Pair<String, Int>> = emptyList(),
     val tourSeen: Boolean = true,
     val loaded: Boolean = false,
 )
@@ -130,6 +134,10 @@ private fun load(context: android.content.Context): SoonData {
         tourSeen = context.getSharedPreferences("onboarding", 0).getBoolean("tourSeen", false),
         cutCalls = runCatching { CutCalls.offered(context) }.getOrDefault(emptyList()),
         invites = runCatching { io.github.tpinchasi.perfectspouse.Sharing.pendingInvites(context) }.getOrDefault(emptyList()),
+        closedGroups = runCatching { io.github.tpinchasi.perfectspouse.Sharing.groups(context).filter { it.closed } }.getOrDefault(emptyList()),
+        suggested = runCatching {
+            io.github.tpinchasi.perfectspouse.Sharing.groups(context).map { it.name to io.github.tpinchasi.perfectspouse.Sharing.suggestions(context, it.id).size }.filter { it.second > 0 }
+        }.getOrDefault(emptyList()),
         loaded = true,
     )
 }
@@ -179,6 +187,8 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
     var recordVoice by remember { mutableStateOf(false) }
     var cutOpen by remember { mutableStateOf(false) }
     var joining by remember { mutableStateOf<io.github.tpinchasi.perfectspouse.Sharing.Invite?>(null) }
+    var suggesting by remember { mutableStateOf(false) }
+    var settling by remember { mutableStateOf<io.github.tpinchasi.perfectspouse.Sharing.Group?>(null) }
     // On their way already: not offered.
     val cutCalls = data.cutCalls.filter { it.recording.id !in queue && running?.recordingId != it.recording.id }
     val first = data.loaded && data.people == 0
@@ -236,6 +246,24 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
                     "להצטרף", { joining = invite }, Modifier.padding(horizontal = 20.dp),
                 )
             }
+        }
+        // A sharing group its owner closed: what to do with what came from it.
+        data.closedGroups.firstOrNull()?.let { g ->
+            item {
+                QuietLine(
+                    "״${g.name}״ נסגרה" + (if (g.closedBy.isNotBlank()) " על ידי ${Dates.bidi(g.closedBy)}" else ""),
+                    "לבחור", { settling = g }, Modifier.padding(horizontal = 20.dp),
+                )
+            }
+        }
+        // What a sharing group's rule found: shared only with a yes (SuggestionsSheet).
+        if (data.suggested.isNotEmpty()) item {
+            val n = data.suggested.sumOf { it.second }
+            QuietLine(
+                Dates.plural(n, "משימה או אירוע אחד מתאים לשיתוף", "2 משימות ואירועים מתאימים לשיתוף", "{n} משימות ואירועים מתאימים לשיתוף") +
+                    (data.suggested.singleOrNull()?.let { " עם ״${it.first}״" } ?: ""),
+                "לבחור", { suggesting = true }, Modifier.padding(horizontal = 20.dp),
+            )
         }
         if (cutCalls.isNotEmpty()) item {
             QuietLine(
@@ -313,6 +341,8 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
     sheet?.let { ReminderSheet(it, onDismiss = { sheet = null }) }
     if (recordVoice) VoiceRecordDialog { recordVoice = false }
     joining?.let { JoinSheet(it) { joining = null; Jobs.changes.value++ } }
+    if (suggesting) SuggestionsSheet(null) { suggesting = false; Jobs.changes.value++ }
+    settling?.let { ClosedGroupDialog(it) { settling = null; Jobs.changes.value++ } }
     if (cutOpen) WholeCallsDialog(cutCalls, onDismiss = { cutOpen = false }) {
         CutCalls.setAside(context, cutCalls)
         Jobs.changes.value++

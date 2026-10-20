@@ -1754,6 +1754,18 @@ object Chats {
     /** An event with no reminders at all, or with them again. */
     fun setQuiet(context: Context, name: String, task: ChatTask, quiet: Boolean) = editTask(context, name, task) { it.copy(quiet = quiet) }
 
+    /**
+     * A task made an event, or the other way (asked for, 20.10.2026: what
+     * the model decided, the user can change). A task becomes an event at its
+     * time (`at`, when it had none); an event becomes a task rung at its time.
+     * The reminders follow; tasks that went with the event stay, on their own.
+     */
+    fun toEvent(context: Context, name: String, task: ChatTask, at: Long = task.due ?: 0, timed: Boolean = task.timed || task.due != null) =
+        editTask(context, name, task) { it.copy(at = at, timed = timed, due = eventReminder(at, timed), repeat = null, lead = null) }
+
+    fun toTask(context: Context, name: String, task: ChatTask) =
+        editTask(context, name, task) { it.copy(due = it.at ?: it.due, timed = it.timed, at = null, lead = null, quiet = false) }
+
     /** One task changed by `edit`, its alarms following. */
     private fun editTask(context: Context, name: String, task: ChatTask, edit: (ChatTask) -> ChatTask) {
         var before = emptyList<ChatTask>()

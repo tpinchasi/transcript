@@ -1218,10 +1218,8 @@ partner, the family — kept in step both ways, with no server of ours.
   not sensitive); a member's, for the sheets.
 - **What's shared:** what the user picks — "לשתף עם…" on a task or an
   event's sheet, the shopping list's share button, a list's menu, or by
-  voice ("…ושתף עם הבית", `Sharing.said`) — and what a group's rule takes
-  ("מה משותף מעצמו", in the user's words): new tasks and events from
-  summaries are put to the summary model with the groups' rules
-  (`Sharing.assign`). What others share comes in as the group's tasks (the
+  voice ("…ושתף עם הבית", `Sharing.said`) — and what the user accepts of
+  what a group's rule suggests (below). What others share comes in as the group's tasks (the
   chat "<name> · משותף", not listed among the people; its rows say who
   added them), into the shopping list, or into a list of the same name.
 - **Syncing** (`Sharing.sync`): after a change to a task, a list or the
@@ -1231,21 +1229,42 @@ partner, the family — kept in step both ways, with no server of ours.
   the sheet's, but done stays done; deleted anywhere, or no longer shared,
   deleted everywhere. Without push from a server, a change takes up to a
   quarter of an hour to show on the other phone, unless it's opened.
-- **Joining:** the owner's "להזמין" opens the sheet to anyone with its link
-  for two days and shows a QR code and the link (`Sharing.inviteLink`:
-  `tpinchasi.github.io/join/#g=…&n=…&f=…`). The other phone scans it
-  ("להצטרף בסריקה", Google Play services' scanner, no camera permission),
-  opens the link (an app link: the site's `.well-known/assetlinks.json`), or
-  sees it in a message from someone followed ("…הזמין/ה אותך · להצטרף" on
-  בקרוב). Joining writes the member into the sheet; the owner's next sync
-  shares the sheet with that account (no email from Google), and closes the
-  link once its two days are up.
+- **The rule only suggests** (20.10.2026: "מה משותף מעצמו", in the user's
+  words). New tasks and events from summaries (`Sharing.assign`), and what's
+  already saved when a rule is set or changed (`Sharing.checkRules`, once per
+  rule, finished on the next start if cut short), are put to the summary
+  model, one group at a time, yes or no for each (`Sharing.rulePrompt`, at
+  temperature 0). What it takes is offered — "לשתף עם ״הבית״" on the
+  summary's notification (`SharingReceiver`), a line on בקרוב and on the
+  group's page, opening a ticked list (`SuggestionsSheet`) — and shared only
+  on a yes; what's unticked isn't offered again (`declined:<id>`). Why: the
+  first prompt (the groups' numbers per item) shared every item with one
+  group, whatever the rule; yes or no, in shuffled batches of ten, still got
+  about 1 in 8 wrong each way (gemma 4 E4B, 19–20.10.2026).
+- **Inviting is by Google address** (20.10.2026). "להזמין" lists the people
+  followed, each with their address (`ContactProfile.email`: picked from
+  the contact card with Android's email picker — with no contacts
+  permission, a picked card shows the app nothing but its name — or typed,
+  in their settings or right there, where a missing one is required), and
+  another address. The sheet is shared with exactly those accounts (no
+  email from Google); then a QR code and a link (`Sharing.inviteLink`:
+  `tpinchasi.github.io/join/#g=…&n=…&f=…`), which only tell the other app
+  which sheet. The other phone scans it ("להצטרף בסריקה", Google Play
+  services' scanner, no camera permission), opens the link (an app link:
+  the site's `.well-known/assetlinks.json`), or sees it in a message from
+  someone followed ("…הזמין/ה אותך · להצטרף" on בקרוב). Joining with an
+  account that wasn't invited says which account, to send the inviter.
+  Until then (0.9.9) "להזמין" opened the sheet to anyone with the link for
+  two days; the owner's sync now closes any link access still open.
 - **Leaving** deletes what came from the group here; the owner's "למחוק את
   הקבוצה" moves the sheet to Drive's trash.
 - **Tried:** the merge, rows, invitations, the rule's answer and "שתף עם"
   by unit tests; the screens on the emulator (no Google account there: the
   join stops at Google's sign-in, and a sync says Google must be approved
-  again, with "לאשר את Google"). Not yet: two phones with two accounts.
+  again, with "לאשר את Google"); two phones with two accounts by the user
+  (0.9.9, 19.10.2026). The rule's suggestions, the address picked from a
+  contact and the invite's screens on the emulator (20.10.2026); inviting by
+  address on two phones, not yet.
 
 ## Events and tasks, notified differently
 

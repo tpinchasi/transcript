@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.EventBusy
@@ -238,6 +239,7 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
     val lead = t.lead ?: if (t.event) settings.eventLeadMinutes else settings.taskLeadMinutes
     var repeating by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
+    var converting by remember { mutableStateOf(false) }
     val inCalendar = remember { CalendarSync.isIn(context, item.person, t) }
     val rule = io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeat)
     val suggested = io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeatSuggested)
@@ -333,6 +335,25 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                     Action(Icons.Default.Group, if (with.isEmpty()) "לשתף עם…" else "משותף עם " + with.joinToString(", ") { "״${it.name}״" } + " · לשנות") { sharingTask = true }
                 }
                 Action(Icons.Default.EditCalendar, "לשנות מועד") { picking = true }
+                // What the model made it, the user changes (20.10.2026): an event rung as a task at its
+                // time; a task an event at its time, or at one picked when it has none.
+                if (!t.done && !t.cancelled) Action(
+                    if (t.event) Icons.Default.TaskAlt else Icons.Default.Event, if (t.event) "להפוך למשימה" else "להפוך לאירוע",
+                ) {
+                    when {
+                        t.event -> {
+                            Chats.toTask(context, item.person, t)
+                            nav.tell("עכשיו זו משימה: " + t.what) { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
+                            changed()
+                        }
+                        t.due != null -> {
+                            Chats.toEvent(context, item.person, t)
+                            nav.tell("עכשיו זה אירוע: " + t.what + " · " + Dates.dayAndTime(t.due)) { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
+                            changed()
+                        }
+                        else -> converting = true
+                    }
+                }
                 if (!t.event && !t.done) Action(Icons.Default.Repeat, rule?.let { "חוזר " + it.text + " · לשנות" } ?: "לחזור על התזכורת") { repeating = true }
                 // In the calendar: it follows the event (CalendarSync); taken out, it isn't added again.
                 if (t.event && t.at != null && inCalendar) Action(Icons.Default.EventBusy, "להסיר מהיומן") {
@@ -390,6 +411,15 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
         }
     }
     if (sharingTask) ShareWithSheet(io.github.tpinchasi.perfectspouse.Sharing.taskRef(item.person, t.id), t.what) { sharingTask = false; onDismiss() }
+    // A task with no time made an event: when?
+    if (converting) {
+        DueTimePicker(null, onDismiss = { converting = false }) { at ->
+            converting = false
+            Chats.toEvent(context, item.person, t, at, timed = true)
+            nav.tell("עכשיו זה אירוע: " + t.what + " · " + Dates.dayAndTime(at)) { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
+            changed()
+        }
+    }
     if (picking) {
         DueTimePicker(t.at ?: t.due, onDismiss = { picking = false }) { at ->
             picking = false

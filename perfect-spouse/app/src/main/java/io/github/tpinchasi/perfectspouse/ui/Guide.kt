@@ -156,6 +156,7 @@ fun personTour(name: String, group: Boolean): List<GuideStep> = listOfNotNull(
     GuideStep("על מה להזכיר לך", "על מה כן ועל מה לא להזכיר. בלי כלום — על כל מה שביקשו ממך.", "person:remind"),
     if (!group) GuideStep("רשימת קניות", "מה שיבקשו ממך לקנות ייכנס לרשימת הקניות, ולא לתזכורות.", "person:shopping") else null,
     GuideStep("יומן", "האירועים שלהם ייכנסו ליומן שתבחר, ויתעדכנו איתנו.", "person:calendar"),
+    if (!group) GuideStep("כתובת Google", "כדי להזמין אותם לקבוצת שיתוף. בוחרים מכרטיס איש הקשר, או מקלידים.", "person:email") else null,
     if (group) GuideStep("להסתיר התראות", "ההודעות נשמרות ומסוכמות, וההתראות שלהן לא מציפות את הטלפון.", "person:quiet") else null,
     if (group) GuideStep("הקבוצה קשורה ל…", "לקשר לילד או לבן משפחה: כך נדע שמה שנאמר שם נוגע אליו.", "person:family") else null,
     GuideStep("להביא הודעות קודמות", "שיחות והודעות מלפני שהוספת אותם, כדי לסכם גם אותן.", "person:catchup"),

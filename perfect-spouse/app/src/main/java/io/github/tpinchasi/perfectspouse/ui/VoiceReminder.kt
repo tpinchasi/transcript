@@ -71,7 +71,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private enum class Stage { RECORDING, WRITING, READING, CHOOSE, TASK, WHEN, ASK_TASKS, CONFIRM_LIST, FAILED, NO_MIC }
+private enum class Stage { RECORDING, WRITING, READING, WHEN, CONFIRM_LIST, FAILED, NO_MIC }
 
 /** Nothing to lose: a tap beside the sheet may close it. */
 private val CLOSABLE = setOf(Stage.FAILED, Stage.NO_MIC)
@@ -86,13 +86,13 @@ private enum class Kind { TASK, EVENT }
 /**
  * The voice button (the designer's, 17.10.2026). It records what the user
  * says, writes it down and reads it (VoiceReminder); then:
- *  - from בקרוב: while listening, "מה ליצור?" — a task or an event, if
- *    the user picks; a day and a time said: saved at once (a task rung
- *    then, and before; or the event), with "לבטל"; else a task, shown once
- *    more with "להזכיר לך?" (no reminder unless one is picked), or an event
- *    ("מתי?"); if not picked, "איך לשמור את זה?" first;
- *  - from משימות (`fromTasks`): no date said, a task at once; a date said:
- *    a task then, an event, or a task without it?
+ *  - a task or an event: picked while listening ("מה ליצור?"), else the
+ *    summary model's reading (VoiceReminder.prompt explains the two); not
+ *    asked (20.10.2026: as little to do as possible), and changed from the
+ *    item's sheet ("להפוך לאירוע", "להפוך למשימה"). A task is saved at
+ *    once, rung at what was said or waiting in משימות; an event with its
+ *    day, or "מתי?" first. Then "לבטל". Listening stops by itself once the
+ *    user stops talking (EndOfSpeech), or with "סיימתי".
  * Also from the home screen's widget (VoiceReminderWidget), recording at
  * once. `list`: from the shopping list: what's said is things to buy;
  * elsewhere too, if it says so ("תוסיף לרשימה חלב").
@@ -160,8 +160,17 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                     val file = File(context.cacheDir, "voice-reminder.pcm").apply { delete() }
                     try {
                         PcmFile(file).use { pcm ->
+                            // Done talking: it stops by itself (or "סיימתי").
+                            val end = io.github.tpinchasi.perfectspouse.EndOfSpeech()
+                            var last = 0f
                             Mic.record(
-                                pcm, VoiceReminder.MAX_SECONDS, onProgress = { s, l -> elapsed = s; level = l }, shouldStop = { stop },
+                                pcm, VoiceReminder.MAX_SECONDS,
+                                onProgress = { s, l ->
+                                    elapsed = s; level = l
+                                    if (end.heard(l, ((s - last) * 1000).toLong())) stop = true
+                                    last = s
+                                },
+                                shouldStop = { stop },
                                 source = MediaRecorder.AudioSource.VOICE_RECOGNITION,
                             )
                             if (gone) return@runCatching null
@@ -191,15 +200,13 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                 draft = d
                 what = d.what
                 due = d.due
-                // A day and a time said (or "כל יום שלישי ב-…"): saved then.
-                val dated = d.due != null && (d.timed || d.repeat != null)
-                stage = when {
-                    fromTasks -> if (d.due == null) { save(Kind.TASK, null); return@onSuccess } else Stage.ASK_TASKS
-                    wanted == Kind.EVENT -> if (dated) { save(Kind.EVENT, d.due, said = true); return@onSuccess } else Stage.WHEN
-                    dated -> { save(Kind.TASK, d.due, said = d.timed); return@onSuccess }
-                    wanted == Kind.TASK -> Stage.TASK
-                    else -> Stage.CHOOSE
-                }
+                // A task or an event: as picked while listening, else as the model read it — not
+                // asked (20.10.2026: as little to do as possible); it's changed from its sheet
+                // ("להפוך לאירוע", "להפוך למשימה"). A task is saved at once, rung at what was said
+                // (a day alone: that morning) or waiting in משימות; an event needs a day.
+                val kind = wanted ?: if (d.event == true) Kind.EVENT else Kind.TASK
+                if (kind == Kind.TASK || d.due != null) { save(kind, d.due, said = d.timed); return@onSuccess }
+                stage = Stage.WHEN
             }.onFailure {
                 problem = when (it.message) {
                     "short", "silent" -> "לא שמענו מה אמרת. אפשר לנסות שוב, קרוב יותר לטלפון."
@@ -253,7 +260,7 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                         when {
                             list -> "מקשיבים… למשל: ״חלב, לחם ושתי חבילות ביצים״."
                             fromTasks -> "מקשיבים… למשל: ״לקנות מתנה לדן״."
-                            else -> "מקשיבים… אפשר גם פשוט לדבר. אם תגידו יום ושעה, נזכיר בהם."
+                            else -> "מקשיבים… אם תגידו יום ושעה, נזכיר בהם. כשתסיימו לדבר, נעצור לבד."
                         },
                         level, elapsed,
                     ) { stop = true }
@@ -274,25 +281,6 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                     }
                     QuietButton("ביטול", onDone)
                 }
-                // Said without a day and a time: which is it? (VoiceChoose)
-                Stage.CHOOSE -> {
-                    Heard(what) { what = it }
-                    Text("איך לשמור את זה?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KindCard(Kind.TASK, Modifier.weight(1f)) { stage = Stage.TASK }
-                        KindCard(Kind.EVENT, Modifier.weight(1f)) { stage = Stage.WHEN }
-                    }
-                    QuietButton("ביטול", onDone)
-                }
-                // A task: once more before saving, and whether to be reminded (VoiceTaskToast).
-                Stage.TASK -> {
-                    Text("משימה חדשה", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(what, { what = it }, Modifier.fillMaxWidth(), label = { Text("מה לעשות") })
-                    Text("להזכיר לך?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    WhenChoices(due, withNone = true, onPick = { due = it }) { picking = true }
-                    PrimaryButton("שמירה", { save(Kind.TASK, due) }, enabled = what.isNotBlank())
-                    QuietButton("ביטול", onDone)
-                }
                 // An event: when? (VoiceWhen)
                 Stage.WHEN -> {
                     Text("אירוע", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -300,18 +288,6 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                     Text("מתי?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     WhenChoices(due, withNone = false, onPick = { due = it }) { picking = true }
                     PrimaryButton("שמירת אירוע", { save(Kind.EVENT, due, said = true) }, enabled = what.isNotBlank() && due != null)
-                    QuietButton("חזרה", { stage = Stage.CHOOSE })
-                }
-                // From משימות, with a date said: a task then, an event, or a task without it?
-                Stage.ASK_TASKS -> {
-                    Heard(draft?.heard ?: what) { }
-                    Text("שמענו יום ושעה. איך לשמור את זה?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val heardWhen = due?.let { whenLabel(it, week = true) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KindCard(Kind.TASK, Modifier.weight(1f), sub = heardWhen?.let { "נזכיר $it" }) { save(Kind.TASK, due, said = draft?.timed == true) }
-                        KindCard(Kind.EVENT, Modifier.weight(1f), sub = heardWhen) { save(Kind.EVENT, due, said = draft?.timed == true) }
-                    }
-                    QuietButton("משימה בלי מועד", { save(Kind.TASK, null) })
                     QuietButton("ביטול", onDone)
                 }
                 Stage.CONFIRM_LIST -> {

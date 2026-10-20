@@ -19,7 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
@@ -177,7 +177,9 @@ fun TabHeader(title: String, onSettings: (() -> Unit)?, date: Boolean = false, e
             WorkButton()
             // The help: "איך…?", every setting explained, the tours.
             if (onSettings != null) IconButton(onClick = { nav.help() }) {
-                Icon(Icons.AutoMirrored.Outlined.HelpOutline, "עזרה", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Not the auto-mirrored one: in Hebrew it showed a reversed question mark (19.10.2026).
+                @Suppress("DEPRECATION")
+                Icon(Icons.Outlined.HelpOutline, "עזרה", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             onSettings?.let { IconButton(onClick = it) { Icon(Icons.Outlined.Settings, "הגדרות", tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
         }

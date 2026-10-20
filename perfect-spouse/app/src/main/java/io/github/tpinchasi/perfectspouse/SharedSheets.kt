@@ -54,13 +54,7 @@ object SharedSheets {
     fun title(token: String, id: String): String =
         JSONObject(call("GET", "$SHEETS/$id?fields=properties.title", token, null)).getJSONObject("properties").getString("title").removePrefix("IFocus · ")
 
-    /** Anyone with the link may open and edit it, until the invited join
-     *  (Sharing.invite); not findable in search. */
-    fun openByLink(token: String, id: String) {
-        call("POST", "$DRIVE/$id/permissions?sendNotificationEmail=false", token, JSONObject().put("type", "anyone").put("role", "writer").put("allowFileDiscovery", false).toString())
-    }
-
-    /** No longer by link: only the members' accounts. */
+    /** No access by link (an invitation of before 20.10.2026 opened one): only the members' accounts. */
     fun closeLink(token: String, id: String) {
         permissions(token, id).filter { it.optString("type") == "anyone" }.forEach { p ->
             call("DELETE", "$DRIVE/$id/permissions/${p.getString("id")}", token, null)
@@ -74,6 +68,16 @@ object SharedSheets {
             call("POST", "$DRIVE/$id/permissions?sendNotificationEmail=false", token, JSONObject().put("type", "user").put("role", "writer").put("emailAddress", email).toString())
         }
     }
+
+    private const val CLOSED = "closed"
+
+    /** The group closed by its owner (Sharing.leave), for the others' apps: who, and when. */
+    fun markClosed(token: String, id: String, by: String, at: Long) =
+        batchUpdate(token, id, listOf("'$ABOUT'!A2:C2" to listOf(listOf(CLOSED, by, at.toString()))))
+
+    /** Who closed the group (Sharing.leave); null: it's open. */
+    fun closedMark(token: String, id: String): String? =
+        rows(token, id, "'$ABOUT'!A2:C2").firstOrNull()?.takeIf { it.getOrNull(0) == CLOSED }?.let { it.getOrElse(1) { "" } }
 
     /** The group ended (its owner): the sheet to Drive's trash. */
     fun trash(token: String, id: String) {

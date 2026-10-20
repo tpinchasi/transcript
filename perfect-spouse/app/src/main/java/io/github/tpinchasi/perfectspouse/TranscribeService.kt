@@ -844,9 +844,11 @@ class TranscribeService : Service() {
         // on their page and in "מה חדש".
         if (fromThis.isEmpty() && changed.isEmpty()) return
         val sms = those.all { it.sms }
+        val id = 2_000_000 + (chat.hashCode() and 0xFFFF)
+        val fromSummary = c.tasks.filter { it.source.isEmpty() && it.from >= summary.from && it.to <= summary.to }
         notifySummary(
             (if (email) "סיכום מייל · " else if (sms) "סיכום SMS · " else "סיכום וואטסאפ · ") + Dates.bidi(chat), summary.text,
-            fromThis.count { !it.event }, open, 2_000_000 + (chat.hashCode() and 0xFFFF), changed, remindAction(fromThis),
+            fromThis.count { !it.event }, open, id, changed, remindAction(fromThis), shareActions(chat, fromSummary, id),
         )
     }
 
@@ -1030,7 +1032,9 @@ class TranscribeService : Service() {
         if (Watch.saysNoNotifications(profile.remind)) return
         if (mine.isEmpty() && changed.isEmpty()) return
         val newTasks = mine.count { !it.event }
-        notifySummary("סיכום שיחה · " + Dates.bidi(person), summary.text, newTasks, openAppIntent(recording), recording.id.toInt() + 1000, changed, remindAction(mine))
+        val id = recording.id.toInt() + 1000
+        val fromCall = Chats.load(this, person)?.tasks.orEmpty().filter { it.source == source }
+        notifySummary("סיכום שיחה · " + Dates.bidi(person), summary.text, newTasks, openAppIntent(recording), id, changed, remindAction(mine), shareActions(person, fromCall, id))
     }
 
     /**
@@ -1049,10 +1053,25 @@ class TranscribeService : Service() {
         return Notification.Action.Builder(null, if (bare.size == 1) "להזכיר לי" else "להוסיף תזכורות", pi).build()
     }
 
+    /**
+     * "לשתף עם ״הבית״": of the summary's new tasks, what a sharing group's
+     * rule suggests (Sharing.suggest), shared with one tap (SharingReceiver);
+     * nothing is shared by a rule without it (20.10.2026). Two groups at most.
+     */
+    private fun shareActions(chat: String, tasks: List<ChatTask>, notificationId: Int): List<Notification.Action> =
+        Sharing.suggestedAmong(this, tasks.map { Sharing.taskRef(chat, it.id) }).take(2).mapIndexed { i, (g, refs) ->
+            val intent = Intent(this, SharingReceiver::class.java).setAction(SharingReceiver.ACTION_SHARE)
+                .putExtra(SharingReceiver.EXTRA_GROUP, g.id).putExtra(SharingReceiver.EXTRA_REFS, refs.toTypedArray())
+                .putExtra(SharingReceiver.EXTRA_NOTIFICATION, notificationId)
+            val pi = PendingIntent.getBroadcast(this, 5_000 + (notificationId and 0xFFF) * 2 + i, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            Notification.Action.Builder(null, "לשתף עם ״${g.name}״", pi).build()
+        }
+
     /** Not for a summary that says nothing ("אין"), unless it brought reminders: then those. */
     /** `extra`: lines after it (what was cancelled or moved). */
     private fun notifySummary(
         title: String, summary: String, newTasks: Int, open: PendingIntent, id: Int, extra: List<String> = emptyList(), remind: Notification.Action? = null,
+        share: List<Notification.Action> = emptyList(),
     ) {
         if (!Settings.load(this).notifySummaries) return
         val nothing = Summaries.saysNothing(summary)
@@ -1068,7 +1087,7 @@ class TranscribeService : Service() {
             .setStyle(Notification.BigTextStyle().bigText(lines.joinToString("\n")))
             .setAutoCancel(true)
             .setContentIntent(open)
-            .apply { remind?.let { addAction(it) } }
+            .apply { remind?.let { addAction(it) }; share.forEach { addAction(it) } }
             .build()
         getSystemService(NotificationManager::class.java).notify(id, n)
     }

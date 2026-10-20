@@ -70,6 +70,8 @@ fun HelpScreen() {
         asked = question.trim()
         focus.clearFocus()
     }
+    // Said instead of typed: the app's own speech model (Dictate.kt), then asked at once.
+    val dictation = rememberDictation()
     LaunchedEffect(asked) {
         answer = null
         if (asked.isBlank() || found.isEmpty() || !modelReady) return@LaunchedEffect
@@ -86,11 +88,16 @@ fun HelpScreen() {
                         label = { Text("איך…?") },
                         placeholder = { Text("למשל: איך חוסמים שולח SMS?") },
                         singleLine = true,
-                        trailingIcon = { IconButton(onClick = ::ask, enabled = question.isNotBlank()) { Icon(Icons.Default.Search, "לשאול") } },
+                        trailingIcon = {
+                            Row {
+                                DictateButton(dictation) { said -> question = said; ask() }
+                                IconButton(onClick = ::ask, enabled = question.isNotBlank()) { Icon(Icons.Default.Search, "לשאול") }
+                            }
+                        },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { ask() }),
                     )
-                    SmallNote("אפשר גם להכתיב, במיקרופון שבמקלדת.")
+                    SmallNote(dictation.note.ifEmpty { "אפשר גם לשאול בקול: ללחוץ על המיקרופון ולדבר." })
                 }
             }
             if (asked.isNotBlank()) {

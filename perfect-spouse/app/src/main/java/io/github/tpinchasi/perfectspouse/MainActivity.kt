@@ -146,8 +146,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // What's shared with groups, fresh when the app is opened.
+        // What's shared with groups, fresh when the app is opened; a rule not yet checked against what's there, checked.
         Sharing.later(this)
+        Sharing.checkRules(this)
     }
 
     private fun handle(intent: Intent?) {

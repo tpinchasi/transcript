@@ -23,7 +23,8 @@ object VoiceReminder {
 
     /** What was understood: `person` is one of the people followed, or null (the user's own). */
     /** `repeat`: said to repeat ("כל יום ראשון"), read from the words themselves (Repeat.parse). */
-    data class Draft(val what: String, val due: Long?, val timed: Boolean, val person: String?, val heard: String, val repeat: Repeat? = null)
+    /** `event`: what the model made of it (true an event, false a task; null: it didn't say). */
+    data class Draft(val what: String, val due: Long?, val timed: Boolean, val person: String?, val heard: String, val repeat: Repeat? = null, val event: Boolean? = null)
 
     /**
      * Whisper's window for a recording `samples` long (16kHz): its length
@@ -131,14 +132,25 @@ object VoiceReminder {
 המשתמש אמר (תמלול אוטומטי, ייתכנו בו מילים שגויות):
 "${annotate(heard, now)}"
 
-כתוב בדיוק שלוש שורות, כל אחת עם הכותרת שלה, בלי שום דבר נוסף:
-מה: מה אני צריך לעשות, בקצרה וכמו שנאמר (למשל "להתקשר לרופא", "להגיד לדנה ש…"), בלי המועד.
+כתוב בדיוק ארבע שורות, כל אחת עם הכותרת שלה, בלי שום דבר נוסף:
+סוג: משימה או אירוע.
+ - אירוע: משהו שקורה במועד מסוים, ושאני צריך להיות בו או לדעת שהוא קורה — פגישה, תור (לרופא, למספרה, במוסך), אסיפה, חוג או שיעור, מסיבה, יום הולדת, חתונה, טיסה, הופעה, ארוחה או ביקור, משלוח או טכנאי שמגיעים. יש לו יום, ולרוב גם שעה.
+ - משימה: משהו שאני צריך לעשות — להתקשר, לקנות, לשלוח, לשלם, להזמין, לקבוע, להביא, לסדר, להחזיר, לבדוק, להזכיר למישהו. גם כשנאמרה שעה להזכיר בה, או עד מתי, זו משימה.
+ - "לקבוע תור לרופא" — משימה; "יש לי תור לרופא ביום שלישי" — אירוע. "לקנות מתנה ליום ההולדת של דנה" — משימה; "יום ההולדת של דנה בשישי" — אירוע. בספק — משימה.
+מה: מה אני צריך לעשות, או מה האירוע, בקצרה וכמו שנאמר (למשל "להתקשר לרופא", "להגיד לדנה ש…", "אסיפת הורים"), בלי המועד.
 מתי: YYYY-MM-DD HH:MM; או YYYY-MM-DD אם נאמר יום בלי שעה; או 0 אם לא נאמר מתי — לא השעה של עכשיו. ליד מילים כמו "מחר", "ביום שלישי" או "בעוד שעה" כתוב בסוגריים מרובעים המועד שלהן — העתק אותו משם. שעה בלי "בבוקר" או "בערב" — לפי ההיגיון: "מחר בשמונה" הוא 08:00, ו"היום בשמונה" כשהשעה כבר אחרי שמונה בבוקר הוא 20:00.
 מי: השם, כפי שהוא ברשימת האנשים שלי, של מי שהתזכורת עליו או בשבילו; או 0 אם אף אחד מהרשימה.
 
 לדוגמה, ל"תזכיר לי מחר בשמונה [$tomorrow] לקנות לחם":
+סוג: משימה
 מה: לקנות לחם
 מתי: $tomorrow 08:00
+מי: 0
+
+ול"מחר [$tomorrow] בשבע בערב יש אסיפת הורים":
+סוג: אירוע
+מה: אסיפת הורים
+מתי: $tomorrow 19:00
 מי: 0"""
         return system to user
     }
@@ -222,9 +234,12 @@ object VoiceReminder {
     ): Draft {
         // The model sometimes leaves out the headings ("לשים את הבקבוקים בחוץ / 2026-10-15 20:00 / 0"),
         // or writes the three on one line: then they're taken in order.
-        val lines = reply.lines().map { it.replace("**", "").trim().trimStart('-', '*', '•', ' ') }.filter { it.isNotEmpty() }
+        val all = reply.lines().map { it.replace("**", "").trim().trimStart('-', '*', '•', ' ') }.filter { it.isNotEmpty() }
             .let { if (it.size == 1) it[0].split(Regex("""\s*[;/|]\s*""")) else it }
-        val labelled = lines.any { Regex("""^(?:מה|מתי|מי)\s*:""").containsMatchIn(it) }
+        val labelled = all.any { Regex("""^(?:מה|מתי|מי|סוג)\s*:""").containsMatchIn(it) }
+        // Without headings, the kind first ("אירוע / אסיפת הורים / …"): taken off, and the rest in order.
+        val bareKind = all.firstOrNull()?.takeIf { !labelled && (it == "משימה" || it == "אירוע") }
+        val lines = if (bareKind != null) all.drop(1) else all
         // In order only if it looks like the three: a date (or "0") second.
         val ordered = !labelled && lines.size >= 2 && lines[1].trim().let { DUE.containsMatchIn(it) || it == "0" }
         fun field(name: String, index: Int): String? = (
@@ -246,12 +261,26 @@ object VoiceReminder {
         val evening = repeat == null && time != null && date == now.toLocalDate() && time.isBefore(now.toLocalTime()) && time.hour in 1..11 &&
             time.plusHours(12).isAfter(now.toLocalTime())
         val at = if (evening) time!!.plusHours(12) else time
-        val due = date?.let { d -> d.atTime(at ?: LocalTime.of(Chats.DEFAULT_HOUR, 0)).atZone(zone).toInstant().toEpochMilli() }
+        val written = date?.let { d -> d.atTime(at ?: LocalTime.of(Chats.DEFAULT_HOUR, 0)).atZone(zone).toInstant().toEpochMilli() }
+        // With no time said, the model sometimes wrote the time "עכשיו" gave it: saved as due that
+        // very minute, the task showed as overdue ("להתקשר לרופא השיניים לקבוע תור לנועה", 19.10.2026).
+        // Within two minutes of now is no time, unless "עכשיו" or "בעוד…" was said.
+        val nowMs = now.toInstant().toEpochMilli()
+        val due = written?.takeIf { Math.abs(it - nowMs) > 2 * 60_000L || NOW_SAID.containsMatchIn(heard) }
         val person = field("מי", 2)?.let { personFor(it, people) }
+        val kind = bareKind ?: lines.firstOrNull { it.startsWith("סוג") && it.removePrefix("סוג").trimStart().startsWith(":") }?.substringAfter(":")
+        val event = when {
+            kind == null -> null
+            kind.contains("אירוע") -> true
+            kind.contains("משימה") -> false
+            else -> null
+        }
         // A repeating one's first time is the model's if that's ahead and on one of its days, else the next.
-        val first = repeat?.first(due ?: Repeat.defaultFrom(now.toInstant().toEpochMilli(), zone), now.toInstant().toEpochMilli(), zone) ?: due
-        return Draft(what, first, first != null && time != null, person, heard, repeat)
+        val first = repeat?.first(due ?: Repeat.defaultFrom(nowMs, zone), nowMs, zone) ?: due
+        return Draft(what, first, first != null && time != null && due != null, person, heard, repeat, if (repeat != null) false else event)
     }
+
+    private val NOW_SAID = Regex("""עכשיו|בעוד""")
 
     /** One of `people`, as the model wrote them ("אמא", "לאמא", "חיים שלי (אשתי)"); null for "0", "אני" or no one known. */
     fun personFor(text: String, people: Collection<String>): String? {

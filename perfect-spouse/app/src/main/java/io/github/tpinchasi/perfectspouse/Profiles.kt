@@ -26,8 +26,11 @@ data class ContactProfile(
     val family: List<String> = emptyList(),
     /** The calendar their events go into (CalendarSync), by its id on the phone; null: none. */
     val calendar: Long? = null,
+    /** Their Google address, to invite them to a sharing group (Sharing.invite): picked from
+     *  their contact card or typed; Android shows the app no more than what's picked. */
+    val email: String = "",
 ) {
-    val isEmpty: Boolean get() = about.isBlank() && focus.isBlank() && remind.isBlank() && show == Show.ALL && !shopping && family.isEmpty() && calendar == null
+    val isEmpty: Boolean get() = about.isBlank() && focus.isBlank() && remind.isBlank() && show == Show.ALL && !shopping && family.isEmpty() && calendar == null && email.isBlank()
 
     /** No reminders or events from them: chosen ("רק סיכומים", an alert), or
      *  said in "על מה להזכיר לך" ("בלי התראות", "לא להזכיר כלום"). */
@@ -71,6 +74,7 @@ object Profiles {
                 o.optBoolean("shopping"),
                 (o.optJSONArray("family") ?: org.json.JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } },
                 if (o.has("calendar")) o.optLong("calendar") else null,
+                o.optString("email"),
             )
         }
     }.getOrNull()
@@ -78,7 +82,7 @@ object Profiles {
     internal fun json(p: ContactProfile): String =
         JSONObject().put("about", p.about.trim()).put("focus", p.focus.trim()).put("remind", p.remind.trim())
             .put("relationship", p.relationship.trim()).put("show", p.show.name).put("chosen", true).put("shopping", p.shopping)
-            .put("family", org.json.JSONArray(p.family)).apply { p.calendar?.let { put("calendar", it) } }.toString()
+            .put("family", org.json.JSONArray(p.family)).put("email", p.email.trim()).apply { p.calendar?.let { put("calendar", it) } }.toString()
 
     fun save(context: Context, name: String, p: ContactProfile) {
         val e = prefs(context).edit()

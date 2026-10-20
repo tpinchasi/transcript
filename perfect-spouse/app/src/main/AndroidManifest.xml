@@ -180,6 +180,11 @@
             android:name=".ReminderReceiver"
             android:exported="false" />
 
+        <!-- "לשתף עם…" on a summary's notification: what a sharing group's rule suggested. -->
+        <receiver
+            android:name=".SharingReceiver"
+            android:exported="false" />
+
         <!-- The models' downloads finishing, even with the app closed. -->
         <receiver
             android:name=".DownloadReceiver"

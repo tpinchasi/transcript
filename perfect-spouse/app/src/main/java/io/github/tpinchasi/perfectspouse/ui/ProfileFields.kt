@@ -60,7 +60,7 @@ internal fun saveProfile(context: Context, name: String, edit: ContactProfile) {
     val now = Profiles.load(context, name)
     val next = now.copy(
         relationship = edit.relationship, about = edit.about, focus = edit.focus, remind = edit.remind,
-        show = edit.show, shopping = edit.shopping, calendar = edit.calendar,
+        show = edit.show, shopping = edit.shopping, calendar = edit.calendar, email = edit.email.trim(),
     )
     if (next != now) {
         Profiles.save(context, name, next)
@@ -170,6 +170,11 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
         }
 
         Box(Modifier.spot("person:calendar")) { CalendarRow(p.calendar) { onChange(p.copy(calendar = it)) } }
+
+        if (!group) GoogleAddressField(
+            p.email, { onChange(p.copy(email = it)) }, Modifier.spot("person:email"),
+            note = "כדי להזמין ${Dates.bidi(name)} לקבוצת שיתוף. אפשר לבחור מכרטיס איש הקשר או להקליד.",
+        )
     }
 }
 

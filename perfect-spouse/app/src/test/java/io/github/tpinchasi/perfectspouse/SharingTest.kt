@@ -92,10 +92,10 @@ class SharingTest {
 
     @Test
     fun theRuleTakesWhatItSays() {
-        val reply = "פריט 1: 1\n**פריט 2:** אין\nפריט 3: 1, 2\nפריט 9: 1\nפריט 4: 7"
-        assertEquals(mapOf(0 to listOf(0), 2 to listOf(0, 1)), Sharing.parseAssign(reply, items = 4, groups = 2))
-        val (_, user) = Sharing.assignPrompt(listOf(Sharing.Group("x", "הבית", true, rule = "הילדים")), listOf("לקנות ציוד לגן"))
-        assertTrue(user.contains("1. הבית: הילדים"))
+        val reply = "פריט 1: כן\n**פריט 2:** לא\nפריט 3 : כן.\nפריט 9: כן\nפריט 4: לא, זה אישי"
+        assertEquals(setOf(0, 2), Sharing.parseRule(reply, items = 4))
+        val (_, user) = Sharing.rulePrompt("הילדים", listOf("לקנות ציוד לגן"))
+        assertTrue(user.contains("הכלל של הקבוצה: \"הילדים\""))
         assertTrue(user.contains("1. לקנות ציוד לגן"))
     }
 
@@ -108,5 +108,47 @@ class SharingTest {
         assertEquals("y", Sharing.said("תשתף עם המשפחה: ארוחת שישי אצל סבתא", groups)!!.first.id)
         assertNull(Sharing.said("לקנות חלב ולחם", groups))
         assertNull(Sharing.said("שתף עם העבודה", groups))
+    }
+
+    @Test
+    fun googlesReasonIsShown() {
+        val off = Sharing.reason(GoogleSheets.NotAllowed("Google Drive API has not been used in project 123 before or it is disabled."))
+        assertTrue(off, off.contains("Google Drive עוד לא מופעל") && off.contains("project 123"))
+        assertTrue(Sharing.reason(GoogleSheets.NotAllowed("Request had insufficient authentication scopes.")).contains("לסמן גם את Drive"))
+        assertEquals("Google סירב: File not found: x.", Sharing.reason(GoogleSheets.NotAllowed("File not found: x.")))
+        assertTrue(Sharing.reason(java.net.UnknownHostException("www.googleapis.com")).startsWith("אין חיבור"))
+        assertTrue(Sharing.reason(java.io.IOException("HTTP 500")).contains("HTTP 500"))
+    }
+
+    @Test
+    fun ruleIsCheckedAgainstWhatIsOpen() {
+        val now = 1_800_000_000_000L
+        val open = ChatTask("אני", "לקנות מתנה לנועה", 0, 0, id = 1)
+        val done = ChatTask("אני", "לשלם לוועד", 0, 0, done = true, id = 2)
+        val coming = ChatTask("", "מסיבת סוף סתיו", 0, 0, at = now + 86_400_000L, timed = true, id = 3)
+        val over = ChatTask("", "אסיפת הורים", 0, 0, at = now - 2 * 3600_000L, timed = true, id = 4)
+        val cancelled = ChatTask("", "חוג שחייה", 0, 0, at = now + 3600_000L, cancelled = true, id = 5)
+        val chats = listOf(
+            Chat("הורי כיתה ג׳2", tasks = listOf(open, done, coming, over, cancelled)),
+            Chat("הבית · משותף", tasks = listOf(ChatTask("", "משהו מהקבוצה", 0, 0, id = 6))),
+        )
+        val picked = Sharing.candidates(chats, now)
+        assertEquals(listOf(1L, 3L), picked.map { it.second.id })
+        assertTrue(picked.all { it.first == "הורי כיתה ג׳2" })
+        val d = Sharing.describe("הורי כיתה ג׳2", ChatTask("כולם", "להביא כובע", 0, 0, id = 7))
+        assertEquals("כולם: להביא כובע — מהורי כיתה ג׳2", d)
+    }
+
+    @Test
+    fun anInviteNeedsAGoogleAddress() {
+        assertTrue(Sharing.isEmail("michal.cohen@gmail.com"))
+        assertTrue(Sharing.isEmail("  a.b@example.co.il "))
+        assertTrue(!Sharing.isEmail("michal"))
+        assertTrue(!Sharing.isEmail("michal@gmail"))
+        assertTrue(!Sharing.isEmail("a b@gmail.com"))
+        // Kept with the person.
+        val p = ContactProfile(relationship = "אשתי", email = "michal.cohen@gmail.com")
+        assertEquals("michal.cohen@gmail.com", Profiles.parse(Profiles.json(p))!!.email)
+        assertTrue(!ContactProfile(email = "x@gmail.com").isEmpty)
     }
 }

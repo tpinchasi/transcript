@@ -367,14 +367,14 @@ class Summarizer(
 
     /** A short answer (VoiceReminder: a reminder read from what the user
      *  said), not a summary: one pass, a small context. */
-    fun ask(system: String, user: String, maxTokens: Int = 160, contextTokens: Int = ASK_CONTEXT_TOKENS): String {
+    fun ask(system: String, user: String, maxTokens: Int = 160, contextTokens: Int = ASK_CONTEXT_TOKENS, temperature: Float = TEMPERATURE): String {
         val (h, loadMs) = SummaryModel.acquire(context, modelFile)
         handle = h
         LlamaLib.nativeSetHebrewOnly(h, true)
         try {
             val t0 = SystemClock.elapsedRealtime()
             val out = LlamaLib.nativeChat(
-                h, system.toByteArray(), user.toByteArray(), maxTokens, contextTokens, Device.limit(threads), TEMPERATURE,
+                h, system.toByteArray(), user.toByteArray(), maxTokens, contextTokens, Device.limit(threads), temperature,
             ) { _, _, _ -> } ?: throw CancellationException("cancelled")
             Log.i("Summarizer", "asked: ${SystemClock.elapsedRealtime() - t0}ms (loading ${loadMs}ms), ${Device.limit(threads)} threads" + if (Device.powerSaving()) " (power saving)" else "")
             return String(out, Charsets.UTF_8).trim()
