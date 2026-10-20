@@ -74,7 +74,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "IFocus" (the ones before it, "EasyLife" and "שמתי לב", are kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.9), each earlier one in `release-notes-<version>.txt` |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.10), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -118,6 +118,20 @@ com.android.vending <apk>` (Play stays the installer).
 
 0.5 adds linking a family member to their contact; its release notes cover
 everything since 0.3, for the closed testers, who are still on 0.3.
+
+0.9.10 (20.10.2026), on top of 0.9.9: by voice, the model decides task or
+event (no question; "להפוך לאירוע / למשימה" on any item), and listening
+stops by itself once the user stops talking; the help can be asked aloud.
+Sharing: invites by Google address only — the sheet is never open to
+anyone with the link, and earlier groups' link access is closed; a
+person's address is kept with them (picked with Android's email picker,
+no contacts permission). A group's rule only suggests (a ticked list, a
+line on בקרוב, a button on the summary's notification): 0.9.9 shared every
+new item with a single group, whatever its rule. A group its owner deletes
+is closed on the others' phones, who choose to keep or delete what came
+from it. Clearer sharing errors (Google's reason). No new Android
+permissions. Before publishing: the site's privacy page from PRIVACY.md
+(`tools/pages.py`).
 
 0.9.9 (19.10.2026), on top of 0.9.8: sharing with up to four groups — a
 task, an event, the shopping list or a list, picked ("לשתף עם…", or said),
