@@ -74,7 +74,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "IFocus" (the ones before it, "EasyLife" and "שמתי לב", are kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.12), each earlier one in `release-notes-<version>.txt` |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.13), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -152,6 +152,20 @@ and a task can be put in a group; one "שינוי מועד לתזכורת" on a 
 first start fits the screen, without what Android will say; "מי ומה" stays
 and asks first; no tours in the help; no source icons beside items; many
 texts. No new permissions beyond 0.9.11's; the privacy page is 0.9.11's.
+
+0.9.13 (21.10.2026), on top of 0.9.12: the family is the contacts marked
+as family ("אשתי", "הבת שלי"…), with what they're called and their groups
+in their settings; one without a phone is added from "להוסיף" and listed
+with the contacts; the family list of before merges into the contacts by
+itself. Only what's to do is notified: the new tasks and events
+themselves (not the summary), a sheet to sign up in ("להירשם"); background
+work is one quiet line (a new, least important channel). An event said
+again in a chat (same time, other words) isn't added twice. A sign-up
+sheet is offered with the family down in it already, saying for what. A
+call read only in part as it went (42 s as its first 8 on the S25) is
+read whole after hang-up. And what capturing round 2 found: a silent
+recording isn't a task, "חד פעמי" back among the repeats, search finds
+"חתונת" for "חתונה". No new permissions; the privacy page is 0.9.11's.
 
 0.9.9 (19.10.2026), on top of 0.9.8: sharing with up to four groups — a
 task, an event, the shopping list or a list, picked ("לשתף עם…", or said),
