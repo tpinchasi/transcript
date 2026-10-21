@@ -74,7 +74,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "IFocus" (the ones before it, "EasyLife" and "שמתי לב", are kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.10), each earlier one in `release-notes-<version>.txt` |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.12), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -132,6 +132,26 @@ is closed on the others' phones, who choose to keep or delete what came
 from it. Clearer sharing errors (Google's reason). No new Android
 permissions. Before publishing: the site's privacy page from PRIVACY.md
 (`tools/pages.py`).
+
+0.9.11 (20.10.2026), on top of 0.9.10: search for tasks and events (🔍 on
+בקרוב and משימות): typed words at once, a question typed or said read by
+the summary model into words, whom and days. By voice, "תוסיף לרשימת
+השיפוץ…" goes to the user's own list of that name (it went to the shopping
+list), with the lists a tap away. In the car or with a Bluetooth headset,
+the voice button and the microphones listen through their microphone (the
+phone's, in its holder, heard the car's music), and music pauses while it
+listens. New permission: MODIFY_AUDIO_SETTINGS (normal, granted at install;
+no declaration). PRIVACY.md: the microphone in search and help, and through
+the car's. Before publishing: the site's privacy page (`tools/pages.py`).
+Not uploaded: 0.9.12 came first.
+
+0.9.12 (21.10.2026), on top of 0.9.11: the UX expert's review of 0.9.9
+(101 notes): the tabs are אירועים, אנשי קשר and משימות; "כל האירועים" shows
+events only; משימות has favourite tasks and task groups (the fixed lists),
+and a task can be put in a group; one "שינוי מועד לתזכורת" on a task; the
+first start fits the screen, without what Android will say; "מי ומה" stays
+and asks first; no tours in the help; no source icons beside items; many
+texts. No new permissions beyond 0.9.11's; the privacy page is 0.9.11's.
 
 0.9.9 (19.10.2026), on top of 0.9.8: sharing with up to four groups — a
 task, an event, the shopping list or a list, picked ("לשתף עם…", or said),
