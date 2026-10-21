@@ -1051,12 +1051,13 @@ class TranscribeService : Service() {
             Notification.Action.Builder(null, "לשתף עם ״${g.name}״", pi).build()
         }
 
-    /** A task or an event, for a notification: "פיקניק משפחות · יום שישי 11:00", with what's for it under it. */
-    private fun itemLine(t: ChatTask, all: List<ChatTask>): String = t.what + when {
+    /** A task or an event, for a notification: "פיקניק משפחות · יום שישי 11:00", with what's for it
+     *  under it (`part`: "◦", indented, in a list of items, so it isn't taken for one of them). */
+    private fun itemLine(t: ChatTask, all: List<ChatTask>, part: String = "\n• "): String = t.what + when {
         t.at != null -> " · " + (if (t.timed) Dates.dayAndTime(t.at) else Dates.day(t.at))
         t.due != null -> " · עד " + Dates.dayAndTime(t.due)
         else -> ""
-    } + Chats.parts(t, all).filter { !it.done }.joinToString("") { "\n• " + it.what }
+    } + Chats.parts(t, all).filter { !it.done }.joinToString("") { part + it.what }
 
     /**
      * What the user has to do, from a chat or a call (`from`: "רזיאל ח 3 · וואטסאפ"):
@@ -1088,7 +1089,7 @@ class TranscribeService : Service() {
             }
             else -> extra.first()
         }
-        val lines = (if (sorted.size == 1) itemLine(sorted[0], all).lines().drop(1) else sorted.map { "• " + itemLine(it, all) }) +
+        val lines = (if (sorted.size == 1) itemLine(sorted[0], all).lines().drop(1) else sorted.map { "• " + itemLine(it, all, "\n    ◦ ") }) +
             (if (sorted.isEmpty()) extra.drop(1) else extra) + from
         val n = Notification.Builder(this, CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_notification)
