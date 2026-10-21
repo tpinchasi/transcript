@@ -1075,10 +1075,16 @@ class TranscribeService : Service() {
         val sorted = items.sortedBy { if (it.event) 0 else 1 }
         val title = when {
             sorted.size == 1 -> (if (sorted[0].event) "אירוע חדש: " else "משימה חדשה: ") + itemLine(sorted[0], all).lineSequence().first()
-            sorted.size > 1 -> when {
-                sorted.all { it.event } -> Dates.plural(sorted.size, "אירוע חדש", "2 אירועים חדשים", "{n} אירועים חדשים")
-                sorted.none { it.event } -> Dates.plural(sorted.size, "משימה חדשה", "2 משימות חדשות", "{n} משימות חדשות")
-                else -> "${sorted.size} משימות ואירועים חדשים"
+            // "אירוע חדש ומשימה חדשה": "2 משימות ואירועים חדשים" for one of each read as two of each.
+            sorted.size > 1 -> {
+                val events = sorted.count { it.event }
+                val e = Dates.plural(events, "אירוע חדש", "2 אירועים חדשים", "{n} אירועים חדשים")
+                val t = Dates.plural(sorted.size - events, "משימה חדשה", "2 משימות חדשות", "{n} משימות חדשות")
+                when (events) {
+                    0 -> t
+                    sorted.size -> e
+                    else -> e + (if (t.first().isDigit()) " ו-" else " ו") + t
+                }
             }
             else -> extra.first()
         }
