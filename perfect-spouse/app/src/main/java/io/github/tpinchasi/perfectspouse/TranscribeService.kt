@@ -435,7 +435,7 @@ class TranscribeService : Service() {
         val p = Pipeline(this)
         pipeline = p
         try {
-            val resume = if (whole) Store.load(this, recording)?.takeIf { it.cut } else null
+            val resume = if (whole) Store.load(this, recording)?.let { CutCalls.withLength(it, recording.durationMs) }?.takeIf { it.cut } else null
             val limit = if (whole) 0 else settings.callSeconds
             val transcript = MyVoice.label(this, p.run(recording.uri, model, settings, progressFor(recording), limit, resume), recording)
             // Save (and show) the transcript first; the summary follows.

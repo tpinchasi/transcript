@@ -244,8 +244,9 @@ fun CallScreen(fileName: String) {
                     }
                 }
             }
-            // Only its start transcribed (Settings.callMinutes): the rest, if wanted.
-            if (t?.cut == true && onPhone) item { CutCallNote(t, busy) { askWhole = true } }
+            // Only its start transcribed (Settings.callMinutes, or read only in part as it went): the rest, if wanted.
+            val part = t?.let { io.github.tpinchasi.perfectspouse.CutCalls.withLength(it, r.durationMs) }
+            if (part?.cut == true && onPhone) item { CutCallNote(part, busy) { askWhole = true } }
             val todo = d.tasks.filter { !it.event && Chats.eventOf(it, d.tasks) == null }
             val events = d.tasks.filter { it.event }
             if (todo.isNotEmpty()) {
@@ -331,7 +332,9 @@ fun CallScreen(fileName: String) {
     ) { TranscribeService.summarize(context, listOf(id)) }
     sheet?.let { ReminderSheet(it) { sheet = null } }
     renaming?.let { i -> if (t != null && r != null) SpeakerDialog(t, r, i, d.person) { renaming = null } }
-    if (askWhole && t != null && r != null) WholeCallsDialog(listOf(io.github.tpinchasi.perfectspouse.CutCalls.Call(d.person, r, t)), onDismiss = { askWhole = false })
+    if (askWhole && t != null && r != null) WholeCallsDialog(
+        listOf(io.github.tpinchasi.perfectspouse.CutCalls.Call(d.person, r, io.github.tpinchasi.perfectspouse.CutCalls.withLength(t, r.durationMs))), onDismiss = { askWhole = false },
+    )
 }
 
 /** A detail worth remembering, with "למחוק" (and "לבטל"). */

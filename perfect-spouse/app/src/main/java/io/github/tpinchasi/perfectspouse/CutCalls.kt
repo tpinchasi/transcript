@@ -35,15 +35,29 @@ object CutCalls {
         val long: Boolean get() = long(transcript)
     }
 
+    /** Shorter than its recording by more than this, a transcript is only part of the call. */
+    private const val SHORT_SECONDS = 2.0
+
     /** How much of a call wasn't transcribed, in seconds. */
     fun rest(t: Transcript): Double = ((t.wholeDuration ?: t.duration) - t.duration).coerceAtLeast(0.0)
+
+    /**
+     * `t` as cut, if it's shorter than its recording (`recordingMs` long): a call read only in part
+     * as it went (before 0.9.13, LiveSession; on 21.10.2026 a 42-second call
+     * came out as its first 8, and a task was lost), so its rest is offered
+     * like that of a call cut at the limit, and transcribed from where it ends.
+     */
+    fun withLength(t: Transcript, recordingMs: Long): Transcript {
+        val whole = recordingMs / 1000.0
+        return if (!t.cut && whole - t.duration > SHORT_SECONDS) t.copy(wholeDuration = whole) else t
+    }
 
     fun long(t: Transcript): Boolean = rest(t) > LONG_REST_SECONDS
 
     /** The calls cut in the last 48 hours, newest first. */
     fun recent(context: Context, settings: Settings = Settings.load(context), now: Long = System.currentTimeMillis()): List<Call> =
         People.calls(context, settings, null, since = now - WINDOW_MS).mapNotNull { e ->
-            e.transcript?.takeIf { it.cut }?.let { Call(e.person, e.recording, it) }
+            e.transcript?.let { withLength(it, e.recording.durationMs) }?.takeIf { it.cut }?.let { Call(e.person, e.recording, it) }
         }
 
     /** The ones to offer on בקרוב: not set aside, not on their way already. */

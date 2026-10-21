@@ -1440,6 +1440,14 @@ out as Samsung's, with bytes after 8 seconds the reader can't read (and
 the index skips): "00:07 read during the call, decoding the finished
 recording", and the transcript was all 30 seconds.
 
+A call transcribed only in part before that (or for any other reason: a
+transcript more than 2 seconds shorter than its recording) is offered like
+one cut at the limit (`CutCalls.withLength`): on its page, "תמללנו וסיכמנו
+רק את 8 השניות הראשונות של השיחה, מתוך 42 שניות" with "לתמלל את כל השיחה",
+and on אירועים among "שיחות שתומללו רק בחלקן" for 48 hours. The rest is
+transcribed from where it ended, and the call summarized again. Tried on the
+emulator: a 15-second call's transcript cut to its first 5.4 seconds.
+
 ## What's being done now ("מה קורה עכשיו")
 
 From the progress notification, בקרוב's work line, and, on every tab, the

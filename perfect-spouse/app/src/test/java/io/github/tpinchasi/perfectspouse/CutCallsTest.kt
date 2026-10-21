@@ -46,6 +46,21 @@ class CutCallsTest {
         assertEquals(0L, CutCalls.estimateMs(transcript(300.0, null)))
     }
 
+    /** Read only in part as it went (21.10.2026: 42 seconds as its first 8): its rest is offered as a cut call's. */
+    @Test
+    fun aCallReadOnlyInPart() {
+        val part = CutCalls.withLength(transcript(8.3, null), 42_410)
+        assertTrue(part.cut)
+        assertEquals(42.41, part.wholeDuration!!, 0.001)
+        assertEquals(34.11, CutCalls.rest(part), 0.001)
+        // All of it, give or take the encoder's start: as it was.
+        assertFalse(CutCalls.withLength(transcript(42.3, null), 42_410).cut)
+        // Cut at the limit already: its own length.
+        assertEquals(2520.0, CutCalls.withLength(transcript(300.0, 2520.0), 2_519_000).wholeDuration!!, 0.0)
+        // A length unknown: as it was.
+        assertFalse(CutCalls.withLength(transcript(8.3, null), 0).cut)
+    }
+
     @Test
     fun aLongRestIsWarnedAbout() {
         assertTrue(CutCalls.long(transcript(300.0, 2520.0)))

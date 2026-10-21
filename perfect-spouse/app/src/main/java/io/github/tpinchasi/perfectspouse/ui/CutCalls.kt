@@ -36,7 +36,7 @@ import io.github.tpinchasi.perfectspouse.Transcript
 @Composable
 fun CutCallNote(t: Transcript, busy: Boolean, onWhole: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        SmallNote("תמללנו וסיכמנו רק את ${firstMinutes(t.duration)} של השיחה, מתוך ${rounded(t.wholeDuration ?: t.duration)}.")
+        SmallNote("תמללנו וסיכמנו רק את ${firstPart(t.duration)} של השיחה, מתוך ${span(t.wholeDuration ?: t.duration)}.")
         if (!busy) TextButton(onClick = onWhole) { Text("לתמלל את כל השיחה") }
     }
 }
@@ -61,7 +61,7 @@ fun WholeCallsDialog(calls: List<CutCalls.Call>, onDismiss: () -> Unit) {
     fun about(c: CutCalls.Call) {
         val ms = c.recording.time.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         Text(Dates.bidi(c.person), style = MaterialTheme.typography.bodyLarge)
-        SmallNote(Dates.dayAndTime(ms) + " · " + rounded(c.transcript.wholeDuration ?: 0.0) + ", תומללו " + rounded(c.transcript.duration))
+        SmallNote(Dates.dayAndTime(ms) + " · " + span(c.transcript.wholeDuration ?: 0.0) + ", תומללו " + span(c.transcript.duration))
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -131,6 +131,14 @@ fun ChoiceDialog(title: String, options: List<Pair<Int, String>>, selected: Int,
 /** A length to the nearest minute ("3 דק׳"): a cut at a pause just before
  *  5:00 is 5 minutes, not 4. */
 private fun rounded(sec: Double): String = Dates.length(Math.round(sec / 60.0).coerceAtLeast(1) * 60.0)
+
+/** A length: in seconds under 2 minutes ("42 שניות": a call read only in part), else to the nearest minute. */
+private fun span(sec: Double): String =
+    if (sec < 120) Math.round(sec).toInt().let { s -> Dates.plural(s, "שנייה אחת", "2 שניות", "{n} שניות") } else rounded(sec)
+
+/** "8 השניות הראשונות" under a minute; else as firstMinutes. */
+private fun firstPart(sec: Double): String =
+    Math.round(sec).toInt().let { s -> if (s >= 60) firstMinutes(sec) else if (s == 1) "השנייה הראשונה" else "$s השניות הראשונות" }
 
 /** "הדקה הראשונה", "5 הדקות הראשונות" (to the nearest minute). */
 private fun firstMinutes(sec: Double): String = callMinutesLabel(Math.round(sec / 60.0).coerceAtLeast(1).toInt())

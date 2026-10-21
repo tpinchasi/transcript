@@ -163,7 +163,8 @@ work is one quiet line (a new, least important channel). An event said
 again in a chat (same time, other words) isn't added twice. A sign-up
 sheet is offered with the family down in it already, saying for what. A
 call read only in part as it went (42 s as its first 8 on the S25) is
-read whole after hang-up. And what capturing round 2 found: a silent
+read whole after hang-up, and one transcribed so before is offered whole
+("לתמלל את כל השיחה", as a call cut at the limit). And what capturing round 2 found: a silent
 recording isn't a task, "חד פעמי" back among the repeats, search finds
 "חתונת" for "חתונה". No new permissions; the privacy page is 0.9.11's.
 
