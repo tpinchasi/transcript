@@ -49,6 +49,8 @@ private data class PersonRow(
     val name: String, val relationship: String, val group: Boolean, val last: Long,
     /** "2 משימות · אסיפת הורים מחר": what's open with them, and what's next. */
     val next: String,
+    /** Family without a phone (Family.kept): their page is Family's. */
+    val phoneless: Boolean = false,
 )
 
 /** What's open with `name`, and the next thing with a day. */
@@ -65,9 +67,10 @@ private fun nextWith(name: String, items: List<People.Item>, owner: String): Str
 
 /**
  * אנשים (the designer's, 17.10.2026): the people and WhatsApp groups
- * followed, each with who they are and what's next with them; "+ להוסיף"
- * at the top. Below: those no longer followed, the family, services that
- * send appointments by SMS, and callers to perhaps add.
+ * followed, each with who they are and what's next with them, and family
+ * without a phone ("הבת שלי · בלי טלפון"; family with one are contacts,
+ * marked so); "+ להוסיף" at the top. Below: those no longer followed,
+ * services that send appointments by SMS, and callers to perhaps add.
  */
 @Composable
 fun PeopleScreen(padding: PaddingValues) {
@@ -88,17 +91,20 @@ fun PeopleScreen(padding: PaddingValues) {
         // Followed, by when something last happened (a call counts too); the
         // ones no longer followed; services that sent appointments by SMS.
         val services = People.services(context).map { it.name }.toSet()
+        val phoneless = io.github.tpinchasi.perfectspouse.Family.kept(context).map { m ->
+            val groups = io.github.tpinchasi.perfectspouse.Family.groupsOf(context, m.name).size
+            PersonRow(
+                m.name, listOf(m.about.lineSequence().firstOrNull()?.trim().orEmpty().ifEmpty { "משפחה" }, if (m.contact.isBlank()) "בלי טלפון" else "").filter { it.isNotEmpty() }.joinToString(" · "),
+                false, 0, if (groups > 0) Dates.plural(groups, "קבוצה אחת", "2 קבוצות", "{n} קבוצות") else "", phoneless = true,
+            )
+        }
         Triple(
-            s.autoContacts.keys.filter { it !in services }.map(::row).sortedByDescending { it.last },
+            s.autoContacts.keys.filter { it !in services }.map(::row).sortedByDescending { it.last } + phoneless,
             People.unfollowed(context, s).map(::row),
             services.map(::row).sortedByDescending { it.last },
         )
     }
     var showUnfollowed by remember { mutableStateOf(false) }
-    // The family, with how many groups each is linked to.
-    val family by loaded(refresh, emptyList<Pair<io.github.tpinchasi.perfectspouse.FamilyMember, Int>>()) {
-        io.github.tpinchasi.perfectspouse.Family.all(context).map { it to io.github.tpinchasi.perfectspouse.Family.groupsOf(context, it.name).size }
-    }
     val suggestions by loaded(refresh, emptyList<Pair<String, Int>>()) { People.frequentCallers(context, Settings.load(context), days = 7).take(3) }
 
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -117,7 +123,7 @@ fun PeopleScreen(padding: PaddingValues) {
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                 )
-                rows.first.forEach { p -> PersonListRow(p) { nav.person(p.name) } }
+                rows.first.forEach { p -> PersonListRow(p) { if (p.phoneless) nav.family(p.name) else nav.person(p.name) } }
             }
         }
         if (rows.second.isNotEmpty()) {
@@ -130,7 +136,6 @@ fun PeopleScreen(padding: PaddingValues) {
             }
             if (showUnfollowed) items(rows.second, key = { "u:" + it.name }) { p -> PersonListRow(p) { nav.person(p.name) } }
         }
-        item { FamilyList(family) }
         item { Caption("שירותים", Modifier.padding(horizontal = 20.dp)) }
         item {
             Box(Modifier.padding(horizontal = 20.dp)) {

@@ -19,6 +19,9 @@ data class Kind(
     val focus: String = "",
     val remind: String = "",
     val shopping: Boolean = false,
+    /** Family (Family): what a group says of them comes to the user, and a
+     *  sheet's row with their name is the user's (21.10.2026: no list of its own). */
+    val family: Boolean = false,
 )
 
 object Kinds {
@@ -30,16 +33,16 @@ object Kinds {
     private const val WORK = "משימות, פגישות ודדליינים"
 
     val PEOPLE = listOf(
-        Kind("אשתי", "אשתי", focus = HOME, shopping = true),
-        Kind("בעלי", "בעלי", focus = HOME, shopping = true),
-        Kind("בת הזוג שלי", "בת הזוג שלי", focus = HOME, shopping = true),
-        Kind("בן הזוג שלי", "בן הזוג שלי", focus = HOME, shopping = true),
-        Kind("אמא", "אמא שלי", focus = PARENT),
-        Kind("אבא", "אבא שלי", focus = PARENT),
-        Kind("הבת שלי", "הבת שלי", focus = CHILD),
-        Kind("הבן שלי", "הבן שלי", focus = CHILD),
-        Kind("אח", "אח שלי", focus = FAMILY),
-        Kind("אחות", "אחותי", focus = FAMILY),
+        Kind("אשתי", "אשתי", focus = HOME, shopping = true, family = true),
+        Kind("בעלי", "בעלי", focus = HOME, shopping = true, family = true),
+        Kind("בת הזוג שלי", "בת הזוג שלי", focus = HOME, shopping = true, family = true),
+        Kind("בן הזוג שלי", "בן הזוג שלי", focus = HOME, shopping = true, family = true),
+        Kind("אמא", "אמא שלי", focus = PARENT, family = true),
+        Kind("אבא", "אבא שלי", focus = PARENT, family = true),
+        Kind("הבת שלי", "הבת שלי", focus = CHILD, family = true),
+        Kind("הבן שלי", "הבן שלי", focus = CHILD, family = true),
+        Kind("אח", "אח שלי", focus = FAMILY, family = true),
+        Kind("אחות", "אחותי", focus = FAMILY, family = true),
         Kind("חבר", "חבר קרוב", show = Show.MINE, focus = FRIEND),
         Kind("חברה", "חברה קרובה", show = Show.MINE, focus = FRIEND),
         Kind("עמית/ה לעבודה", "מישהו מהעבודה", show = Show.MINE, focus = WORK, remind = "משימות שביקשו ממני, פגישות ודדליינים"),
@@ -115,10 +118,10 @@ object Kinds {
         }
         val notify = when {
             Watch.saysNoNotifications(remind) -> "בלי התראות, כמו שהוגדר"
-            !notifySummaries -> "בלי התראות על סיכומים (כבוי בהגדרות)"
+            !notifySummaries -> "בלי התראות על משימות ואירועים חדשים (כבוי בהגדרות)"
             // A summary alone isn't notified (TranscribeService.notifyChatDone, notifyDone).
             p.show == Show.SUMMARIES -> "בלי התראות: הסיכומים מחכים בדף הזה"
-            else -> "התראה רק כשיש תזכורת או אירוע בשבילך"
+            else -> "התראה רק על משימה או אירוע חדשים בשבילך"
         }
         return listOf(
             Line.SUMMARY to (if (focus.isEmpty()) what else "$what, בעיקר על: ״$focus״"),

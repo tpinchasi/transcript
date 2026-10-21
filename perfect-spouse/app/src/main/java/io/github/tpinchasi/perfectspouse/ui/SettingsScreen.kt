@@ -179,7 +179,7 @@ fun SettingsScreen() {
             Text(
                 "שירותים — קופת החולים, הבנק, העירייה, חברת משלוחים — לא צריך להוסיף מראש: מכל שולח שלא בחרת אנחנו קוראים " +
                     "רק הודעות עם תור, תשלום, משלוח או מועד, ומדלגים על פרסומות וקודי אימות. שולח שלא רוצים שנקרא בכלל — חוסמים: " +
-                    "״להפסיק לקרוא ולמחוק״ בהתראה שהגיעה ממנו, או בדף שלו (אנשים ← שירותים). אנשי קשר שלא בחרת לא נקראים בכלל.",
+                    "״להפסיק לקרוא ולמחוק״ בהתראה שהגיעה ממנו, או בדף שלו (אנשי קשר ← שירותים). אנשי קשר שלא בחרת לא נקראים בכלל.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
@@ -262,8 +262,8 @@ fun SettingsScreen() {
                 io.github.tpinchasi.perfectspouse.Reminders.rescheduleAll(context)
             }
             ListItem(
-                headlineContent = { Text("להודיע כשסיכום מביא משהו בשבילך") },
-                supportingContent = { Text("תזכורת או אירוע חדשים, או שינוי באחד מהם. סיכום בלי משהו לעשות מחכה בדף של האדם, בלי התראה. התזכורות עצמן מגיעות תמיד בזמן.") },
+                headlineContent = { Text("להודיע על משימות ואירועים חדשים") },
+                supportingContent = { Text("משימה או אירוע חדשים בשבילך, שינוי באחד מהם, או גיליון להירשם בו. על סיכומים לא מודיעים: הם מחכים בדף של האדם. התזכורות עצמן מגיעות תמיד בזמן.") },
                 trailingContent = {
                     Switch(settings.notifySummaries, onCheckedChange = { on ->
                         settings = Settings.update(context) { it.copy(notifySummaries = on) }

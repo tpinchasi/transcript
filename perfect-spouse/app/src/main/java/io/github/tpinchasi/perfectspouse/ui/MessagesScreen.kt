@@ -208,6 +208,7 @@ private fun MessageView(m: ChatMessage, refresh: Int, playing: Boolean, onPlay: 
             MediaView(d)
             // A linked sheet one can write in: signing up (a turn, something to bring).
             if (d.isLink && d.text != null && GoogleSheets.id(d.source.orEmpty()) != null) {
+                d.mine?.let { SmallNote("כבר רשומים: $it") }
                 TextButton(onClick = onSignUp) { Text(if ((d.free ?: 0) > 0) "להירשם בגיליון (${d.free} מקומות פנויים)" else "להירשם בגיליון") }
             }
             when {

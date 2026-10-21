@@ -1,5 +1,6 @@
 package io.github.tpinchasi.perfectspouse
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -306,6 +307,34 @@ class MergeTest {
         val kept = ChatTask("אני", "לקנות חלב", 50, 60, id = 1)
         val merged = Chats.merge(listOf(kept), listOf(ParsedTask("אני", "לקנות חלב")), "", 100, 200)
         assertTrue(merged == listOf(kept))
+    }
+
+    /** The same event in other words, from later messages: the saved one stays, taking the new words only if they say more (21.10.2026). */
+    @Test
+    fun theSameEventSaidAgainIsOne() {
+        fun on(d: String) = java.time.LocalDateTime.parse(d).atZone(zone).toInstant().toEpochMilli()
+        val friday = on("2026-10-23T11:00")
+        val meeting = ChatTask("", "מפגש גיבוש ראשון, כיתה ח'3", 50, 60, id = 1, at = friday, timed = true)
+        // A group's family picnic, the same Friday at 11:00: that meeting.
+        assertEquals(listOf(meeting), Chats.merge(listOf(meeting), listOf(ParsedTask("", "פיקניק משפחות", friday, timed = true, event = true)), "", 100, 200))
+        // Its words and more: the saved one, worded so.
+        val party = ChatTask("", "מסיבת סיום", 50, 60, id = 2, at = friday, timed = true)
+        val more = Chats.merge(listOf(party), listOf(ParsedTask("", "מסיבת סיום אצל דנה", friday, timed = true, event = true)), "", 100, 200)
+        assertEquals(listOf(party.copy(what = "מסיבת סיום אצל דנה")), more)
+        // Another time that day: another event.
+        assertEquals(2, Chats.merge(listOf(meeting), listOf(ParsedTask("", "פיקניק משפחות", on("2026-10-23T17:00"), timed = true, event = true)), "", 100, 200).size)
+        // Without times, the same day: the same if one says all the other does.
+        val day = on("2026-10-23T00:00")
+        val noa = ChatTask("", "יום הולדת לנועה", 50, 60, id = 3, at = day)
+        assertEquals(2, Chats.merge(listOf(noa), listOf(ParsedTask("", "יום הולדת לדני", day, event = true)), "", 100, 200).size)
+        assertEquals(listOf(noa), Chats.merge(listOf(noa), listOf(ParsedTask("", "הולדת לנועה", day, event = true)), "", 100, 200))
+        // Twice in one summary: once.
+        val twice = Chats.merge(
+            emptyList(),
+            listOf(ParsedTask("", "מפגש גיבוש", friday, timed = true, event = true), ParsedTask("", "פיקניק משפחות", friday, timed = true, event = true)),
+            "", 100, 200,
+        )
+        assertEquals(listOf("מפגש גיבוש"), twice.map { it.what })
     }
 }
 

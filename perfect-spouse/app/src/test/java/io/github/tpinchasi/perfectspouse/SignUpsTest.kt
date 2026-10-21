@@ -36,7 +36,7 @@ class SignUpsTest {
             merged = listOf((7..7) to (2..3)),
         )
         val found = SignUps.find(listOf(g), today, listOf("נועה"))
-        assertEquals(listOf("יום ד׳ 4.11"), found.mine)
+        assertEquals(listOf("נועה פינחסי — יום ד׳ 4.11"), found.mine)
         assertEquals(listOf(4 to 3, 5 to 2, 5 to 3), found.free.map { it.row to it.column })
         assertEquals(listOf("יום ב׳ 2.11", "יום ג׳ 3.11"), SignUps.rows(found).map { it.label })
         val first = found.free.first()
@@ -59,7 +59,7 @@ class SignUpsTest {
         val found = SignUps.find(listOf(g), today, listOf("נועה"))
         assertEquals(listOf("עוגה · 2", "צלחות וכוסות"), found.free.map { it.label })
         assertTrue(found.free.all { it.date == null && it.column == 2 && it.heading == "מי מביא?" })
-        assertEquals(listOf("פירות"), found.mine)
+        assertEquals(listOf("אבא של נועה — פירות"), found.mine)
     }
 
     /** Not a sign-up sheet: no column for names (a budget), or too many (a wide table). */

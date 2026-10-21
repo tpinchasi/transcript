@@ -35,6 +35,8 @@ class SearchTest {
         // Every word typed.
         assertEquals(listOf(wedding, gift), Search.byWords(items, "חתונה"))
         assertEquals(listOf(gift), Search.byWords(items, "מתנה לחתונה"))
+        // A last ה or ת: "חתונת" (as in "חתונת יעל") finds "חתונה".
+        assertEquals(listOf(wedding, gift), Search.byWords(items, "חתונת"))
         assertEquals(emptyList<People.Item>(), Search.byWords(items, "מה עם"))
         // Done ones too, after the open ones.
         assertEquals(listOf(old), Search.byWords(items, "ספרייה"))

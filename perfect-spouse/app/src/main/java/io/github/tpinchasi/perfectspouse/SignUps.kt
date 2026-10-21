@@ -31,7 +31,7 @@ object SignUps {
         val others: List<String>,
     )
 
-    /** `free`, in the sheet's order (soonest first, by date); `mine`: what the user or their family are down for. */
+    /** `free`, in the sheet's order (soonest first, by date); `mine`: what the user or their family are down for, with whose name ("עופרי — שתייה"). */
     class Found(val free: List<Slot>, val mine: List<String>)
 
     /** At most this many columns for names: a wider table isn't a sign-up sheet. */
@@ -91,7 +91,8 @@ object SignUps {
                 else (listOf(key) + r.filterKeys { it != keyColumn && it !in nameColumns && !NOTES.containsMatchIn(headings[it].orEmpty()) }.values)
                     .map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
                 if (r.values.any { cell -> wanted.any { Family.named(cell, it) } }) {
-                    mine += label
+                    val who = nameColumns.keys.mapNotNull { r[it] }.firstOrNull { cell -> wanted.any { Family.named(cell, it) } }
+                    mine += if (who != null) "${who.trim()} — $label" else label
                     continue
                 }
                 if (date != null && date < today) continue

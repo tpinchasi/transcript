@@ -197,13 +197,14 @@ fun PersonScreen(name: String) {
                     )
                 }
             }
-            // A sign-up sheet shared lately (turns, things to bring), with free rows and the family not down in it yet.
+            // A sign-up sheet shared lately (turns, things to bring), with free rows; what the family's down for already, said.
             val turns = d.chat?.messages?.lastOrNull { m ->
                 m.media?.isLink == true && (m.media.free ?: 0) > 0 && now - m.time < 21 * 24 * 3600_000L && GoogleSheets.id(m.media.source.orEmpty()) != null
             }
             if (turns != null) item {
                 QuietLine(
-                    "אפשר להירשם בגיליון ״${turns.media?.name ?: "שנשלח"}״: " + Dates.plural(turns.media?.free ?: 0, "מקום פנוי אחד", "2 מקומות פנויים", "{n} מקומות פנויים"),
+                    "אפשר להירשם בגיליון ״${turns.media?.name ?: "שנשלח"}״: " + Dates.plural(turns.media?.free ?: 0, "מקום פנוי אחד", "2 מקומות פנויים", "{n} מקומות פנויים") +
+                        (turns.media?.mine?.let { ". כבר רשומים: $it" } ?: ""),
                     "להירשם", { signUp = turns }, Modifier.padding(top = 10.dp),
                 )
             }
@@ -446,7 +447,6 @@ private fun PersonSettingsContent(
     var redo by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
     val preparing = remember { Models.summaryModelFile(context) == null }
-    val inFamily = remember { io.github.tpinchasi.perfectspouse.Family.withContact(context, name) }
     if (!service) {
         Box(Modifier.padding(top = 16.dp)) { ProfileFields(name, d.group, edit, onEdit) }
         if (d.group) Box(Modifier.spot("person:quiet")) {
@@ -456,7 +456,10 @@ private fun PersonSettingsContent(
             ) { on -> Settings.update(context) { it.copy(quietChats = if (on) it.quietChats + name else it.quietChats - name) } }
         }
         if (d.group) Box(Modifier.padding(top = 8.dp).spot("person:family")) { GroupFamilyRow(name) }
-        inFamily?.let { m -> SettingLink("במשפחה", "קבוצות ההורים של הילדים") { onClose(); nav.family(m.name) } }
+        // Family (a kind of theirs): the groups about them, as a group's page links them (GroupFamilyRow).
+        if (!d.group && io.github.tpinchasi.perfectspouse.Kinds.of(edit.relationship)?.family == true) {
+            Box(Modifier.padding(top = 8.dp).spot("person:groups")) { FamilyGroupsRow(name) }
+        }
     } else {
         SettingSwitch(
             "לשמור ולסכם את כל ההודעות שלהם", "בלי זה נשמרים רק תורים, תשלומים ומשלוחים",

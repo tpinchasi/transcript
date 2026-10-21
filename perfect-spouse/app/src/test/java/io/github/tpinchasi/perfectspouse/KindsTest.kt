@@ -49,7 +49,7 @@ class KindsTest {
     fun theOutcome() {
         fun lines(p: ContactProfile, group: Boolean = false, notify: Boolean = true) = Kinds.outcome(p, group, notify).map { it.second }
         assertEquals(
-            listOf("סיכום של כל שיחה והודעות", "תזכורת על כל מה שביקשו ממך או שהבטחת לעשות", "התראה רק כשיש תזכורת או אירוע בשבילך"),
+            listOf("סיכום של כל שיחה והודעות", "תזכורת על כל מה שביקשו ממך או שהבטחת לעשות", "התראה רק על משימה או אירוע חדשים בשבילך"),
             lines(ContactProfile()),
         )
         val parents = Kinds.apply(ContactProfile(), kind("הורי הכיתה"))
@@ -57,7 +57,7 @@ class KindsTest {
             listOf(
                 "סיכום של ההודעות, בעיקר על: ״אירועים, תשלומים, טפסים, ציוד ושינויים במערכת״",
                 "תזכורת רק על: ״אירועים, תשלומים, טפסים לחתום וציוד להביא״",
-                "התראה רק כשיש תזכורת או אירוע בשבילך",
+                "התראה רק על משימה או אירוע חדשים בשבילך",
             ),
             lines(parents, group = true),
         )
@@ -65,6 +65,6 @@ class KindsTest {
         assertEquals("בלי התראות, עד שיהיה כתוב על מה להתריע", lines(ContactProfile(show = Show.ALERT))[2])
         assertEquals(listOf("בלי תזכורות", "בלי התראות: הסיכומים מחכים בדף הזה"), lines(ContactProfile(show = Show.SUMMARIES)).drop(1))
         assertEquals("בלי התראות, כמו שהוגדר", lines(ContactProfile(remind = "בלי התראות"))[2])
-        assertEquals("בלי התראות על סיכומים (כבוי בהגדרות)", lines(ContactProfile(), notify = false)[2])
+        assertEquals("בלי התראות על משימות ואירועים חדשים (כבוי בהגדרות)", lines(ContactProfile(), notify = false)[2])
     }
 }

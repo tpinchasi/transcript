@@ -531,10 +531,25 @@ seconds to the sheet).
 
 ## Family members, and the groups about them
 
-On the People tab, "המשפחה": the user's family, kids first, who may have no
-phone: a name, who they are ("הבת שלי, כיתה ג׳2") and nicknames ("נועל׳ה").
-A group is linked to them on its page ("הקבוצה קשורה ל…") or in theirs
-(`Family.kt`, `ui/FamilyScreen.kt`; `ContactProfile.family`, on the group).
+The user's family is their contacts marked as family — "אשתי", "בעלי", "בן/בת
+הזוג", "אמא", "אבא", "הבת שלי", "הבן שלי", "אח", "אחות" (`Kind.family`) — and
+those without a phone (a young child), added from "להוסיף" → "בן או בת משפחה
+בלי טלפון": a name, who they are ("הבת שלי, כיתה ג׳2") and nicknames
+("נועל׳ה"), listed among the contacts ("נועה · הבת שלי, כיתה ג׳2 · בלי
+טלפון"). A family contact's settings say what they're called in messages
+("איך קוראים ל… בהודעות", `ContactProfile.nicknames`; the contact's first
+name to start with, unless it's "אמא" or "חיים שלי") and which groups are
+about them. A group is linked to them on its page ("הקבוצה קשורה ל…") or in
+theirs (`Family.kt`, `ui/FamilyScreen.kt`; `ContactProfile.family`, on the
+group).
+
+Until 21.10.2026 the family was a list of its own on the People tab, beside
+the contacts ("if I defined a contact as my wife, the contact needs to be
+marked as such, and we don't need a separate list"). A member of it whose
+contact is followed became that contact (`Family.merge`): marked as what
+their "מי זה?" said, if the contact wasn't marked as anything yet, with
+their name as a nickname (so a sheet's "עופרי" is still theirs) and their
+groups linked to the contact. The rest stayed, as members without a phone.
 
 In a linked group, what names the family member is the user's, even in a
 busy group set to "רק מה שנוגע אליי"; a request to the whole class ("כולם
@@ -555,15 +570,13 @@ busy group set to "רק מה שנוגע אליי"; a request to the whole class 
   only if the messages have it (the model wrote today's for "מתי שנוח").
   Her name doesn't tie a reminder to an event ("לאסוף את הקלמר של נועה"
   isn't for "משחק של נועה אצל מירב").
-- **Their contact, if they have a phone** (not required): picked from the
-  phone's contacts, or one of the people followed. Then what they write in a
-  linked group counts as about them too ("אבא תביא לי מחר את הנעליים של
-  הבלט", from עופרי in her dance group: "להביא את נעלי הבלט", 5 of 5 on the
-  Mac); their calls and messages can be summarized (offered when linking),
-  with who they are in their contact's "מי זה"; and their page shows what's
-  open with them too.
-- **Their page:** their groups, and what's open that names them, from every
-  chat and call.
+- **A family contact:** what they write in a linked group counts as about
+  them too ("אבא תביא לי מחר את הנעליים של הבלט", from עופרי in her dance
+  group: "להביא את נעלי הבלט", 5 of 5 on the Mac). To the model, and in a
+  task, they're called by their first nickname ("עופרי: …", not "עופרי
+  פינחסי 🦄").
+- **One without a phone:** their page has their groups, and what's open
+  that names them, from every chat and call.
 - **Cost:** a few seconds more for such a group's summary (6 on the
   emulator), only when a message mentions them.
 
@@ -649,7 +662,13 @@ first start for the people chosen there.
 What's already saved isn't added twice. The same SMS seen in its
 notification and in the phone's SMS counts once (within 10 minutes). Earlier
 messages get their own summary, up to the first one there was. A reminder
-for a day already gone isn't added (`Chats.merge`).
+for a day already gone isn't added (`Chats.merge`). An event already saved
+in the chat, said again in other words, isn't added either: at the same
+time, or, not both with a time, on the same day with one saying all the
+other does (a class group's "מפגש גיבוש ראשון, כיתה ח'3" and, a day later,
+its "פיקניק משפחות", both Friday at 11:00: two events until 21.10.2026).
+The saved one stays, and takes the new words only if they say all it did
+and more ("מסיבת סיום" → "מסיבת סיום אצל דנה").
 
 **Tested** on an Android 15 emulator, without Gemma, so summaries waited:
 - A sender's SMS found in the phone's SMS once its notification was gone,
@@ -905,8 +924,11 @@ to a party, roles — can be signed up in from the app (`SignUps.kt`,
   layout without such columns (names across the top, marks) finds nothing,
   and the sheet is offered to open instead.
 - **Offered** on the chat's page ("אפשר להירשם בגיליון ״…״: 14 מקומות
-  פנויים"), when the user's family isn't down in it yet, and under the
-  link on the messages page.
+  פנויים"), under the link on the messages page, and in the notification of
+  the summary that brought it ("להירשם"). With the family down in it
+  already, it says for what ("כבר רשומים: עופרי — 2 מיץ תפוחים…"), and is
+  offered all the same: until 21.10.2026 it wasn't, and a group asking
+  for more food to be signed up for went unseen.
 - **Picking.** The free rows, with who else is down on each, and, on a
   date, what the user already has that day; what will be written (the
   child's name with the family name, in a group about one child; else the
@@ -1330,6 +1352,26 @@ asked about.
   להזכיר?", and "מחר ב-9:00" rang then only; a task at 16:32 rang "בעוד 10
   דק׳: …" at 16:22 (the setting at 10).
 
+Only what's to do is notified (21.10.2026: the summaries' notifications
+were "annoying, and of no value"):
+- **New tasks and events,** themselves, from a chat or a call: "אירוע חדש:
+  פיקניק משפחות · יום שישי 11:00", or "2 משימות חדשות" with a line each,
+  then where from ("רונית · וואטסאפ"), what was cancelled, moved or added
+  to a list, and a sheet to sign up in. Not the summary's first sentence,
+  as until then ("סיכום וואטסאפ · …"); the summary is on the person's page.
+  The channel is "משימות ואירועים חדשים", and Settings → התראות → "להודיע
+  על משימות ואירועים חדשים" turns it off.
+- **Working in the background,** Android requires a notification (a
+  foreground service): one line, "פועל ברקע", the same throughout, without
+  who, what or a progress bar (`workingNotification`; what's being done is
+  in "מה קורה עכשיו", a tap away). Its channel is the least important
+  ("background"; Android shows it as silent), and it's deferred, so work
+  done within 10 seconds never shows it. Tried on the emulator: a chat's
+  summary showed "IFocus · פועל ברקע" among the silent ones, then "2 משימות
+  חדשות" with both tasks.
+- **Unchanged:** the reminders themselves, "מה שביקשת לדעת", and what asks
+  for a tap (a sharing group closed, a summary that couldn't start).
+
 ## Help ("עזרה")
 
 Asked for (19.10.2026): questions on how to do things, answered and
@@ -1381,6 +1423,22 @@ transcribing them works the phone for minutes.
   the call's page, brought it in; the dialog's long version (the length
   set to 42 minutes); "בזמן טעינה" ran 25 seconds after the charger was
   connected.
+
+## A call read only in part as it went
+
+On 21.10.2026 a 42-second call on the S25 came out as its first 8 seconds,
+and a task said after them was lost: the recording was read once, 8
+seconds in, and no later look found more (the recorder may hold back what
+it writes, or rewrite the file at hang-up; the Play build's own log
+doesn't reach the phone's, so which wasn't seen). After hang-up, the
+finished recording's length is now compared with what was read: more than
+2 seconds short, the finished file, which has its index by then, is
+decoded the usual way (`LiveSession.Track.decodeFinished`), and what was
+transcribed stays. The same 42 seconds, transcribed on the Mac with the
+phone's model, came out whole. Tried on the emulator with a recording laid
+out as Samsung's, with bytes after 8 seconds the reader can't read (and
+the index skips): "00:07 read during the call, decoding the finished
+recording", and the transcript was all 30 seconds.
 
 ## What's being done now ("מה קורה עכשיו")
 

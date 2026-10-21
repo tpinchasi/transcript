@@ -81,7 +81,7 @@ fun WholeCallsDialog(calls: List<CutCalls.Call>, onDismiss: () -> Unit) {
                     }
                 } else calls.firstOrNull()?.let { about(it) }
                 if (picked.isNotEmpty()) Text(
-                    "נתמלל את השיחה כולה ונסכם מחדש.$takes" +
+                    (if (picked.size > 1) "נתמלל את השיחות כולן ונסכם מחדש." else "נתמלל את השיחה כולה ונסכם מחדש.") + takes +
                         if (long) "\n\nזו שיחה ארוכה, והמכשיר עלול להתחמם ולצרוך סוללה." else "",
                     Modifier.padding(top = 12.dp),
                 )

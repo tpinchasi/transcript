@@ -52,40 +52,33 @@ import io.github.tpinchasi.perfectspouse.FamilyMember
 import io.github.tpinchasi.perfectspouse.Jobs
 import io.github.tpinchasi.perfectspouse.MyVoice
 import io.github.tpinchasi.perfectspouse.People
-import io.github.tpinchasi.perfectspouse.Profiles
 import io.github.tpinchasi.perfectspouse.Settings
 
 /** The groups the user follows, to link to a family member. */
 private fun groups(context: android.content.Context): List<String> =
     Settings.load(context).autoContacts.keys.filter { Chats.isGroup(context, it) }.sorted()
 
-/** "המשפחה" on the People tab: the family members, and adding one. */
+/** A family contact's settings: the groups about them ("הורי כיתה ח׳3" is עופרי's class), as a group's page links them (GroupFamilyRow). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FamilyList(members: List<Pair<FamilyMember, Int>>) {
-    val nav = LocalNav.current
-    var adding by remember { mutableStateOf(false) }
-    Column {
-        SectionTitle("המשפחה", Modifier.padding(horizontal = 16.dp).spot("people:family")) {
-            TextButton(onClick = { adding = true }, Modifier.padding(end = 8.dp)) { Text("להוסיף") }
-        }
-        if (members.isEmpty()) {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                SmallNote("הילדים (גם בלי טלפון) ובני משפחה: אפשר לקשר אליהם קבוצות, למשל קבוצת ההורים בכיתה — ומה שנוגע להם שם יגיע אליך כתזכורת.")
+fun FamilyGroupsRow(name: String) {
+    val context = LocalContext.current
+    val refresh = rememberRefresh()
+    val all = remember { groups(context) }
+    val linked by loaded(refresh to name, emptyList<String>()) { Family.groupsOf(context, name) }
+    Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("קבוצות שקשורות ל${Dates.bidi(name)}", style = MaterialTheme.typography.titleSmall)
+        if (all.isEmpty()) SmallNote("עוד אין קבוצות במעקב. אחרי שמוסיפים קבוצה (למשל קבוצת ההורים בכיתה), אפשר לקשר אותה כאן.")
+        else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            all.forEach { g ->
+                FilterChip(selected = g in linked, onClick = {
+                    Family.link(context, g, name, g !in linked)
+                    Jobs.changes.value++
+                }, label = { Text(Dates.bidi(g)) })
             }
         }
-        for ((m, groups) in members) {
-            ListItem(
-                headlineContent = { Text(m.name) },
-                supportingContent = {
-                    val parts = listOfNotNull(m.about.ifBlank { null }, if (groups > 0) Dates.plural(groups, "קבוצה אחת", "2 קבוצות", "{n} קבוצות") else null)
-                    if (parts.isNotEmpty()) Text(parts.joinToString(" · "))
-                },
-                leadingContent = { Avatar(m.name) },
-                modifier = Modifier.clickableRow { nav.family(m.name) },
-            )
-        }
+        if (all.isNotEmpty()) SmallNote("מה שנוגע ל${Dates.bidi(name)} בקבוצות שבחרת — בשם או בכינוי — יגיע אליך כתזכורת.")
     }
-    if (adding) FamilyDialog(null) { adding = false }
 }
 
 /** A group's page: which family members it's about. */
@@ -106,8 +99,9 @@ fun GroupFamilyRow(group: String) {
                     Jobs.changes.value++
                 }, label = { Text(Dates.bidi(m.name)) })
             }
-            AssistChip(onClick = { adding = true }, label = { Text(if (members.isEmpty()) "להוסיף ילד או בן משפחה" else "מישהו אחר") }, leadingIcon = { Icon(Icons.Default.Add, null) })
+            AssistChip(onClick = { adding = true }, label = { Text("ילד בלי טלפון") }, leadingIcon = { Icon(Icons.Default.Add, null) })
         }
+        if (members.isEmpty()) SmallNote("בני המשפחה הם אנשי הקשר שהגדרת כ׳הבת שלי׳, ׳אשתי׳ וכו׳ — וילדים בלי טלפון, שאפשר להוסיף כאן.")
         SmallNote(
             if (linked.isEmpty()) "למשל קבוצת ההורים בכיתה של הבת שלך: מה שנוגע לה בקבוצה — בשם או בכינוי — יגיע אליך כתזכורת."
             else "מה שנוגע ל" + linked.joinToString(" ול") { Dates.bidi(it) } + " בקבוצה — בשם או בכינוי — יגיע אליך כתזכורת. בקשות לכל הכיתה נשארות של ״כולם״.",
@@ -116,9 +110,10 @@ fun GroupFamilyRow(group: String) {
     if (adding) FamilyDialog(null, group = group) { adding = false }
 }
 
-/** Adding a family member (`member` null) or changing one; `group`: opened
- *  from that group's page, linked from the start. Their contact is optional:
- *  not every child has a phone. */
+/** Adding a family member without a phone (`member` null), or changing one;
+ *  `group`: opened from that group's page, linked from the start. One with
+ *  a phone is a contact, marked as family on their page (Kinds). One kept
+ *  from before with a contact keeps it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FamilyDialog(member: FamilyMember?, group: String? = null, onDone: () -> Unit) {
@@ -126,12 +121,6 @@ fun FamilyDialog(member: FamilyMember?, group: String? = null, onDone: () -> Uni
     var name by rememberSaveable { mutableStateOf(member?.name.orEmpty()) }
     var about by rememberSaveable { mutableStateOf(member?.about.orEmpty()) }
     var nicknames by rememberSaveable { mutableStateOf(member?.nicknames?.joinToString(", ").orEmpty()) }
-    var contact by rememberSaveable { mutableStateOf(member?.contact.orEmpty()) }
-    var contactPhone by rememberSaveable { mutableStateOf<String?>(null) }
-    // The people followed (not groups), to pick their contact from.
-    val people = remember { Settings.load(context).autoContacts.keys.filter { !Chats.isGroup(context, it) }.sorted() }
-    var followThem by rememberSaveable { mutableStateOf(true) }
-    val pick = rememberContactPicker { n, phone -> contact = n; contactPhone = phone }
     val all = remember { groups(context) }
     val linkedBefore = remember { member?.let { Family.groupsOf(context, it.name) }.orEmpty() }
     var chosen by remember { mutableStateOf((linkedBefore + listOfNotNull(group)).toSet()) }
@@ -139,7 +128,7 @@ fun FamilyDialog(member: FamilyMember?, group: String? = null, onDone: () -> Uni
     val ok = name.isNotBlank() && name.trim() !in taken
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text(if (member == null) "בן או בת משפחה" else "לערוך") },
+        title = { Text(if (member == null) "בן או בת משפחה בלי טלפון" else "לערוך") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("שם") }, placeholder = { Text("נועה") })
@@ -149,28 +138,7 @@ fun FamilyDialog(member: FamilyMember?, group: String? = null, onDone: () -> Uni
                     label = { Text("כינויים (לא חובה)") }, placeholder = { Text("נועל׳ה, נוני") },
                 )
                 if (name.trim() in taken) SmallNote("כבר יש בן משפחה בשם הזה.")
-                Text("איש קשר בטלפון (לא חובה)", style = MaterialTheme.typography.titleSmall)
-                if (contact.isNotBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(contact, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        TextButton(onClick = { contact = ""; contactPhone = null }) { Text("להסיר") }
-                    }
-                    if (contact !in people) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickableRow { followThem = !followThem }) {
-                            Checkbox(checked = followThem, onCheckedChange = { followThem = it })
-                            Text("לסכם גם את השיחות וההודעות איתו או איתה", style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                } else {
-                    // Followed already, and named like them: one tap.
-                    val first = name.trim().substringBefore(' ')
-                    val likely = people.filter { first.length >= 2 && it.startsWith(first) }
-                    if (likely.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        likely.forEach { p -> AssistChip(onClick = { contact = p }, label = { Text(Dates.bidi(p)) }) }
-                    }
-                    TextButton(onClick = pick) { Text("בחירה מאנשי הקשר") }
-                    SmallNote("אם יש לו או לה טלפון: השיחות וההודעות איתם, ומה שהם כותבים בקבוצות, יקבלו את ההקשר.")
-                }
+                if (member == null) SmallNote("יש לו או לה טלפון? אפשר להוסיף אותם כאיש קשר ולבחור ׳הבת שלי׳ או ׳הבן שלי׳.")
                 if (all.isNotEmpty()) {
                     Text("קבוצות שקשורות אליו או אליה", style = MaterialTheme.typography.titleSmall)
                     all.forEach { g ->
@@ -186,14 +154,8 @@ fun FamilyDialog(member: FamilyMember?, group: String? = null, onDone: () -> Uni
         },
         confirmButton = {
             TextButton(enabled = ok, onClick = {
-                val m = FamilyMember(name.trim(), about.trim(), nicknames.split(',', '،').map { it.trim() }.filter { it.isNotEmpty() }, contact.trim())
+                val m = FamilyMember(name.trim(), about.trim(), nicknames.split(',', '،').map { it.trim() }.filter { it.isNotEmpty() }, member?.contact.orEmpty())
                 Family.save(context, m, member?.name)
-                if (m.contact.isNotEmpty()) {
-                    if (m.contact !in people && followThem) follow(context, m.contact, contactPhone)
-                    // Who they are, for their own calls' and messages' summaries.
-                    val p = Profiles.load(context, m.contact)
-                    if (p.about.isBlank() && m.about.isNotBlank()) Profiles.save(context, m.contact, p.copy(about = m.about))
-                }
                 for (g in all) Family.link(context, g, m.name, g in chosen)
                 Jobs.changes.value++
                 onDone()
@@ -238,7 +200,7 @@ fun FamilyScreen(name: String) {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "עוד") }
                     DropdownMenu(menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("לערוך") }, onClick = { menu = false; editing = true })
-                        DropdownMenuItem(text = { Text("להסיר מהמשפחה") }, onClick = { menu = false; confirm = true })
+                        DropdownMenuItem(text = { Text("למחוק") }, onClick = { menu = false; confirm = true })
                     }
                 },
             )

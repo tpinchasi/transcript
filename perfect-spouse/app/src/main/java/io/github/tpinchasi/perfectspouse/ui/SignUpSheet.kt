@@ -129,7 +129,9 @@ fun SignUpSheet(chat: String, message: ChatMessage, onDone: () -> Unit) {
         } ?: ChatTask("", "$title: ${slot.label}", now, now, id = now * 100, source = Reminders.MANUAL)
         withContext(Dispatchers.IO) {
             Chats.restoreTask(context, chat, event)
-            Chats.updateMessage(context, chat, message) { it.copy(media = it.media?.copy(free = 0)) }
+            Chats.updateMessage(context, chat, message) { m ->
+                m.copy(media = m.media?.copy(free = 0, mine = listOfNotNull(m.media.mine, "${written.trim()} — ${slot.label}").joinToString("; ")))
+            }
         }
         Jobs.changes.value++
         val range = SignUps.a1(slot)
@@ -143,7 +145,7 @@ fun SignUpSheet(chat: String, message: ChatMessage, onDone: () -> Unit) {
                 }
                 withContext(Dispatchers.IO) {
                     Chats.setTask(context, chat, event, null)
-                    Chats.updateMessage(context, chat, message) { it.copy(media = it.media?.copy(free = message.media?.free)) }
+                    Chats.updateMessage(context, chat, message) { it.copy(media = it.media?.copy(free = message.media?.free, mine = message.media?.mine)) }
                 }
                 Jobs.changes.value++
                 if (!ok) nav.tell("לא הצלחנו למחוק מהגיליון: כדאי לפתוח אותו ולמחוק בעצמך")
@@ -252,7 +254,7 @@ fun SignUpSheet(chat: String, message: ChatMessage, onDone: () -> Unit) {
                     Text("בודקים מה פנוי…", style = MaterialTheme.typography.bodyLarge)
                 }
                 else -> {
-                    if (t.found.mine.isNotEmpty()) SmallNote("כבר רשומים: " + t.found.mine.joinToString(", "))
+                    if (t.found.mine.isNotEmpty()) SmallNote("כבר רשומים: " + t.found.mine.joinToString("; "))
                     // A row once, in its first free cell.
                     val days = SignUps.rows(t.found)
                     if (days.isEmpty()) {

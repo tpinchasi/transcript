@@ -115,4 +115,49 @@ class FamilyTest {
     fun describe() {
         assertEquals("נועה (הבת שלי, כיתה ג׳2; נקרא/ת גם נועל׳ה); איתי", Family.describe(listOf(noa, FamilyMember("איתי"))))
     }
+
+    /** A contact marked as family (21.10.2026): by the contact's name, called by their first nickname. */
+    @Test
+    fun aContactInTheFamily() {
+        val wife = FamilyMember("חיים שלי", "אשתי", listOf("רונית", "רוני"), contact = "חיים שלי")
+        assertTrue(wife.isContact)
+        assertEquals("רונית", wife.called)
+        assertEquals("רונית (אשתי; נקרא/ת גם רוני)", Family.describe(listOf(wife)))
+        assertTrue(Family.mentions("רונית הביאה עוגה", wife))
+        val (_, user) = Family.prompt(listOf(wife), "הורי הכיתה", "יום רביעי 2026-10-21", listOf("דנה: רונית תביאי מפות"))
+        assertTrue(user, user.contains("רונית — אשתי"))
+        assertTrue(user, user.contains("ממני או מרונית לעשות"))
+        // Without nicknames: the contact's name, as words.
+        assertEquals("עופרי פינחסי", FamilyMember("עופרי פינחסי 🦄", "הבת שלי", contact = "עופרי פינחסי 🦄").called)
+        // One without a phone is called by their name.
+        assertEquals("נועה", noa.called)
+    }
+
+    /** Marked as family: the contact's first name, if it is one, as what they're called. */
+    @Test
+    fun theirFirstName() {
+        val daughter = Kinds.apply(ContactProfile(), Kinds.of("הבת שלי")!!)
+        assertEquals(listOf("עופרי"), Family.withName(daughter, "עופרי פינחסי 🦄").nicknames)
+        assertEquals(emptyList<String>(), Family.withName(Kinds.apply(ContactProfile(), Kinds.of("אשתי")!!), "חיים שלי").nicknames)
+        assertEquals(emptyList<String>(), Family.withName(Kinds.apply(ContactProfile(), Kinds.of("אמא")!!), "אמא").nicknames)
+        // Not family, or named already: as it was.
+        assertEquals(emptyList<String>(), Family.withName(Kinds.apply(ContactProfile(), Kinds.of("חבר")!!), "דני כהן").nicknames)
+        assertEquals(listOf("נוני"), Family.withName(daughter.copy(nicknames = listOf("נוני")), "נועה כהן").nicknames)
+        // Kept with the profile.
+        assertEquals(listOf("עופרי", "עופ"), Profiles.parse(Profiles.json(daughter.copy(nicknames = listOf("עופרי", "עופ"))))!!.nicknames)
+        assertEquals(emptyList<String>(), Profiles.parse(Profiles.json(daughter))!!.nicknames)
+    }
+
+    /** What a family member's "מי זה?" says they are: for marking their contact when the list went. */
+    @Test
+    fun theirKindInWords() {
+        assertEquals("הבת שלי", Family.kindIn("הבת שלי, כיתה ג׳2")?.label)
+        assertEquals("הבן שלי", Family.kindIn("בני הקטן")?.label)
+        assertEquals("אשתי", Family.kindIn("אשתי")?.label)
+        assertEquals("בת הזוג שלי", Family.kindIn("בת הזוג שלי")?.label)
+        assertEquals("אמא", Family.kindIn("אמא שלי")?.label)
+        assertEquals("אחות", Family.kindIn("אחותי הגדולה")?.label)
+        assertNull(Family.kindIn("השכנה מלמטה"))
+        assertNull(Family.kindIn(""))
+    }
 }

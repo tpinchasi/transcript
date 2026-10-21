@@ -47,6 +47,7 @@ import io.github.tpinchasi.perfectspouse.ContactProfile
 import io.github.tpinchasi.perfectspouse.ContactProfile.Show
 import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.Jobs
+import io.github.tpinchasi.perfectspouse.Family
 import io.github.tpinchasi.perfectspouse.Kinds
 import io.github.tpinchasi.perfectspouse.Profiles
 import io.github.tpinchasi.perfectspouse.Settings
@@ -61,6 +62,7 @@ internal fun saveProfile(context: Context, name: String, edit: ContactProfile) {
     val next = now.copy(
         relationship = edit.relationship, about = edit.about, focus = edit.focus, remind = edit.remind,
         show = edit.show, shopping = edit.shopping, calendar = edit.calendar, email = edit.email.trim(),
+        nicknames = edit.nicknames.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
     )
     if (next != now) {
         Profiles.save(context, name, next)
@@ -90,7 +92,7 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             Text(if (group) "איזו קבוצה זו?" else "איך נגדיר את ${Dates.bidi(name)}?", style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (if (group) Kinds.GROUPS else Kinds.PEOPLE).forEach { k ->
-                    FilterChip(selected = kind == k, onClick = { if (kind != k) onChange(Kinds.apply(p, k)) }, label = { Text(k.label) })
+                    FilterChip(selected = kind == k, onClick = { if (kind != k) onChange(Family.withName(Kinds.apply(p, k), name)) }, label = { Text(k.label) })
                 }
             }
         }
@@ -108,6 +110,17 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             label = { Text(if (group) "על מה הקבוצה" else "אפשר גם לכתוב מי איש הקשר עבורך") },
             placeholder = { Text(if (group) "קבוצת ההורים של כיתה ג׳2" else "אשתי. עובדת בהייטק, ויש לנו שני ילדים: נועה ואיתי") },
         )
+
+        // Family: what they're called, to find in groups and sheets (Family; the contact's name often isn't it).
+        if (!group && kind?.family == true) {
+            var names by remember(name) { mutableStateOf(p.nicknames.joinToString(", ")) }
+            OutlinedTextField(
+                names, { text -> names = text; onChange(p.copy(nicknames = text.split(',', '،').map { it.trim() }.filter { it.isNotEmpty() })) },
+                Modifier.fillMaxWidth().spot("person:nicknames"), singleLine = true,
+                label = { Text("איך קוראים ל${Dates.bidi(name)} בהודעות") }, placeholder = { Text("נועה, נועל׳ה") },
+                supportingText = { Text("בן או בת משפחה: מה שנאמר עליהם בקבוצות, ושורה עם השם הזה בגיליון, נוגעים אליך.") },
+            )
+        }
 
         Column(Modifier.spot("person:show"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (group) "מה להראות לך מהקבוצה" else "מה להראות לך מאיש הקשר", style = MaterialTheme.typography.titleSmall)
@@ -140,7 +153,7 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             label = { Text(if (alert) "על מה להתריע לך?" else if (group) "למה לשים לב בתקשורת שלך עם הקבוצה" else "למה לשים לב בתקשורת שלך עם איש הקשר") },
             placeholder = { Text(if (alert) "למשל: שיח אלים, מי מוכר אופניים" else "למשל: הבית, הילדים וקניות") },
             isError = alert && p.focus.isBlank(),
-            supportingText = { Text(if (alert) "נתריע רק כשהנושא הזה עולה, עם מה שנאמר." else "הסיכום יתמקד בזה. זה לא משנה על מה נזכיר לך.") },
+            supportingText = { Text(if (alert) "נתריע רק כשהנושא הזה עולה, עם מה שנאמר." else "הסיכום יתמקד בזה.") },
         )
         if (!alert && Watch.asksForAlert(p.focus)) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("רצית רק התראה כשזה עולה?", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)

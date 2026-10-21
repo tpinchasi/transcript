@@ -110,7 +110,7 @@ fun DictateButton(d: Dictation, onText: (String) -> Unit) {
             if (gone) return@launch
             d.stage = Dictation.Stage.IDLE
             heard.onSuccess { text ->
-                if (text.isBlank()) d.problem = "לא שמענו. אפשר לנסות שוב, קרוב יותר לטלפון." else onText(text)
+                if (text.none { it.isLetterOrDigit() }) d.problem = "לא שמענו. אפשר לנסות שוב, קרוב יותר לטלפון." else onText(text)
             }.onFailure { d.problem = "לא הצלחנו לרשום את מה שאמרת. אפשר לנסות שוב, או להקליד." }
         }
     }

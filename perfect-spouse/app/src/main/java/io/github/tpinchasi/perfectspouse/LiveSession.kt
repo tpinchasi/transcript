@@ -259,6 +259,11 @@ class LiveSession(
     private fun finish(t: Track, recording: Recording, threads: Int): Result {
         progress("מסיימים לתמלל את השיחה: ${t.title}", 0f)
         t.decode(final = true)
+        // Less audio than the finished recording holds: reading it while it
+        // grew lost its way (a call of 42s came out as its first 8s). It has
+        // its index now, so it's decoded the normal way.
+        val whole = (recording.durationMs * RATE / 1000).toInt().let { if (limit > 0) minOf(it, limit) else it }
+        if (whole - t.pcm.size > 2 * RATE) t.decodeFinished(recording.uri)
         // Only the call's start: the speakers and the length are of it too.
         val cut = limit > 0 && (t.pcm.size > limit + RATE || recording.durationMs > (limit / RATE + 1) * 1000L)
         if (cut && t.pcm.size > maxOf(limit, t.done)) t.pcm.truncate(maxOf(limit, t.done))
@@ -376,6 +381,33 @@ class LiveSession(
             }
             if (final) sink.flush()
             decodeMs += SystemClock.elapsedRealtime() - t
+        }
+
+        /** All of the finished recording, in place of what was read while it
+         *  grew; what's transcribed stays (the audio starts at the same
+         *  point). If it can't be decoded, what there is stays. */
+        fun decodeFinished(uri: Uri) {
+            Log.w(TAG, "$name: ${formatTime(pcm.seconds)} read during the call, decoding the finished recording")
+            val t = SystemClock.elapsedRealtime()
+            val file = File(stateDir, "$name.whole.pcm").apply { delete() }
+            try {
+                PcmFile(file).use { whole ->
+                    AudioDecoder.decode(context, uri, whole)
+                    if (whole.size <= pcm.size) return
+                    pcm.truncate(0)
+                    var i = 0
+                    while (i < whole.size) {
+                        val j = minOf(whole.size, i + 60 * RATE)
+                        pcm.append(whole.read(i, j))
+                        i = j
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "couldn't decode the finished $name", e)
+            } finally {
+                file.delete()
+                decodeMs += SystemClock.elapsedRealtime() - t
+            }
         }
 
         /** Saves progress: what's transcribed, and how far into the file the

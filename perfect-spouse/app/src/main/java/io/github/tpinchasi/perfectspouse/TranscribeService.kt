@@ -40,7 +40,8 @@ class TranscribeService : Service() {
         private const val EXTRA_CHAT = "chat"
         private const val EXTRA_SINCE = "since"
         private const val EXTRA_UNTIL = "until"
-        const val CHANNEL_PROGRESS = "progress"
+        /** "background" since 21.10.2026, at the least importance; "progress" before (a channel's importance can't change). */
+        const val CHANNEL_PROGRESS = "background"
         const val CHANNEL_DONE = "done"
         /** "מה שביקשת לדעת" (Watch): stands out, unlike a summary. */
         const val CHANNEL_ALERT = "alert"
@@ -137,11 +138,12 @@ class TranscribeService : Service() {
 
         fun createChannels(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java)
+            nm.deleteNotificationChannel("progress")
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_PROGRESS, "עבודה ברקע", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(CHANNEL_PROGRESS, "עבודה ברקע", NotificationManager.IMPORTANCE_MIN),
             )
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_DONE, "סיכומים חדשים", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CHANNEL_DONE, "משימות ואירועים חדשים", NotificationManager.IMPORTANCE_DEFAULT),
             )
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_ALERT, "מה שביקשת לדעת", NotificationManager.IMPORTANCE_HIGH),
@@ -189,7 +191,7 @@ class TranscribeService : Service() {
         createChannels(this)
         try {
             startForeground(
-                NOTIF_PROGRESS, progressNotification("מתחילים…", null, 0f),
+                NOTIF_PROGRESS, workingNotification(),
                 // No daily time limit (see AndroidManifest.xml).
                 if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
                 else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
@@ -320,7 +322,6 @@ class TranscribeService : Service() {
             .apply { setReferenceCounted(false) }
         wakeLock.acquire(6 * 60 * 60 * 1000L)
         try {
-            var waitShown: Jobs.Work? = null
             while (true) {
                 // A call going on now, call recordings, then WhatsApp chats;
                 // what was brought in from before (Jobs.background) after
@@ -340,14 +341,9 @@ class TranscribeService : Service() {
                     wakeLock.acquire(6 * 60 * 60 * 1000L)
                     val work = if (coolingSince != 0L) Jobs.Work.COOLING else Jobs.Work.PAUSE
                     Jobs.running.value = Jobs.Running(Jobs.CHAT, "", work.text, 0f, work = work)
-                    if (waitShown != work) {
-                        waitShown = work
-                        getSystemService(NotificationManager::class.java).notify(NOTIF_PROGRESS, progressNotification(work.text + "…", null, 0f))
-                    }
                     Thread.sleep(WAIT_POLL_MS)
                     continue
                 }
-                waitShown = null
                 wakeLock.acquire(6 * 60 * 60 * 1000L)
                 val gentle = if (job is Jobs.ChatJob) job.background else synchronized(Jobs) { job in Jobs.background.value }
                 Device.gentleThread = if (gentle) Thread.currentThread() else null
@@ -466,17 +462,8 @@ class TranscribeService : Service() {
         val model = Models.speech(this) ?: return
         val p = Pipeline(this)
         pipeline = p
-        var lastUpdate = 0L
         val progress: (String, Float) -> Unit = { stage, fraction ->
             Jobs.running.value = Jobs.Running(Jobs.LIVE_CALL, "", stage, fraction)
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastUpdate > 1000) {
-                lastUpdate = now
-                // Neutral on purpose: the person isn't known yet, and
-                // "transcribing" on screen during a call alarms people.
-                getSystemService(NotificationManager::class.java)
-                    .notify(NOTIF_PROGRESS, progressNotification(WORKING, null, 0f))
-            }
         }
         // Each call's transcript is saved as soon as it's ready (a waiting
         // call can end long before the session does); summaries follow after
@@ -799,17 +786,9 @@ class TranscribeService : Service() {
         getSystemService(NotificationManager::class.java).notify(4_000_000 + (chat.hashCode() and 0xFFFF), n)
     }
 
-    private fun progressForChat(chat: String?, work: Jobs.Work): (String, Float) -> Unit {
-        var lastUpdate = 0L
-        return { stage, fraction ->
-            Jobs.running.value = Jobs.Running(Jobs.CHAT, chat ?: "", stage, fraction, chat = chat ?: "", work = work)
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastUpdate > 1000) {
-                lastUpdate = now
-                getSystemService(NotificationManager::class.java)
-                    .notify(NOTIF_PROGRESS, progressNotification(work.text + "…", chat?.let(Dates::bidi), fraction))
-            }
-        }
+    /** What's being done, in "מה קורה עכשיו" (not in the notification: workingNotification). */
+    private fun progressForChat(chat: String?, work: Jobs.Work): (String, Float) -> Unit = { stage, fraction ->
+        Jobs.running.value = Jobs.Running(Jobs.CHAT, chat ?: "", stage, fraction, chat = chat ?: "", work = work)
     }
 
     /** `changes`: what the messages cancelled or moved, said in the notification. */
@@ -834,21 +813,35 @@ class TranscribeService : Service() {
             notifyServiceDone(chat, fromThis, c.tasks, open, changedLines(changes), email)
             return
         }
+        // A sign-up sheet in them (a turn, something to bring): there's something to do in it.
+        val sheets = those.filter { m -> m.media?.isLink == true && (m.media.free ?: 0) > 0 && GoogleSheets.id(m.media.source.orEmpty()) != null }
+        val signUp = sheets.map { m ->
+            "אפשר להירשם בגיליון ״${m.media?.name ?: "שנשלח"}״: " +
+                Dates.plural(m.media?.free ?: 0, "מקום פנוי אחד", "2 מקומות פנויים", "{n} מקומות פנויים") + (m.media?.mine?.let { ". כבר רשומים: $it" } ?: "")
+        }
         val changed = changedLines(changes) + listOfNotNull(Shopping.line(Shopping.addedFrom(this, chat, summary.from, summary.to))) +
-            Lists.lines(Lists.addedFrom(this, chat, summary.from, summary.to))
+            Lists.lines(Lists.addedFrom(this, chat, summary.from, summary.to)) + signUp
         val profile = Profiles.load(this, chat)
         // An alert is notified on its own (watchChat); "בלי התראות": none.
         if (profile.show == ContactProfile.Show.ALERT || Watch.saysNoNotifications(profile.remind)) return
-        // Only a summary that brought (or changed) a reminder or an event, whatever
-        // was chosen: one with nothing to do was "simply annoying" (18.10.2026). It's
-        // on their page and in "מה חדש".
+        // Only what brought (or changed) a task or an event, or a sheet to sign up
+        // in, whatever was chosen: a summary with nothing to do was "simply
+        // annoying" (18.10.2026). It's on their page and in "מה חדש".
         if (fromThis.isEmpty() && changed.isEmpty()) return
         val sms = those.all { it.sms }
         val id = 2_000_000 + (chat.hashCode() and 0xFFFF)
         val fromSummary = c.tasks.filter { it.source.isEmpty() && it.from >= summary.from && it.to <= summary.to }
-        notifySummary(
-            (if (email) "סיכום מייל · " else if (sms) "סיכום SMS · " else "סיכום וואטסאפ · ") + Dates.bidi(chat), summary.text,
-            fromThis.count { !it.event }, open, id, changed, remindAction(fromThis), shareActions(chat, fromSummary, id),
+        val signUpAction = if (sheets.isEmpty()) null else Notification.Action.Builder(
+            null, "להירשם",
+            PendingIntent.getActivity(
+                this, 6_000 + (chat.hashCode() and 0xFFF),
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(MainActivity.EXTRA_CHAT, chat),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ),
+        ).build()
+        notifyNew(
+            Dates.bidi(chat) + if (email) " · מייל" else if (sms) " · SMS" else " · וואטסאפ",
+            fromThis, c.tasks, open, id, changed, listOfNotNull(remindAction(fromThis), signUpAction) + shareActions(chat, fromSummary, id),
         )
     }
 
@@ -865,11 +858,7 @@ class TranscribeService : Service() {
         chat: String, added: List<ChatTask>, all: List<ChatTask>, open: PendingIntent, changed: List<String> = emptyList(), email: Boolean = false,
     ) {
         if (added.isEmpty() && changed.isEmpty()) return
-        fun line(t: ChatTask) = t.what + when {
-            t.at != null -> " · " + (if (t.timed) Dates.dayAndTime(t.at) else Dates.day(t.at))
-            t.due != null -> " · עד " + Dates.dayAndTime(t.due)
-            else -> ""
-        } + Chats.parts(t, all).filter { !it.done }.joinToString("") { "\n• " + it.what }
+        fun line(t: ChatTask) = itemLine(t, all)
         val first = added.sortedBy { if (it.event) 0 else 1 }.firstOrNull()
         val text = Dates.bidi(chat) + if (email) " · במייל" else " · ב-SMS"
         val id = 2_000_000 + (chat.hashCode() and 0xFFFF)
@@ -897,18 +886,10 @@ class TranscribeService : Service() {
         getSystemService(NotificationManager::class.java).notify(id, n)
     }
 
+    /** What's being done, in "מה קורה עכשיו" (not in the notification: workingNotification). */
     private fun progressFor(recording: Recording, summarizing: Boolean = false): (String, Float) -> Unit {
-        var lastUpdate = 0L
         val who = Settings.load(this).personFor(recording.contact ?: recording.title)
-        return { stage, fraction ->
-            Jobs.running.value = Jobs.Running(recording.id, who, stage, fraction, summarizing = summarizing)
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastUpdate > 1000) {  // notifications are rate-limited
-                lastUpdate = now
-                getSystemService(NotificationManager::class.java)
-                    .notify(NOTIF_PROGRESS, progressNotification("מסכמים את השיחה…", Dates.bidi(who), fraction))
-            }
-        }
+        return { stage, fraction -> Jobs.running.value = Jobs.Running(recording.id, who, stage, fraction, summarizing = summarizing) }
     }
 
     /** Adds an on-device summary to a saved transcript, if summaries are on
@@ -986,22 +967,25 @@ class TranscribeService : Service() {
         )
     }
 
-    private fun progressNotification(stage: String, title: String?, fraction: Float): Notification {
-        val cancel = PendingIntent.getService(
-            this, 1, Intent(this, TranscribeService::class.java).setAction(ACTION_CANCEL),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
-        return Notification.Builder(this, CHANNEL_PROGRESS)
+    /**
+     * The notification Android requires while the app works in the
+     * background (a foreground service): one quiet line, the same throughout,
+     * at the least importance (no icon in the status bar). Until 21.10.2026 it
+     * said what was being done and for whom ("מסכמים את השיחה… · חיים שלי"),
+     * with a progress bar — "annoying, and of no value". What's being done is
+     * in "מה קורה עכשיו", a tap away (and "לעצור הכול" there). Deferred:
+     * work done within 10 seconds never shows it.
+     */
+    private fun workingNotification(): Notification =
+        Notification.Builder(this, CHANNEL_PROGRESS)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(getColor(R.color.launcher_bg))
-            .setContentTitle(title ?: getString(R.string.app_name))
-            .setContentText(stage)
-            .apply { if (stage != WORKING) setProgress(100, (fraction * 100).toInt(), fraction == 0f) }
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(WORKING)
             .setOngoing(true)
             .setContentIntent(openWorkIntent())
-            .addAction(Notification.Action.Builder(null, "לעצור הכול", cancel).build())
+            .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED) }
             .build()
-    }
 
     /** A call's summary is ready: its first sentence, and how many reminders it brought. */
     private fun notifyDone(recording: Recording, changes: List<Change> = emptyList()) {
@@ -1031,10 +1015,10 @@ class TranscribeService : Service() {
         }
         if (Watch.saysNoNotifications(profile.remind)) return
         if (mine.isEmpty() && changed.isEmpty()) return
-        val newTasks = mine.count { !it.event }
         val id = recording.id.toInt() + 1000
-        val fromCall = Chats.load(this, person)?.tasks.orEmpty().filter { it.source == source }
-        notifySummary("סיכום שיחה · " + Dates.bidi(person), summary.text, newTasks, openAppIntent(recording), id, changed, remindAction(mine), shareActions(person, fromCall, id))
+        val all = Chats.load(this, person)?.tasks.orEmpty()
+        val fromCall = all.filter { it.source == source }
+        notifyNew(Dates.bidi(person) + " · שיחה", mine, all, openAppIntent(recording), id, changed, listOfNotNull(remindAction(mine)) + shareActions(person, fromCall, id))
     }
 
     /**
@@ -1067,27 +1051,48 @@ class TranscribeService : Service() {
             Notification.Action.Builder(null, "לשתף עם ״${g.name}״", pi).build()
         }
 
-    /** Not for a summary that says nothing ("אין"), unless it brought reminders: then those. */
-    /** `extra`: lines after it (what was cancelled or moved). */
-    private fun notifySummary(
-        title: String, summary: String, newTasks: Int, open: PendingIntent, id: Int, extra: List<String> = emptyList(), remind: Notification.Action? = null,
-        share: List<Notification.Action> = emptyList(),
+    /** A task or an event, for a notification: "פיקניק משפחות · יום שישי 11:00", with what's for it under it. */
+    private fun itemLine(t: ChatTask, all: List<ChatTask>): String = t.what + when {
+        t.at != null -> " · " + (if (t.timed) Dates.dayAndTime(t.at) else Dates.day(t.at))
+        t.due != null -> " · עד " + Dates.dayAndTime(t.due)
+        else -> ""
+    } + Chats.parts(t, all).filter { !it.done }.joinToString("") { "\n• " + it.what }
+
+    /**
+     * What the user has to do, from a chat or a call (`from`: "רזיאל ח 3 · וואטסאפ"):
+     * the new tasks and events themselves ("אירוע חדש: פיקניק משפחות · יום שישי
+     * 11:00"), then `extra` (what was cancelled or moved, added to a list, a
+     * sheet to sign up in). Not the summary: until 21.10.2026 it led with the
+     * summary's first sentence ("סיכום וואטסאפ · …"), "annoying, and of no
+     * value"; the summary is on their page.
+     */
+    private fun notifyNew(
+        from: String, items: List<ChatTask>, all: List<ChatTask>, open: PendingIntent, id: Int, extra: List<String> = emptyList(),
+        actions: List<Notification.Action> = emptyList(),
     ) {
         if (!Settings.load(this).notifySummaries) return
-        val nothing = Summaries.saysNothing(summary)
-        if (nothing && newTasks == 0 && extra.isEmpty()) return
-        val tasks = if (newTasks == 0) null else Dates.plural(newTasks, "משימה או תזכורת חדשה", "2 משימות ותזכורות חדשות", "{n} משימות ותזכורות חדשות")
-        val lines = listOfNotNull(if (nothing) null else Summaries.firstSentence(summary), tasks) + extra
-        val first = lines.first()
+        if (items.isEmpty() && extra.isEmpty()) return
+        val sorted = items.sortedBy { if (it.event) 0 else 1 }
+        val title = when {
+            sorted.size == 1 -> (if (sorted[0].event) "אירוע חדש: " else "משימה חדשה: ") + itemLine(sorted[0], all).lineSequence().first()
+            sorted.size > 1 -> when {
+                sorted.all { it.event } -> Dates.plural(sorted.size, "אירוע חדש", "2 אירועים חדשים", "{n} אירועים חדשים")
+                sorted.none { it.event } -> Dates.plural(sorted.size, "משימה חדשה", "2 משימות חדשות", "{n} משימות חדשות")
+                else -> "${sorted.size} משימות ואירועים חדשים"
+            }
+            else -> extra.first()
+        }
+        val lines = (if (sorted.size == 1) itemLine(sorted[0], all).lines().drop(1) else sorted.map { "• " + itemLine(it, all) }) +
+            (if (sorted.isEmpty()) extra.drop(1) else extra) + from
         val n = Notification.Builder(this, CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(getColor(R.color.launcher_bg))
             .setContentTitle(title)
-            .setContentText(first)
+            .setContentText(from)
             .setStyle(Notification.BigTextStyle().bigText(lines.joinToString("\n")))
             .setAutoCancel(true)
             .setContentIntent(open)
-            .apply { remind?.let { addAction(it) }; share.forEach { addAction(it) } }
+            .apply { actions.take(3).forEach { addAction(it) } }
             .build()
         getSystemService(NotificationManager::class.java).notify(id, n)
     }

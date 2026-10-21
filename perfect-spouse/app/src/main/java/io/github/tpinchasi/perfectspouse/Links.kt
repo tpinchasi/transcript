@@ -84,7 +84,9 @@ object Links {
             val fileName = download(export, tmp)
             val title = fileName?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
             when (type) {
-                Type.SHEET -> note.copy(name = title, text = Documents.read(tmp, "sheet.xlsx"), free = free(context, tmp))
+                Type.SHEET -> signUps(context, tmp).let { (free, mine) ->
+                    note.copy(name = title, text = Documents.read(tmp, "sheet.xlsx"), free = free, mine = mine)
+                }
                 Type.DOC, Type.SLIDES -> note.copy(name = title, text = Documents.read(tmp, "doc.txt"))
                 else -> {
                     val name = fileName ?: "file"
@@ -112,11 +114,13 @@ object Links {
         }
     }
 
-    /** A linked sheet's free rows to sign up in (SignUps), if the user's family isn't down in it yet. */
-    private fun free(context: Context, xlsx: File): Int = runCatching {
+    /** A linked sheet's free rows to sign up in (SignUps), and what the
+     *  user's family is down for in it already: shown, and signing up
+     *  offered all the same (a group asking to sign up for more, 21.10.2026). */
+    private fun signUps(context: Context, xlsx: File): Pair<Int, String?> = runCatching {
         val found = SignUps.find(Documents.grids(xlsx), java.time.LocalDate.now(), names(context))
-        if (found.mine.isEmpty()) SignUps.rows(found).size else 0
-    }.getOrDefault(0)
+        SignUps.rows(found).size to found.mine.takeIf { it.isNotEmpty() }?.joinToString("; ")
+    }.getOrDefault(0 to null)
 
     /** Whose rows in a sheet are the user's: their name's words, their family's names. */
     fun names(context: Context, family: List<FamilyMember> = Family.all(context)): List<String> =

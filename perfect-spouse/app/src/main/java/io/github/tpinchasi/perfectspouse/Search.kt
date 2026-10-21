@@ -43,13 +43,16 @@ object Search {
     private fun finals(s: String) = s.replace('ך', 'כ').replace('ם', 'מ').replace('ן', 'נ').replace('ף', 'פ').replace('ץ', 'צ')
 
     /** A word's forms: as it is, without up to two of ו ה ב ל מ ש כ before
-     *  it, and without "ים"/"ות" after ("לנועה" → נועה, "השיניים" → שיני). */
+     *  it, without "ים"/"ות" after ("לנועה" → נועה, "השיניים" → שיני), and
+     *  without a last ה or ת ("אסיפה" and "אסיפת הורים" alike: the question
+     *  "מתי אסיפת ההורים?" ranked it below weaker matches, 21.10.2026). */
     internal fun forms(word: String): Set<String> {
         val w = finals(word.lowercase())
         val bare = mutableListOf(w)
         var rest = w
         repeat(2) { if (rest.length > 3 && rest[0] in "והבלמשכ") { rest = rest.drop(1); bare += rest } }
-        return bare.flatMap { listOf(it) + if (it.length > 4 && (it.endsWith("ימ") || it.endsWith("ות"))) listOf(it.dropLast(2)) else emptyList() }.toSet()
+        val plural = bare.flatMap { listOf(it) + if (it.length > 4 && (it.endsWith("ימ") || it.endsWith("ות"))) listOf(it.dropLast(2)) else emptyList() }
+        return (plural + plural.filter { it.length > 3 && (it.endsWith("ה") || it.endsWith("ת")) }.map { it.dropLast(1) }).toSet()
     }
 
     internal fun words(text: String): List<String> =

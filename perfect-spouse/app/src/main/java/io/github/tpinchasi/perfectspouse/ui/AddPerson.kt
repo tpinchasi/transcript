@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
@@ -127,7 +128,7 @@ fun RelationshipSheet(name: String, onDone: () -> Unit) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (if (group) Kinds.GROUPS else Kinds.PEOPLE).forEach { k ->
                     FilterChip(selected = false, onClick = {
-                        Profiles.save(context, name, Kinds.apply(Profiles.load(context, name), k))
+                        Profiles.save(context, name, io.github.tpinchasi.perfectspouse.Family.withName(Kinds.apply(Profiles.load(context, name), k), name))
                         onDone()
                     }, label = { Text(k.label) })
                 }
@@ -184,6 +185,11 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (name: String, person: Boolea
         Chats.emailSeen(context).filter { settings.contactFor(it) == null }.take(8)
     }
     var byEmailName by remember { mutableStateOf(false) }
+    var phoneless by remember { mutableStateOf(false) }
+    if (phoneless) {
+        FamilyDialog(null) { phoneless = false; onDismiss() }
+        return
+    }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             Text("להוסיף", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
@@ -198,6 +204,14 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (name: String, person: Boolea
                 supportingContent = { Text("אנשי קשר וקבוצות") },
                 leadingContent = { Icon(Icons.Default.Forum, null) },
                 modifier = Modifier.clickableRow { fromWhatsApp = true },
+                colors = SHEET_ROW,
+            )
+            // A child without a phone: a family member of their own, for the groups about them (Family).
+            ListItem(
+                headlineContent = { Text("בן או בת משפחה בלי טלפון") },
+                supportingContent = { Text("למשל ילד בלי טלפון: מה שנוגע לו בקבוצות יגיע אליך") },
+                leadingContent = { Icon(Icons.Default.ChildCare, null) },
+                modifier = Modifier.clickableRow { phoneless = true },
                 colors = SHEET_ROW,
             )
             if (callers.isNotEmpty() || recentChats.isNotEmpty()) {

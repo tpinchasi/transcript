@@ -191,7 +191,8 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                             if (pcm.seconds < VoiceReminder.MIN_SECONDS) error("short")
                             stage = Stage.WRITING
                             val heard = VoiceReminder.transcribe(context, pcm)
-                            if (heard.isBlank()) error("silent")
+                            // Silence came back as "," and was saved as a task (21.10.2026): no letters, nothing heard.
+                            if (heard.none { it.isLetterOrDigit() }) error("silent")
                             if (gone) return@runCatching null
                             stage = Stage.READING
                             val lists = Lists.all(context)
@@ -467,10 +468,9 @@ private fun whenLabel(ms: Long, week: Boolean): String {
 fun RepeatChips(repeat: Repeat?, said: Repeat?, onChange: (Repeat?) -> Unit) {
     val week = said?.takeIf { it.every == Repeat.Every.WEEK } ?: Repeat(Repeat.Every.WEEK)
     // The designer's words, and no "כל שנה" (UX review, 21.10.2026), unless it's what it is.
-    val options = listOfNotNull(
-        null, Repeat(Repeat.Every.DAY), week, Repeat(Repeat.Every.MONTH),
-        Repeat(Repeat.Every.YEAR).takeIf { repeat?.every == Repeat.Every.YEAR },
-    )
+    // null is "חד פעמי": listOfNotNull had dropped it (21.10.2026).
+    val options: List<Repeat?> = listOf(null, Repeat(Repeat.Every.DAY), week, Repeat(Repeat.Every.MONTH)) +
+        listOfNotNull(Repeat(Repeat.Every.YEAR).takeIf { repeat?.every == Repeat.Every.YEAR })
     fun label(o: Repeat?) = when (o?.every) {
         null -> "חד פעמי"
         Repeat.Every.DAY -> "מדי יום"

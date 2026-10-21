@@ -57,8 +57,11 @@ data class MediaNote(
     /** What's said in a video (its sound, transcribed); "" if nothing is. */
     val speech: String? = null,
     /** A linked sign-up sheet: its free rows (turns, things to bring) when it
-     *  was opened, the user's family not down in it yet (SignUps); 0 once they are. */
+     *  was opened (SignUps); 0 once the user signed up in it here. */
     val free: Int? = null,
+    /** Of a linked sign-up sheet, what the user's family is down for already
+     *  (SignUps.Found.mine: "עופרי — שתייה"), when it was opened; null: nothing. */
+    val mine: String? = null,
 ) {
     val isImage: Boolean get() = kind == "image"
     val isVideo: Boolean get() = kind == "video"
@@ -213,6 +216,7 @@ data class Chat(
                             put("error", d.error ?: JSONObject.NULL)
                             d.speech?.let { put("speech", it) }
                             d.free?.let { put("free", it) }
+                            d.mine?.let { put("mine", it) }
                         })
                     }
                 })
@@ -289,6 +293,7 @@ data class Chat(
                             MediaNote(
                                 d.getString("kind"), d.str("name"), d.str("source"), d.str("file"), d.str("text"), d.str("error"), d.optString("speech", null),
                                 if (d.has("free")) d.optInt("free") else null,
+                                d.str("mine"),
                             )
                         },
                         m.optBoolean("sms"),
@@ -1612,17 +1617,37 @@ object Chats {
         // The same one: the same words; an event, also on the same day (two
         // "יום הולדת" on different days are two).
         fun same(a: ChatTask, t: ParsedTask) = key(a.what) == key(t.what) && (!t.event || a.at == null || day(a.at) == day(t.due))
+        // The same event in other words (said again later, or twice at once):
+        // at the same time; or, not both with a time, on the same day, one
+        // saying all the other does. A group's "מפגש גיבוש ראשון, כיתה ח'3"
+        // and, a day later, its "פיקניק משפחות", both Friday 11:00 (21.10.2026).
+        fun words(s: String) = stems(s).filter { w -> ANY_EVENT.none { sameWord(w, it) } }.toSet()
+        fun within(a: String, b: String) = words(a).let { w -> w.isNotEmpty() && shared(w, words(b)) == w.size }
+        fun sameEvent(a: Long, aTimed: Boolean, aWhat: String, b: Long, bTimed: Boolean, bWhat: String) =
+            if (aTimed && bTimed) a == b else day(a) == day(b) && (within(aWhat, bWhat) || within(bWhat, aWhat))
+        fun again(a: ChatTask, t: ParsedTask) = !a.done && a.at != null && t.event && t.due != null && sameEvent(a.at, a.timed, a.what, t.due, t.timed, t.what)
+        // Said again with more: all its words, and others ("מסיבת סיום" →
+        // "מסיבת סיום אצל דנה"). The saved one takes the new words; otherwise
+        // it stays as it is, and the new one isn't added.
+        fun more(a: ChatTask, t: ParsedTask) = within(a.what, t.what) && words(t.what).size > words(a.what).size
         val kept = old.filter { it.done || it.source != source || (source.isEmpty() && (it.from < from || it.to > to)) }
             // Open and without a date, and here again with one (summarized
             // again, its date now read): the new one replaces it.
             .filterNot { k -> !k.done && k.at == null && k.due == null && tasks.any { t -> t.due != null && key(t.what) == key(k.what) } }
+            .map { k -> tasks.firstOrNull { t -> again(k, t) && more(k, t) }?.let { k.copy(what = it.what) } ?: k }
         val ids = System.currentTimeMillis() * 100
         // To be done by a day already gone (said in messages or a call from
         // before, brought in by CatchUp): past, not a reminder.
         val today = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val new = tasks.filter { t -> kept.none { same(it, t) } }
+        val new = tasks.filter { t -> kept.none { same(it, t) || again(it, t) } }
             .filter { t -> t.event || t.due == null || t.due >= today }
             .distinctBy { key(it.what) + if (it.event) "@" + day(it.due) else "" }
+            .let { ts ->
+                ts.filterIndexed { i, t ->
+                    !t.event || t.due == null ||
+                        ts.take(i).none { e -> e.event && e.due != null && sameEvent(e.due, e.timed, e.what, t.due, t.timed, t.what) }
+                }
+            }
             .mapIndexed { i, t ->
                 if (t.event && t.due != null) {
                     ChatTask("", t.what, from, to, due = eventReminder(t.due, t.timed), id = ids + i, source = source, at = t.due, timed = t.timed)
