@@ -10,7 +10,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
@@ -142,7 +142,8 @@ fun PersonScreen(name: String) {
     val notes = d.chat?.notes.orEmpty().asReversed()
 
     BackScreen(null, actions = {
-        IconButton(onClick = { settings = true }) { Icon(Icons.Default.Tune, "ההגדרות של ${Dates.bidi(name)}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        // A person with a gear: the contact's settings (UX review, 21.10.2026: the sliders didn't say "settings").
+        IconButton(onClick = { settings = true }) { Icon(Icons.Default.ManageAccounts, "הגדרות איש הקשר", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
             item {
@@ -210,7 +211,7 @@ fun PersonScreen(name: String) {
             if (service && ignored) item { Pending("הודעות חדשות מ-${Dates.bidi(name)} לא נקראות.") }
 
             item {
-                SectionTitle("לעשות") {
+                SectionTitle("משימות") {
                     Text("+ להוסיף", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clickable { addReminder = true }.padding(8.dp))
                 }
@@ -235,7 +236,7 @@ fun PersonScreen(name: String) {
             }
 
             if (events.isNotEmpty()) {
-                item { SectionTitle("בקרוב") }
+                item { SectionTitle("אירועים") }
                 items(events, key = { "e${it.id}" }) { t ->
                     val item = People.Item(name, t, Chats.via(d.chat, t), Chats.parts(t, tasks))
                     EventRow(item, d.owner) { sheet = item }
@@ -314,7 +315,7 @@ private fun TodoRow(item: People.Item, owner: String, onDone: (Boolean) -> Unit,
         contentDescription = listOfNotNull(taskText(t, owner), t.due?.let { Dates.dayAndTime(it) }, if (late) "באיחור" else null).joinToString(". ")
     }) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            TickBox(t.done, Modifier.clickable(onClickLabel = "לסמן כבוצע") { onDone(!t.done) })
+            TickBox(t.done, Modifier.clickable(onClickLabel = "סימון כבוצע") { onDone(!t.done) })
             Spacer(Modifier.width(12.dp))
             Text(taskText(t, owner), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
             t.due?.let {
@@ -466,7 +467,7 @@ private fun PersonSettingsContent(
         }
     }
     Box(Modifier.spot("person:catchup")) {
-        SettingLink(if (service || d.group) "להביא הודעות קודמות" else "להביא שיחות והודעות קודמות", null) { catchUp = true }
+        SettingLink(if (service || d.group) "לסכם הודעות קודמות" else "לסכם שיחות והודעות קודמות", null) { catchUp = true }
     }
     if (d.chat?.summaries?.isNotEmpty() == true && !preparing) Box(Modifier.spot("person:redo")) { SettingLink("לסכם מחדש", null) { redo = true } }
     Spacer(Modifier.height(10.dp))
@@ -486,7 +487,8 @@ private fun PersonSettingsContent(
     if (redo) RedoDialog(name) { redo = false }
     when (confirm) {
         "unfollow" -> ConfirmDialog(
-            "להפסיק לעקוב אחרי ${Dates.bidi(name)}?", "לא נסכם יותר שיחות והודעות חדשות. מה שכבר נשמר יישאר.", "להפסיק",
+            "להפסיק לעקוב אחרי ${Dates.bidi(name)}?",
+            "לא נסכם יותר שיחות והתכתבויות עם איש הקשר. משימות ואירועים שנוצרו ורלוונטיים לאיש הקשר, יישארו.", "להפסיק לעקוב",
             onDismiss = { confirm = null },
         ) {
             People.unfollow(context, name)
@@ -505,7 +507,8 @@ private fun PersonSettingsContent(
         }
         "delete" -> ConfirmDialog(
             "למחוק את כל המידע על ${Dates.bidi(name)}?",
-            "הסיכומים, ההודעות השמורות, התמלולים והתזכורות יימחקו, ואי אפשר לבטל. ההקלטות עצמן נשארות באפליקציית הטלפון.",
+            // The designer's words (UX review, 21.10.2026), and what else goes: it can't be undone.
+            "כל האירועים, המשימות והתזכורות שנוגעים לאיש הקשר יימחקו, וגם הסיכומים, ההודעות השמורות והתמלולים. אי אפשר לבטל.",
             "למחוק", onDismiss = { confirm = null },
         ) {
             People.delete(context, name)
@@ -684,8 +687,8 @@ private fun AddNoteDialog(name: String, onDismiss: () -> Unit) {
 @Composable
 private fun AboutView(name: String, p: ContactProfile) {
     val shown = listOf(
-        "מי ${Dates.bidi(name)} בשבילך?" to p.about,
-        "מה חשוב לך לדעת מהשיחות האלה?" to p.focus,
+        "מי ${Dates.bidi(name)} עבורך" to p.about,
+        "למה לשים לב בתקשורת שלך עם איש הקשר" to p.focus,
         "על מה להזכיר לך?" to p.remind,
     ).filter { it.second.isNotBlank() }
     if (shown.isEmpty()) {
@@ -726,8 +729,8 @@ private fun ShoppingRow(name: String) {
     var on by remember(name) { mutableStateOf(Profiles.load(context, name).shopping) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
         Column(Modifier.weight(1f)) {
-            Text("רשימת קניות", style = MaterialTheme.typography.titleSmall)
-            SmallNote("בקשות לקנות מ-${Dates.bidi(name)} — רשימה שלמה בהודעה, או ״תקנה חלב בדרך״ — ייכנסו לרשימת הקניות, ולא לתזכורות.")
+            Text("רלוונטי לרשימת קניות", style = MaterialTheme.typography.titleSmall)
+            SmallNote("מה ש-${Dates.bidi(name)} יבקש ממך לקנות ייכנס לרשימת הקניות")
         }
         Switch(checked = on, onCheckedChange = { v ->
             on = v

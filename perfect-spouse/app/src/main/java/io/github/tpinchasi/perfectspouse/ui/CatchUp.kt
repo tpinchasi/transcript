@@ -106,15 +106,15 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             when {
-                one == null -> "להביא גם מה שכבר היה?"
-                service -> "להביא הודעות קודמות מ-${Dates.bidi(one)}?"
-                else -> "להביא מה שכבר היה עם ${Dates.bidi(one)}?"
+                one == null -> "לסכם גם שיחות והודעות קודמות?"
+                service -> "לסכם הודעות קודמות מ-${Dates.bidi(one)}?"
+                else -> "לסכם שיחות והודעות קודמות עם ${Dates.bidi(one)}?"
             },
             style = MaterialTheme.typography.titleLarge,
         )
         Text(
             (if (service) "נסכם את ההודעות מהתקופה שבחרת" else "נתמלל ונסכם שיחות והודעות מהתקופה שבחרת") +
-                ", ונוסיף מהן משימות ותזכורות. הכול על הטלפון, ברקע, ולאט — כדי שהטלפון לא יתחמם.",
+                ", ונאסוף מתוכן אירועים ומשימות.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -196,7 +196,7 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
                 )
             },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("להביא ולסכם") }
+        ) { Text("להמשיך") }
         TextButton(onClick = onSkip, Modifier.align(Alignment.CenterHorizontally)) { Text(skipLabel) }
     }
 }

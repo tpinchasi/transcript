@@ -123,7 +123,8 @@ private fun load(context: android.content.Context): SoonData {
         owner = owner,
         people = Settings.load(context).autoContacts.size,
         days = Day.entries.associateWith { days[it].orEmpty() }.filterValues { it.isNotEmpty() },
-        later = dated.count { whenOf(it)!! >= start(today.plusDays(8)) },
+        // What "כל האירועים" adds: events past the week.
+        later = dated.count { it.task.event && whenOf(it)!! >= start(today.plusDays(8)) },
         openTasks = items.count { !it.task.event && it.task.due == null },
         missing = missing,
         waitingForModel = io.github.tpinchasi.perfectspouse.Backlog.waitingChats(context).size + io.github.tpinchasi.perfectspouse.Backlog.waitingCalls(context).size,
@@ -197,6 +198,8 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
         context.getSharedPreferences("onboarding", 0).edit().putBoolean("tourSeen", true).apply()
         onTour()
     }
+    // "מי ומה" asks first (UX review, 21.10.2026).
+    var askTour by remember { mutableStateOf(false) }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
@@ -206,8 +209,9 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
         item {
             TabHeader(
                 if (first) (if (data.owner.isBlank()) "הי, טוב שבאת!" else "הי ${Dates.bidi(data.owner)}, טוב שבאת!") else greeting(data.owner),
-                onSettings = { nav.settings() }, date = true,
-                extra = if (first || !data.tourSeen) ({ Pill("מי ומה", ::tour) }) else null,
+                onSettings = { nav.settings() }, date = true, search = true,
+                // Always there (UX review, 21.10.2026: it had gone once the tour was seen).
+                extra = { Pill("מי ומה", { askTour = true }) },
             )
         }
         if (!data.loaded) return@LazyColumn
@@ -312,7 +316,7 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
         }
         item {
             Text(
-                if (data.later > 0) "עוד ${data.later} בהמשך · כל התזכורות והאירועים" else "כל התזכורות והאירועים",
+                if (data.later > 0) "עוד ${data.later} בהמשך · כל האירועים" else "כל האירועים",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().clickable { nav.reminders() }.padding(horizontal = 20.dp, vertical = 16.dp),
             )
@@ -343,10 +347,13 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
     joining?.let { JoinSheet(it) { joining = null; Jobs.changes.value++ } }
     if (suggesting) SuggestionsSheet(null) { suggesting = false; Jobs.changes.value++ }
     settling?.let { ClosedGroupDialog(it) { settling = null; Jobs.changes.value++ } }
-    if (cutOpen) WholeCallsDialog(cutCalls, onDismiss = { cutOpen = false }) {
-        CutCalls.setAside(context, cutCalls)
-        Jobs.changes.value++
-    }
+    if (cutOpen) WholeCallsDialog(cutCalls, onDismiss = { cutOpen = false })
+    if (askTour) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { askTour = false },
+        text = { Text("רוצה שנראה לך מה אפשר לעשות כאן ואיפה נמצא כל דבר?", style = MaterialTheme.typography.bodyLarge) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { askTour = false; tour() }) { Text("תראו לי") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { askTour = false }) { Text("לא עכשיו") } },
+    )
 }
 
 /**
@@ -387,13 +394,11 @@ private fun SoonRow(item: People.Item, day: Day, owner: String, modifier: Modifi
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
                 )
             }
-            Row(Modifier.padding(start = 8.dp, top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                SourceIcon(sourceOf(item))
-                if (day == Day.WEEK && timed) Text(
-                    Dates.time(ms), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 6.dp),
-                )
-            }
+            // No icon of where it came from (UX review, 21.10.2026): its sheet says.
+            if (day == Day.WEEK && timed) Text(
+                Dates.time(ms), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp, top = 3.dp),
+            )
         }
         Hairline()
     }

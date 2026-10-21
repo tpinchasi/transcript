@@ -26,6 +26,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.AlertDialog
@@ -122,8 +123,7 @@ fun SharingSection() {
     var creating by remember { mutableStateOf(false) }
     var invite by remember { mutableStateOf<Sharing.Invite?>(null) }
     Text(
-        "משימות, אירועים ורשימות, משותפים עם עד ${Sharing.MAX_GROUPS} קבוצות — בן או בת הזוג, המשפחה. כל קבוצה היא גיליון ב-Google Drive " +
-            "שלך, שהאפליקציה יוצרת ומשתפת לבד; אצלנו לא נשמר כלום.",
+        "אפשר ליצור עד ארבע קבוצות עם אנשי קשר לבחירתך, ולשתף את הקבוצה במשימות ובאירועים",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
     )
@@ -145,11 +145,15 @@ fun SharingSection() {
         )
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-        if (groups.size < Sharing.MAX_GROUPS) OutlinedButton(onClick = { creating = true }) { Text("קבוצה חדשה") }
+        if (groups.size < Sharing.MAX_GROUPS) OutlinedButton(onClick = { creating = true }) {
+            Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("קבוצה חדשה")
+        }
         OutlinedButton(onClick = { scanInvite(context, nav) { invite = it } }) {
             Icon(Icons.Default.QrCodeScanner, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("להצטרף בסריקה")
+            Text("להצטרף לקבוצה")
         }
     }
     if (creating) NewGroupDialog { creating = false }
@@ -278,7 +282,7 @@ fun SharingGroupScreen(id: String) {
             OutlinedTextField(
                 rule, { rule = it; Sharing.update(context, g.id) { x -> x.copy(rule = it.trim()) } }, Modifier.fillMaxWidth(), minLines = 2,
                 placeholder = { Text("למשל: כל מה שקשור לילדים ולבית") },
-                supportingText = { Text("משימות ואירועים שמתאימים לזה יוצעו לך לשיתוף, ותאשר מה לשתף. אפשר גם בלי: ״לשתף עם…״ בדף של משימה, אירוע או רשימה, או בקול: ״שתף עם ${g.name}״.") },
+                supportingText = { Text("משימות ואירועים שמתאימים לזה יוצעו לך לשיתוף, ותאשר מה לשתף. אפשר גם בלי: ״שיתוף״ בדף של משימה, אירוע או רשימה, או בקול: ״שתף עם ${g.name}״.") },
             )
             RuleCheck(g, rule, refresh)
 
@@ -434,7 +438,7 @@ private fun InviteSheet(g: Sharing.Group, onDismiss: () -> Unit) {
                     }
                 }
             } else {
-                SmallNote("הגיליון שותף עם " + sentTo.joinToString(", ") + ". עכשיו, ביחד: סורקים את הקוד ב-IFocus של השני (הגדרות ← שיתוף ← ״להצטרף בסריקה״). מרחוק: שולחים את הקישור.")
+                SmallNote("הגיליון שותף עם " + sentTo.joinToString(", ") + ". עכשיו, ביחד: סורקים את הקוד ב-IFocus של השני (הגדרות ← שיתוף משימות ואירועים ← ״להצטרף לקבוצה״). מרחוק: שולחים את הקישור.")
                 QrImage(l, Modifier.align(Alignment.CenterHorizontally).size(220.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
@@ -501,8 +505,8 @@ fun JoinSheet(invite: Sharing.Invite, onDismiss: () -> Unit) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("להצטרף ל״${invite.name.ifBlank { "רשימה משותפת" }}״?", style = MaterialTheme.typography.titleLarge)
             Text(
-                (if (invite.from.isNotBlank()) "${Dates.bidi(invite.from)} הזמין/ה אותך. " else "") +
-                    "מה שתבחרו לשתף שם — משימות, אירועים ורשימות — יופיע אצל שניכם ויתעדכן. נבקש מ-Google אישור לגשת לגיליון, עם החשבון שהוזמן.",
+                (if (invite.from.isNotBlank()) "קיבלת הזמנה מ${Dates.bidi(invite.from)} להצטרף לקבוצה." else "קיבלת הזמנה להצטרף לקבוצה.") +
+                    " כל מה שישותף שם יופיע באפליקציה לשניכם.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -537,7 +541,7 @@ fun ShareWithSheet(ref: String, title: String, onDismiss: () -> Unit) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
             Text("לשתף את ״$title״ עם…", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 8.dp))
             if (groups.isEmpty()) {
-                Text("עוד אין קבוצות שיתוף. יוצרים אחת בהגדרות ← שיתוף, ומזמינים אליה.", style = MaterialTheme.typography.bodyMedium)
+                Text("עוד אין קבוצות שיתוף. יוצרים אחת בהגדרות ← שיתוף משימות ואירועים, ומזמינים אליה.", style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = { onDismiss(); nav.show("settings") }) { Text("להגדרות") }
             }
             groups.forEach { g ->

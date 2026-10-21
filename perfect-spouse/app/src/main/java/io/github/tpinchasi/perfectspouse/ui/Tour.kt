@@ -62,11 +62,11 @@ class TourStep(val spot: TourSpot, val tab: Tab, val title: String, val body: St
 
 /** The designer's five steps (Tour1–5). */
 val TOUR = listOf(
-    TourStep(TourSpot.SOON_LIST, Tab.SOON, "בקרוב", "אירועים, ומשימות עם תזכורת, יופיעו כאן לפי ימים."),
+    TourStep(TourSpot.SOON_LIST, Tab.SOON, "אירועים", "אירועים, ומשימות עם תזכורת, יופיעו כאן לפי ימים."),
     TourStep(TourSpot.OPEN_TASKS, Tab.SOON, "משימות פתוחות", "משימות בלי תזכורת מחכות לך בטאב משימות. לוחצים כאן כדי לראות את כולן."),
-    TourStep(TourSpot.VOICE, Tab.SOON, "משימה או אירוע בקול", "פשוט מדברים: משימה או אירוע. אם תגידו יום ושעה, נזכיר בזמן ועוד קודם."),
-    TourStep(TourSpot.PEOPLE_LIST, Tab.PEOPLE, "אנשים", "אנשים, קבוצות וואטסאפ ומיילים שבחרת לעקוב אחריהם יופיעו כאן. להגדרת אנשי קשר נוספים, לוחצים על ׳להוסיף׳ ומגדירים."),
-    TourStep(TourSpot.TASKS_LIST, Tab.TASKS, "משימות", "משימות בלי מועד, ורשימות קבועות כמו רשימת קניות. ויש שאלה? בסימן השאלה ב״בקרוב״ אפשר לשאול איך עושים כל דבר."),
+    TourStep(TourSpot.VOICE, Tab.SOON, "משימה או אירוע בקול", "פשוט מדברים: משימה או אירוע. אם תגידו יום ושעה, נגדיר גם תזכורת."),
+    TourStep(TourSpot.PEOPLE_LIST, Tab.PEOPLE, "אנשי קשר", "אנשים, קבוצות וואטסאפ ומיילים שבחרת לעקוב אחריהם יופיעו כאן. להגדרת אנשי קשר נוספים, לוחצים על ׳להוסיף׳ ומגדירים."),
+    TourStep(TourSpot.TASKS_LIST, Tab.TASKS, "משימות", "כאן נכנסות המשימות שהגדרת. משימות מועדפות יופיעו בראש המסך, ואפשר גם להגדיר קבוצת משימות לפי נושא (למשל משימות לשיפוץ)"),
 )
 
 /**
@@ -129,7 +129,7 @@ fun Tour(step: Int, onStep: (Int?) -> Unit) {
                     }
                     Spacer(Modifier.size(4.dp))
                     Button(onClick = { onStep(if (step < TOUR.size - 1) step + 1 else null) }, shape = RoundedCornerShape(12.dp)) {
-                        Text(if (step < TOUR.size - 1) "הבא" else "סיימתי")
+                        Text(if (step < TOUR.size - 1) "הבא" else "סיום")
                     }
                 }
             }

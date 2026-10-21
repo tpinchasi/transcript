@@ -109,12 +109,12 @@ object Kinds {
         val what = if (group) "סיכום של ההודעות" else "סיכום של כל שיחה והודעות"
         val reminders = when {
             p.show == Show.SUMMARIES -> "בלי תזכורות"
-            Watch.saysNone(remind) -> "בלי תזכורות, כמו שכתוב ב״על מה להזכיר לך״"
+            Watch.saysNone(remind) -> "בלי תזכורות, כמו שהוגדר"
             remind.isEmpty() -> if (group) "תזכורת על מה שביקשו ממך בקבוצה" else "תזכורת על כל מה שביקשו ממך או שהבטחת לעשות"
             else -> "תזכורת רק על: ״$remind״"
         }
         val notify = when {
-            Watch.saysNoNotifications(remind) -> "בלי התראות, כמו שכתוב ב״על מה להזכיר לך״"
+            Watch.saysNoNotifications(remind) -> "בלי התראות, כמו שהוגדר"
             !notifySummaries -> "בלי התראות על סיכומים (כבוי בהגדרות)"
             // A summary alone isn't notified (TranscribeService.notifyChatDone, notifyDone).
             p.show == Show.SUMMARIES -> "בלי התראות: הסיכומים מחכים בדף הזה"

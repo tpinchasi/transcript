@@ -209,7 +209,7 @@ fun ReminderRow(
                 .semantics(mergeDescendants = true) {
                     contentDescription = label
                     customActions = listOfNotNull(
-                        if (t.event) null else CustomAccessibilityAction(if (t.done) "לסמן כלא בוצע" else "לסמן כבוצע") { onDone(!t.done); true },
+                        if (t.event) null else CustomAccessibilityAction(if (t.done) "סימון כלא בוצע" else "סימון כבוצע") { onDone(!t.done); true },
                         CustomAccessibilityAction("עוד פעולות") { onOpen(); true },
                     )
                 }

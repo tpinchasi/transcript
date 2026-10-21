@@ -135,10 +135,11 @@ and icons without a colour of their own take the theme's (they were black,
 unseen, on first start's pages), and Android doesn't darken it again
 (`Theme.IFocus`, `forceDarkAllowed` off; 17.10.2026).
 
-**Tabs.** In RTL order, from the right: **בקרוב · אנשים · משימות**. The round
-mic button is on בקרוב and משימות; the gear is on בקרוב.
+**Tabs.** In RTL order, from the right: **אירועים · אנשי קשר · משימות** (were
+בקרוב · אנשים · משימות until the UX expert's review, 21.10.2026). The round
+mic button is on אירועים and משימות; the gear is on אירועים.
 
-**בקרוב** (was היום; `SoonScreen.kt`):
+**אירועים** (was בקרוב, and היום before it; `SoonScreen.kt`):
 - one quiet line for each thing missing ("שנתחיל לסכם שיחות? לאפשר"), and,
   until WhatsApp is linked or turned down, "שנקרא גם את מה שענית בוואטסאפ,
   וצ׳אטים מושתקים? לחבר" (the linking screen, below);
@@ -149,15 +150,21 @@ mic button is on בקרוב and משימות; the gear is on בקרוב.
   with nothing is left out). Today's and tomorrow's show their time on the
   side; this week's, the day's block. What to bring for an event is its
   second line.
-- "עוד N בהמשך · כל התזכורות והאירועים": every reminder, past ones too
-  (`RemindersScreen`): mine and others', swipe for done or an hour later.
-- a tap opens the reminder's sheet: done, later, another time, repeat,
-  where it came from, delete.
+- "עוד N בהמשך · כל האירועים": every event (`RemindersScreen`,
+  `eventsOnly`). A reminder's notification opens all of them, tasks and
+  others' too ("משימות ואירועים"), at that one; swipe for done or an hour
+  later.
+- a tap opens the item's sheet: "סימון כבוצע", "סימון כמועדפת", "שיוך לקבוצת
+  משימות", "שינוי מועד לתזכורת" (a new time, or "ביטול התזכורת"), "שיתוף",
+  "שינוי מועד האירוע", "יצירת אירוע חוזר", "מה יצר את…?", "מחיקה". No icon
+  of where it came from beside items: the sheet says.
 
 **משימות** (was קניות; `TasksScreen.kt`):
-- **רשימות קבועות:** the shopping list (`ShoppingScreen`), and lists of the
-  user's own ("לפני שבת", `Lists.kt`): a checklist kept as it is until it's
-  started over. "+ רשימה קבועה חדשה" asks its name and **מה נכנס לרשימה**,
+- **משימות מועדפות:** tasks the user starred (`ChatTask.favorite`), first.
+- **קבוצות משימות** (were רשימות קבועות): the shopping list (`ShoppingScreen`),
+  and lists of the user's own ("לפני שבת", `Lists.kt`): a checklist kept as
+  it is. A task is put in one from its sheet ("שיוך לקבוצת משימות": it moves
+  there, "לבטל" brings it back). "+ קבוצת משימות חדשה" asks its name and **מה ייכנס לרשימה**,
   in the user's words ("מה שצריך להכין או לקנות לשבת: פרחים, חלה, יין").
   With that, the list fills itself as the shopping list does: after a
   summary, the user's tasks without a time (with a day, it goes with them:
@@ -226,9 +233,10 @@ one sheet behind the settings button, its top the same as "על X" (from
 - stop following, or delete everything about them. A service (a clinic, a
   bank) has keeping all its messages, and "להפסיק לקרוא ולמחוק".
 
-**The tour** (`Tour.kt`): "מי ומה" on בקרוב (until seen) and "סיור קצר" in
-Settings: five steps over the real screens, one area lit and one card each
-(בקרוב, open tasks, the mic, people, משימות), "לדלג" at any point.
+**The tour** (`Tour.kt`): "מי ומה" on אירועים (always; it asks first) and
+"סיור קצר" in Settings: five steps over the real screens, one area lit and
+one card each (אירועים, open tasks, the mic, people, משימות), "לדלג" at any
+point. The settings tour is in Settings too; the help has no tours.
 
 **A week back.** A person's page keeps a week (`People.pruneHistory`, every
 6 hours, `Chats.pruned`):
@@ -424,6 +432,12 @@ Tried on the Mac with 9 typical sentences, 3 runs each: all right. On the
 emulator, end to end: about 15 seconds from "סיימתי" to the sheet (5 of
 them loading the model).
 
+While it listens, music and the like pause (audio focus). In the car, or
+with a Bluetooth headset, it listens through their microphone (hands-free,
+`Mic.record`, Android 12 on), and says so ("מקשיבים דרך ״…״"): on
+20.10.2026 in the car, with Android Auto playing Spotify and Waze, it had
+listened through the phone's own, in its holder, and didn't hear the user.
+
 While it records, writes down or shows what it understood, only its own
 buttons close the sheet: a tap beside it had closed it, and what was said
 was lost (BUGS.md, bug 22).
@@ -449,6 +463,25 @@ never ticked off stays where it is. "לבטל" puts it back.
   weekly pickup and a mother's nightly pill were marked every time, with
   their hour 5 times of 6; a class's weekly book 2 of 3; a chat with
   nothing repeating, never.
+
+## Finding a task or an event
+
+The magnifier on אירועים and משימות (`ui/SearchScreen.kt`, `Search.kt`). Typed
+words find what has them at once, each in its forms ("לנועה", "השיניים",
+the start of a word as it's typed), in what the item says or whose it is.
+A question, typed (then the search key) or said (the field's microphone,
+the app's own speech model), is read by the summary model into three
+lines: words to look for, with ones that may be written instead ("רופא
+שיניים": "תור"); whom, of the people and groups that have items; and the
+days asked about (the week, the weekend, next week and the month are in the
+prompt, and dates next to "מחר", "ביום שלישי" as for voice reminders).
+Tasks or events only when the question says so ("אילו אירועים…"), from its
+words: the model, asked, made "מתי החתונה של יעל" events only. With whom or
+days, the words only rank what's found. Open and done ones, ahead and past.
+
+Tried on the Mac with the same model on 16 questions, 3 runs each: words,
+whom and days all right (20.10.2026); on the emulator, a question said to
+results in about 10 seconds.
 
 ## Shopping list
 

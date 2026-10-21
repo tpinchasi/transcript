@@ -249,7 +249,7 @@ fun CallScreen(fileName: String) {
             val todo = d.tasks.filter { !it.event && Chats.eventOf(it, d.tasks) == null }
             val events = d.tasks.filter { it.event }
             if (todo.isNotEmpty()) {
-                item { SectionTitle("לעשות") }
+                item { SectionTitle("משימות") }
                 items(todo, key = { "t${it.id}" }) { task ->
                     ReminderRow(People.Item(d.person, task, "בשיחה"), d.owner, { on -> markDone(context, nav, d.person, task, on) },
                         { sheet = People.Item(d.person, task, "בשיחה") }, showPerson = false)

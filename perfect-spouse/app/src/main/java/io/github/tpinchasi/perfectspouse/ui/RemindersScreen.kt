@@ -29,6 +29,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.AlertDialog
@@ -102,9 +105,11 @@ private fun bucket(t: io.github.tpinchasi.perfectspouse.ChatTask, now: Long): Bu
     }
 }
 
-/** Every reminder and event, by when: the user's own, or (a filter) others'. */
+/** Every reminder and event, by when: the user's own, or (a filter) others'.
+ *  `eventsOnly`: "כל האירועים", from אירועים (UX review, 21.10.2026), where
+ *  there are no others' (an event is everyone's). */
 @Composable
-fun RemindersScreen(padding: PaddingValues) {
+fun RemindersScreen(padding: PaddingValues, eventsOnly: Boolean = false) {
     val context = LocalContext.current
     val nav = LocalNav.current
     val refresh = rememberRefresh()
@@ -116,7 +121,7 @@ fun RemindersScreen(padding: PaddingValues) {
     var asking by remember { mutableStateOf(false) }
     val highlight = nav.highlight.value
     val now = System.currentTimeMillis()
-    val shown = items.filter { Reminders.isMine(it.task, owner) == mine }
+    val shown = if (eventsOnly) items.filter { it.task.event } else items.filter { Reminders.isMine(it.task, owner) == mine }
     val groups = shown.groupBy { bucket(it.task, now) }.filterKeys { it != null }.mapKeys { it.key!! }
     // The list's rows, so that a reminder's position is known (to scroll to it).
     val rows = buildList<Any> {
@@ -131,7 +136,7 @@ fun RemindersScreen(padding: PaddingValues) {
     val currentRows by androidx.compose.runtime.rememberUpdatedState(rows)
 
     LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(bottom = 96.dp)) {  // room for the "תזכורת קולית" button
-        item {
+        if (!eventsOnly) item {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = mine, onClick = { mine = true }, label = { Text("שלי") })
                 FilterChip(selected = !mine, onClick = { mine = false }, label = { Text("של אחרים") })
@@ -139,7 +144,8 @@ fun RemindersScreen(padding: PaddingValues) {
         }
         if (groups.keys.none { it != Bucket.DONE }) {
             item {
-                EmptyState(
+                if (eventsOnly) EmptyState(Icons.Default.Event, "אין אירועים קרובים", "כשיעלה אירוע בשיחה או בהודעה, הוא יופיע כאן.")
+                else EmptyState(
                     Icons.Default.TaskAlt, "אין משימות או תזכורות פתוחות",
                     if (mine) "כשמישהו יבקש ממך משהו בשיחה או בוואטסאפ, זה יופיע כאן."
                     else "כשמישהו אחר יקבל על עצמו משהו בשיחה או בוואטסאפ, זה יופיע כאן.",
@@ -239,6 +245,10 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
     val lead = t.lead ?: if (t.event) settings.eventLeadMinutes else settings.taskLeadMinutes
     var repeating by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
+    // "שינוי מועד לתזכורת": a new time, or none (UX review, 21.10.2026).
+    var reminderMenu by remember { mutableStateOf(false) }
+    // "שיוך לקבוצת משימות": which group (the shopping list, or one of the user's lists).
+    var grouping by remember { mutableStateOf(false) }
     var converting by remember { mutableStateOf(false) }
     val inCalendar = remember { CalendarSync.isIn(context, item.person, t) }
     val rule = io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeat)
@@ -270,7 +280,9 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                         if (m == 0) "בלי התראה מוקדמת" else Reminders.leadText(m) + " לפני",
                     ) {
                         Chats.setLead(context, item.person, t, m)
-                        nav.tell(if (m == 0) "בלי התראה מוקדמת" else "נתריע " + Reminders.leadText(m) + " לפני")
+                        // When it will ring (UX review, 21.10.2026: "ההתראה הוגדרה ל…").
+                        val at = (t.at ?: t.due)?.let { it - m * 60_000L }
+                        nav.tell(if (m == 0) "בלי התראה מוקדמת" else at?.let { "ההתראה הוגדרה ל-" + Dates.dayAndTime(it) } ?: ("נתריע " + Reminders.leadText(m) + " לפני"))
                         changed()
                     }
                 }
@@ -282,6 +294,40 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                         nav.tell(r?.let { "התזכורת תחזור " + it.text } ?: "התזכורת לא חוזרת")
                         changed()
                     }
+                }
+            } else if (grouping) {
+                // The task goes into the group, as summaries put tasks on lists (Lists.fromTasks); "לבטל" brings it back.
+                Text("שיוך לקבוצת משימות", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+                val from = item.person.takeIf { it != Reminders.SELF }.orEmpty()
+                Action(Icons.Default.Checklist, "רשימת הקניות") {
+                    val added = io.github.tpinchasi.perfectspouse.Shopping.add(context, listOf(io.github.tpinchasi.perfectspouse.Shopping.Entry(t.what)), from)
+                    Chats.setTask(context, item.person, t, null)
+                    nav.tell("הועברה לרשימת הקניות") {
+                        added.forEach { io.github.tpinchasi.perfectspouse.Shopping.remove(context, it.id) }
+                        Chats.restoreTask(context, item.person, t)
+                        Jobs.changes.value++
+                    }
+                    changed()
+                }
+                remember { io.github.tpinchasi.perfectspouse.Lists.all(context) }.forEach { l ->
+                    Action(Icons.Default.Checklist, l.name) {
+                        io.github.tpinchasi.perfectspouse.Lists.add(context, l.id, listOf(t.what), from, System.currentTimeMillis())
+                        Chats.setTask(context, item.person, t, null)
+                        nav.tell("הועברה ל״${l.name}״") {
+                            io.github.tpinchasi.perfectspouse.Lists.restore(context, l)
+                            Chats.restoreTask(context, item.person, t)
+                            Jobs.changes.value++
+                        }
+                        changed()
+                    }
+                }
+            } else if (reminderMenu) {
+                Text("שינוי מועד לתזכורת", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+                Action(Icons.Default.EditCalendar, "שינוי מועד לתזכורת") { reminderMenu = false; picking = true }
+                Action(Icons.Default.NotificationsOff, "ביטול התזכורת") {
+                    Chats.clearDue(context, item.person, t)
+                    nav.tell("התזכורת בוטלה, והמשימה נשארת במשימות") { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
+                    changed()
                 }
             } else if (!snoozing) {
                 // From the messages: "כל יום שלישי". Repeats only once the user says so.
@@ -301,20 +347,23 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                     Chats.setTask(context, item.person, t, false)
                     changed()
                 }
-                if (!t.event && !t.cancelled) Action(Icons.Default.Check, if (t.done) "לסמן כלא בוצע" else "לסמן כבוצע") {
+                if (!t.event && !t.cancelled) Action(Icons.Default.Check, if (t.done) "סימון כלא בוצע" else "סימון כבוצע") {
                     markDone(context, nav, item.person, t, !t.done)
                     changed()
                 }
-                // A task rings only if it has a reminder: added here, or taken away.
-                if (!t.event && !t.done) Action(
-                    if (t.due == null) Icons.Default.NotificationsActive else Icons.Default.Snooze,
-                    if (t.due == null) "להוסיף תזכורת" else "להזכיר לי מאוחר יותר",
-                ) { snoozing = true }
-                if (!t.event && !t.done && t.due != null) Action(Icons.Default.NotificationsOff, "להסיר את התזכורת") {
-                    Chats.clearDue(context, item.person, t)
-                    nav.tell("התזכורת הוסרה, והמשימה נשארת במשימות") { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
+                // First on משימות (UX review, 21.10.2026).
+                if (!t.event && !t.done) Action(if (t.favorite) Icons.Default.Star else Icons.Default.StarBorder, if (t.favorite) "הסרה מהמועדפות" else "סימון כמועדפת") {
+                    Chats.setFavorite(context, item.person, t, !t.favorite)
+                    nav.tell(if (t.favorite) "הוסרה מהמועדפות" else "סומנה כמועדפת")
                     changed()
                 }
+                if (!t.event && !t.done && rule == null) Action(Icons.Default.Checklist, "שיוך לקבוצת משימות") { grouping = true }
+                // A task rings only if it has a reminder: added here; or its time changed, or taken away,
+                // from one "שינוי מועד לתזכורת" (UX review, 21.10.2026: it was "להזכיר לי מאוחר יותר" and "להסיר את התזכורת").
+                if (!t.event && !t.done) Action(
+                    if (t.due == null) Icons.Default.NotificationsActive else Icons.Default.Snooze,
+                    if (t.due == null) "להוסיף תזכורת" else "שינוי מועד לתזכורת",
+                ) { if (t.due == null) snoozing = true else reminderMenu = true }
                 // A heads-up before an event with a time, or a task whose time was said.
                 if (!t.done && !t.quiet && t.timed && (t.event || t.due != null)) Action(
                     Icons.Default.NotificationsActive,
@@ -332,9 +381,10 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                 val groups = remember { io.github.tpinchasi.perfectspouse.Sharing.groups(context) }
                 if (groups.isNotEmpty() && !t.done) {
                     val with = remember { io.github.tpinchasi.perfectspouse.Sharing.groupsOf(context, io.github.tpinchasi.perfectspouse.Sharing.taskRef(item.person, t.id)) }
-                    Action(Icons.Default.Group, if (with.isEmpty()) "לשתף עם…" else "משותף עם " + with.joinToString(", ") { "״${it.name}״" } + " · לשנות") { sharingTask = true }
+                    Action(Icons.Default.Group, if (with.isEmpty()) "שיתוף" else "משותף עם " + with.joinToString(", ") { "״${it.name}״" } + " · לשנות") { sharingTask = true }
                 }
-                Action(Icons.Default.EditCalendar, "לשנות מועד") { picking = true }
+                // A task's time is its reminder's ("שינוי מועד לתזכורת", above).
+                if (t.event) Action(Icons.Default.EditCalendar, "שינוי מועד האירוע") { picking = true }
                 // What the model made it, the user changes (20.10.2026): an event rung as a task at its
                 // time; a task an event at its time, or at one picked when it has none.
                 if (!t.done && !t.cancelled) Action(
@@ -354,7 +404,7 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                         else -> converting = true
                     }
                 }
-                if (!t.event && !t.done) Action(Icons.Default.Repeat, rule?.let { "חוזר " + it.text + " · לשנות" } ?: "לחזור על התזכורת") { repeating = true }
+                if (!t.event && !t.done) Action(Icons.Default.Repeat, rule?.let { "חוזר " + it.text + " · לשנות" } ?: "יצירת אירוע חוזר") { repeating = true }
                 // In the calendar: it follows the event (CalendarSync); taken out, it isn't added again.
                 if (t.event && t.at != null && inCalendar) Action(Icons.Default.EventBusy, "להסיר מהיומן") {
                     calendarScope.launch {
@@ -378,7 +428,7 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                     }
                     onDismiss()
                 }
-                if (item.person != Reminders.SELF) Action(Icons.AutoMirrored.Filled.OpenInNew, "לראות מאיפה זה הגיע") {
+                if (item.person != Reminders.SELF) Action(Icons.AutoMirrored.Filled.OpenInNew, if (t.event) "מה יצר את האירוע?" else "מה יצר את המשימה?") {
                     onDismiss()
                     when {
                         t.source.startsWith("call:") -> nav.call(t.source.removePrefix("call:"))
@@ -391,7 +441,7 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                     markDone(context, nav, item.person, t, true)
                     changed()
                 }
-                Action(Icons.Default.Delete, if (rule != null && !t.event) "למחוק את כל הפעמים" else "למחוק") {
+                Action(Icons.Default.Delete, if (rule != null && !t.event) "מחיקת כל הפעמים" else "מחיקה") {
                     Chats.setTask(context, item.person, t, null)
                     nav.tell("התזכורת נמחקה") { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
                     changed()

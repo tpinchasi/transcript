@@ -168,7 +168,7 @@ fun FamilyDialog(member: FamilyMember?, group: String? = null, onDone: () -> Uni
                     if (likely.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         likely.forEach { p -> AssistChip(onClick = { contact = p }, label = { Text(Dates.bidi(p)) }) }
                     }
-                    TextButton(onClick = pick) { Text("לבחור מאנשי הקשר") }
+                    TextButton(onClick = pick) { Text("בחירה מאנשי הקשר") }
                     SmallNote("אם יש לו או לה טלפון: השיחות וההודעות איתם, ומה שהם כותבים בקבוצות, יקבלו את ההקשר.")
                 }
                 if (all.isNotEmpty()) {

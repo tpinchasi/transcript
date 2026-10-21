@@ -184,16 +184,15 @@ private fun Welcome(onStart: () -> Unit) = Page(buttons = {
         style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp),
     )
     val tomorrow = LocalDate.now().plusDays(1)
+    // What comes out, a task and an event; not the message they came from (UX review, 21.10.2026).
     WhiteCard(Modifier.fillMaxWidth().padding(top = 22.dp)) {
-        Message("מ", "מיכל · וואטסאפ", "תקנה חלב בדרך הביתה, ואל תשכח שמחר אסיפת הורים ב-7")
-        Arrow()
         ExampleTask("לקנות חלב", "היום, בדרך הביתה")
         Hairline()
         ExampleEvent(weekdayLetter(tomorrow), tomorrow.dayOfMonth, "אסיפת הורים", "מחר, 19:00")
     }
     Benefit(Icons.Default.Checklist, "בלי מאמץ", "אוספים ומרכזים במקומך את כל מה שצריך במקום אחד", Modifier.padding(top = 22.dp))
-    Benefit(Icons.Default.Notifications, "בלי לשכוח", "נשלח לך תזכורות בזמן", Modifier.padding(top = 14.dp))
-    Benefit(Icons.Default.Lock, "רק מי שתבחר, ורק בטלפון", "בוחרים אנשי קשר רלוונטיים למעקב. כל המידע האישי שלך נשאר במכשיר ולא עובר לצד שלישי", Modifier.padding(top = 14.dp))
+    Benefit(Icons.Default.Notifications, "בלי צורך לזכור", "נשלח לך תזכורות בזמן", Modifier.padding(top = 14.dp))
+    Benefit(Icons.Default.Lock, "רק מי שבחרת, ורק בטלפון", "בוחרים אנשי קשר רלוונטיים למעקב. כל המידע האישי שלך נשאר במכשיר ולא עובר לצד שלישי", Modifier.padding(top = 14.dp))
 }
 
 @Composable
@@ -279,15 +278,16 @@ private fun DownloadText(status: Models.Status?) {
 
 /**
  * One permission (the designer's template): which of three, what for, an
- * example of what it brings, what Android is going to say, and what the app
- * won't do; "לאפשר" and "לא עכשיו".
+ * example of what it brings, and what the app won't do; "לאפשר" and "לא
+ * עכשיו". What Android is going to say was shown too, and went (UX review,
+ * 21.10.2026): the page fits the screen without it.
  */
 @Composable
 private fun PermissionPage(
     status: Models.Status?,
     n: Int, label: String, title: String, body: String,
     example: @Composable ColumnScope.() -> Unit,
-    android: List<String>, after: String?, promise: String?,
+    promise: String?,
     allow: String = "לאפשר",
     inFlow: Boolean = true,
     onAllow: () -> Unit, onLater: () -> Unit,
@@ -302,18 +302,6 @@ private fun PermissionPage(
     Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(top = 6.dp))
     Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
     WhiteCard(Modifier.fillMaxWidth().padding(top = 18.dp), content = example)
-    Text(
-        "בלחיצה על ׳$allow׳ תוצג לך ההתראה:",
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 20.dp),
-    )
-    android.forEach { said ->
-        Text(
-            "״$said״", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
-        )
-    }
-    after?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)) }
     extra?.invoke(this)
 }
 
@@ -353,14 +341,12 @@ internal fun MessagesAccess(status: Models.Status?, onDone: () -> Unit, onSkip: 
     PermissionPage(
         status, 1, "וואטסאפ, SMS, מייל", "לאסוף התראות חשובות",
         "כדי שנוכל לאסוף משימות ואירועים חשובים, נצטרך גישה לאפליקציות ששולחות לך התראות לנייד. " +
-            "אנחנו ננטר התראות רלוונטיות מאנשי קשר, קבוצות ומיילים שבחרת ונהפוך אותן למשימה/תזכורת.",
+            "אנחנו ננטר התראות רלוונטיות מאנשי קשר, קבוצות ומיילים שבחרת ונהפוך אותן למשימה/אירוע.",
         example = {
             Message("מ", "מיכל · וואטסאפ", "תקנה חלב בדרך הביתה")
             Arrow()
             ExampleTask("לקנות חלב", "היום, 18:45")
         },
-        android = listOf("IFocus תוכל לקרוא את כל ההתראות, כולל מידע אישי כמו שמות של אנשי קשר וטקסט של הודעות."),
-        after = "במסך שייפתח יש להפעיל את IFocus ולחזור לכאן.",
         promise = "לא נשלח כלום בשמך, וההודעות שאותן ננטר יישארו במצב ׳לא נקרא׳.",
         inFlow = inFlow, onAllow = ::allow, onLater = { later = true },
         extra = if (tried) ({ Spacer(Modifier.height(12.dp)); RestrictedHelpCard { runCatching { context.startActivity(Health.appDetailsIntent(context)) } } }) else null,
@@ -394,9 +380,10 @@ internal fun CallsAccess(status: Models.Status?, onDone: () -> Unit, onSkip: () 
     }
     PermissionPage(
         status, 2, "הקלטת השיחות", "להפיק את המקסימום משיחות",
-        if (google) "הרבה בקשות נאמרות בשיחות טלפון. בטלפון הזה ההקלטות נשמרות באפליקציית הטלפון של Google, ושולחים לנו אותן בכמה לחיצות. " +
-            "כדי לדעת מתי הייתה כל שיחה ועם מי, צריך לדעת מתי שיחות מתחילות ונגמרות."
-        else "הרבה בקשות ומשימות נאמרות בשיחות טלפון. אנחנו נסכם כל שיחה עם אנשי קשר שבחרת ונפיק ממנה משימות ותזכורות שעלו בה.",
+        // Google's Phone app keeps its recordings to itself: they're sent to the app, and only the calls' times are asked for.
+        if (google) "כדי שנוכל ליצור משימות ואירועים מתוך שיחות עם אנשי הקשר שבחרת, נצטרך לדעת מתי שיחות מתחילות ונגמרות. " +
+            "את ההקלטות שולחים לנו מאפליקציית הטלפון של Google בכמה לחיצות."
+        else "כדי שנוכל ליצור משימות ואירועים מתוך שיחות עם אנשי הקשר שבחרת, נצטרך גישה להקלטות השיחות איתם.",
         example = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(30.dp).background(MaterialTheme.colorScheme.tertiaryContainer, CircleShape), contentAlignment = Alignment.Center) {
@@ -412,10 +399,6 @@ internal fun CallsAccess(status: Models.Status?, onDone: () -> Unit, onSkip: () 
             Hairline()
             ExampleTask("להתקשר לדודה מלכה", "")
         },
-        android = if (google) listOf("לאפשר ל-IFocus לבצע ולנהל שיחות טלפון?")
-        else listOf("לאפשר ל-IFocus גישה למוזיקה ולאודיו במכשיר הזה?", "לאפשר ל-IFocus לבצע ולנהל שיחות טלפון?"),
-        after = if (google) "אנחנו רק יודעים מתי שיחה מתחילה ונגמרת: לא מתקשרים, לא מנתקים ולא רואים מספרים."
-        else "ההקלטות נשמרות כקובצי אודיו במכשיר שלך. כדי להקליט שיחות צריך להפעיל את אפשרות הקלטת השיחות בהגדרות המכשיר",
         promise = if (google) "נסכם רק שיחות ששולחים לנו. הכול נשאר בטלפון." else "נתמלל רק שיחות עם אנשי הקשר שבחרת. ההקלטות נשמרות רק על המכשיר שלך",
         inFlow = inFlow, onAllow = ::allow, onLater = { later = true },
     )
@@ -490,14 +473,12 @@ internal fun NotifyAccess(status: Models.Status?, onDone: () -> Unit, onSkip: ()
     }
     PermissionPage(
         status, 3, "שליחת התראות", "לקבל תזכורת בדיוק בזמן",
-        "אנחנו נקפיץ לך תזכורת על אירועים קרובים, כדי ששום דבר לא ייפול בין הכיסאות",
+        "אנחנו נקפיץ לך תזכורת על אירועים ומשימות קרובות, כדי ששום דבר לא ייפול בין הכיסאות",
         example = {
             NotificationExample("18:45", "לקנות חלב בדרך הביתה", "מיכל ביקשה בוואטסאפ")
             Spacer(Modifier.height(8.dp))
-            NotificationExample("אתמול, 20:00", "אסיפת הורים", "שישי, 19:00, בבית הספר")
+            NotificationExample("היום, 17:00", "אסיפת הורים", "חמישי, 19:00, בבית הספר")
         },
-        android = listOf("לאפשר ל-IFocus לשלוח לך התראות?"),
-        after = null,
         promise = null,
         inFlow = inFlow, onAllow = ::allow, onLater = { later = true },
     )
@@ -594,11 +575,11 @@ fun ChoosePeopleScreen() {
         kotlinx.coroutines.delay(400)
         withContext(Dispatchers.IO) { save() }
     }
-    BackScreen("מי חשוב לך?") { padding ->
+    BackScreen("את מי להוסיף?") { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
                 Text(
-                    "נקרא רק את השיחות וההודעות עם מי שתבחר. אפשר להוסיף ולהסיר מתי שרוצים.",
+                    "נקרא רק את השיחות וההודעות עם אנשי הקשר שיוגדרו כאן. אפשר להוסיף ולהסיר מתי שרוצים.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
                 )
                 people.forEach { p ->
@@ -645,7 +626,7 @@ fun ChoosePeopleScreen() {
                     } else {
                         Text("ולזהות את הקול שלך?", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "הקלטה של 30 שניות, ובסיכומי השיחות יופיע ${Dates.bidi(name.trim())} במקום ״דובר 1״. ההקלטה נשארת בטלפון.",
+                            "כדי שנלמד לזהות את הקול שלך, צריך להקליט קטע קצר של 30 שניות. זה ישמש אותנו לזהות אותך בתמלולים של שיחות.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
                         )
                         Text(
@@ -656,7 +637,7 @@ fun ChoosePeopleScreen() {
                 }
             }
             Box(Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
-                PrimaryButton("להמשיך", {
+                PrimaryButton("אישור", {
                     save()
                     nav.back()
                 }, enabled = people.isNotEmpty())

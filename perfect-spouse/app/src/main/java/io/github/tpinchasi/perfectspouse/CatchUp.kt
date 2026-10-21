@@ -17,7 +17,7 @@ object CatchUp {
      *  was days of work for the phone (25 calls kept it hot for two hours,
      *  14.10.2026), for what's mostly over. */
     enum class Period(val label: String, private val days: Long) {
-        TODAY("היום", 0), WEEK("שבוע", 7), MONTH("חודש", 30);
+        TODAY("היום", 0), WEEK("השבוע האחרון", 7), MONTH("החודש האחרון", 30);
 
         fun since(today: LocalDate = LocalDate.now()): Long =
             today.minusDays(days).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()

@@ -64,6 +64,6 @@ fun GoogleAddressField(
                 else -> null
             },
         )
-        TextButton(onClick = pick) { Text("לבחור מאנשי הקשר") }
+        TextButton(onClick = pick) { Text("בחירה מאנשי הקשר") }
     }
 }

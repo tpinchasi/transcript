@@ -118,9 +118,10 @@ fun RelationshipSheet(name: String, onDone: () -> Unit) {
     // Open all the way: half open, "לדלג" was below the screen's edge (17.10.2026).
     ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(if (group) "איזו קבוצה זו?" else "מי ${Dates.bidi(name)} בשבילך?", style = MaterialTheme.typography.titleLarge)
+            Text(if (group) "איזו קבוצה זו?" else "איך נגדיר את ${Dates.bidi(name)}?", style = MaterialTheme.typography.titleLarge)
             Text(
-                "לפי זה נגדיר מה לסכם, על מה להזכיר ומתי להתריע. אפשר לשנות הכול בהגדרות של ${Dates.bidi(name)}.",
+                if (group) "לפי זה נגדיר מה לסכם, על מה להזכיר ומתי להתריע. אפשר לשנות הכול בהגדרות של ${Dates.bidi(name)}."
+                else "כדי שנוכל להבין יותר את נושאי השיחות וההודעות ביניכם, לדוגמה אם תדברו יותר על בית הספר, על אירועים בעבודה או על משימות לבית",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

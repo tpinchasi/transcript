@@ -47,6 +47,9 @@ class Dictation {
         internal set
     var seconds by mutableFloatStateOf(0f)
         internal set
+    /** The microphone on (a car's link takes a moment), and a Bluetooth one's name if it's that (Mic.record). */
+    internal var micOn by mutableStateOf(false)
+    internal var via by mutableStateOf<String?>(null)
     /** Why it didn't work, to show below the field; "" none. */
     var problem by mutableStateOf("")
         internal set
@@ -55,8 +58,9 @@ class Dictation {
     /** What to show below the field while it listens or writes, or the problem. */
     val note: String
         get() = when (stage) {
-            Stage.LISTENING -> "מקשיבים… 0:" + seconds.toInt().toString().padStart(2, '0') + ". כשתסיימו לדבר, נעצור לבד."
-            Stage.WRITING -> "כותבים את מה שאמרת…"
+            Stage.LISTENING -> if (!micOn) "רגע, מתחברים למיקרופון…"
+            else (via?.let { "מקשיבים דרך ״$it״… 0:" } ?: "מקשיבים… 0:") + seconds.toInt().toString().padStart(2, '0') + ". כשתסיימו לדבר, נעצור לבד."
+            Stage.WRITING -> "מתמללים את מה שאמרת…"
             Stage.IDLE -> problem
         }
 
@@ -79,7 +83,7 @@ fun DictateButton(d: Dictation, onText: (String) -> Unit) {
 
     fun start() {
         if (Models.speech(context) == null) { d.problem = "אפשר יהיה לדבר כשההורדה תסתיים. בינתיים — להקליד."; return }
-        d.problem = ""; d.stop = false; d.seconds = 0f; d.stage = Dictation.Stage.LISTENING
+        d.problem = ""; d.stop = false; d.seconds = 0f; d.micOn = false; d.via = null; d.stage = Dictation.Stage.LISTENING
         scope.launch {
             val heard = withContext(Dispatchers.IO) {
                 runCatching {
@@ -88,10 +92,12 @@ fun DictateButton(d: Dictation, onText: (String) -> Unit) {
                         PcmFile(file).use { pcm ->
                             // Done talking: it stops by itself (or a second tap).
                             val end = io.github.tpinchasi.perfectspouse.EndOfSpeech()
-                            Mic.record(pcm, Dictation.MAX_SECONDS, onProgress = { s, l ->
+                            Mic.record(context, pcm, Dictation.MAX_SECONDS, onProgress = { s, l ->
                                 if (end.heard(l, ((s - d.seconds) * 1000).toLong())) d.stop = true
                                 d.seconds = s
-                            }, shouldStop = { d.stop }, source = MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                            }, shouldStop = { d.stop }, source = MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                                // In the car, the car's microphone.
+                                bluetooth = true, onDevice = { d.via = it; d.micOn = true })
                             if (gone || pcm.seconds < VoiceReminder.MIN_SECONDS) return@runCatching ""
                             d.stage = Dictation.Stage.WRITING
                             VoiceReminder.transcribe(context, pcm)

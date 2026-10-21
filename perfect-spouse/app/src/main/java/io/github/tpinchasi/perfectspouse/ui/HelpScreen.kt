@@ -65,7 +65,6 @@ fun HelpScreen() {
     var answer by remember { mutableStateOf<String?>(null) }
     var thinking by remember { mutableStateOf(false) }
     val modelReady = remember { Models.summaryModelFile(context) != null }
-    val (tour, settingsTour, personTour) = rememberTours()
     fun ask() {
         asked = question.trim()
         focus.clearFocus()
@@ -121,16 +120,6 @@ fun HelpScreen() {
                     }
                 }
                 items(found, key = { "found:" + it.id }) { t -> TopicRow(t, expanded = true) {} }
-            }
-            item(key = "tours") {
-                Column {
-                    SectionTitle("סיורים")
-                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = tour) { Text("באפליקציה") }
-                        OutlinedButton(onClick = settingsTour) { Text("בהגדרות") }
-                        personTour?.let { OutlinedButton(onClick = it) { Text("באיש קשר") } }
-                    }
-                }
             }
             for (section in Help.SECTIONS) {
                 item(key = "section:$section") { SectionTitle(section) }

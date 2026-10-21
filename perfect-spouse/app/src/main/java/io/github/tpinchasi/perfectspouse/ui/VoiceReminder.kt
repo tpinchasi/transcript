@@ -60,7 +60,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.Health
+import io.github.tpinchasi.perfectspouse.FixedList
 import io.github.tpinchasi.perfectspouse.Jobs
+import io.github.tpinchasi.perfectspouse.Lists
 import io.github.tpinchasi.perfectspouse.Repeat
 import io.github.tpinchasi.perfectspouse.Shopping
 import io.github.tpinchasi.perfectspouse.Mic
@@ -76,8 +78,9 @@ private enum class Stage { RECORDING, WRITING, READING, WHEN, CONFIRM_LIST, FAIL
 /** Nothing to lose: a tap beside the sheet may close it. */
 private val CLOSABLE = setOf(Stage.FAILED, Stage.NO_MIC)
 
-/** What was said for the shopping list: the things, and the words heard. */
-private class ForList(val things: List<String>, val heard: String)
+/** What was said for a list: the things, the words heard, and which of the
+ *  user's own lists was named (null: the shopping list). */
+private class ForList(val things: List<String>, val heard: String, val named: FixedList?)
 
 /** Saved as a task (rung only with a time: said, or chosen) or an event
  *  (with a day: reminded of that day, and before it). */
@@ -95,7 +98,8 @@ private enum class Kind { TASK, EVENT }
  *    user stops talking (EndOfSpeech), or with "סיימתי".
  * Also from the home screen's widget (VoiceReminderWidget), recording at
  * once. `list`: from the shopping list: what's said is things to buy;
- * elsewhere too, if it says so ("תוסיף לרשימה חלב").
+ * elsewhere too, if it says so ("תוסיף לרשימה חלב"); to one of the user's
+ * own lists if its name is said ("לרשימת השיפוץ…"), and another is a tap away.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -109,6 +113,9 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
     var stop by remember { mutableStateOf(false) }
     var gone by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf("") }
+    // The microphone on (a car's link takes a moment), and a Bluetooth one's name if it's that (Mic.record).
+    var micOn by remember { mutableStateOf(false) }
+    var via by remember { mutableStateOf<String?>(null) }
     // Picked while listening ("משימה" / "תזכורת").
     var wanted by remember { mutableStateOf<Kind?>(null) }
     // The draft, as fixed by the user.
@@ -116,9 +123,11 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
     var what by remember { mutableStateOf("") }
     var due by remember { mutableStateOf<Long?>(null) }
     var picking by remember { mutableStateOf(false) }
-    // For the shopping list: one thing per line, as fixed by the user.
+    // For a list: one thing per line, as fixed by the user, and which list (null: the shopping list).
     var things by remember { mutableStateOf("") }
     var heardForList by remember { mutableStateOf("") }
+    var ownLists by remember { mutableStateOf(emptyList<FixedList>()) }
+    var toList by remember { mutableStateOf<FixedList?>(null) }
     DisposableEffect(Unit) { onDispose { gone = true; stop = true } }
 
     /** Saves it as a task or an event, says so with "לבטל", and closes. A
@@ -152,6 +161,8 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
     fun start() {
         stage = Stage.RECORDING
         stop = false
+        micOn = false
+        via = null
         elapsed = 0f
         wanted = null
         scope.launch {
@@ -164,7 +175,7 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                             val end = io.github.tpinchasi.perfectspouse.EndOfSpeech()
                             var last = 0f
                             Mic.record(
-                                pcm, VoiceReminder.MAX_SECONDS,
+                                context, pcm, VoiceReminder.MAX_SECONDS,
                                 onProgress = { s, l ->
                                     elapsed = s; level = l
                                     if (end.heard(l, ((s - last) * 1000).toLong())) stop = true
@@ -172,6 +183,9 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                                 },
                                 shouldStop = { stop },
                                 source = MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                                // In the car, the car's microphone.
+                                bluetooth = true,
+                                onDevice = { via = it; micOn = true },
                             )
                             if (gone) return@runCatching null
                             if (pcm.seconds < VoiceReminder.MIN_SECONDS) error("short")
@@ -180,8 +194,11 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                             if (heard.isBlank()) error("silent")
                             if (gone) return@runCatching null
                             stage = Stage.READING
-                            if (list || VoiceReminder.forList(heard)) ForList(VoiceReminder.shoppingItems(context, heard), heard)
-                            else VoiceReminder.understand(context, heard)
+                            val lists = Lists.all(context)
+                            if (list || VoiceReminder.forList(heard, lists)) {
+                                val named = VoiceReminder.listNamed(heard, lists)
+                                ForList(VoiceReminder.listItems(context, heard, named?.name), heard, named)
+                            } else VoiceReminder.understand(context, heard)
                         }
                     } finally {
                         file.delete()
@@ -193,6 +210,8 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                 if (r is ForList) {
                     things = r.things.joinToString("\n")
                     heardForList = r.heard
+                    toList = r.named
+                    ownLists = Lists.all(context)
                     stage = Stage.CONFIRM_LIST
                     return@onSuccess
                 }
@@ -209,7 +228,7 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                 stage = Stage.WHEN
             }.onFailure {
                 problem = when (it.message) {
-                    "short", "silent" -> "לא שמענו מה אמרת. אפשר לנסות שוב, קרוב יותר לטלפון."
+                    "short", "silent" -> "לא הצלחנו להבין. שננסה שוב?"
                     else -> "לא הצלחנו לרשום את מה שאמרת. אפשר לנסות שוב."
                 }
                 stage = Stage.FAILED
@@ -257,10 +276,13 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                         KindCard(Kind.EVENT, Modifier.weight(1f), wanted == Kind.EVENT) { wanted = Kind.EVENT; stop = true }
                     }
                     Listening(
-                        when {
-                            list -> "מקשיבים… למשל: ״חלב, לחם ושתי חבילות ביצים״."
-                            fromTasks -> "מקשיבים… למשל: ״לקנות מתנה לדן״."
-                            else -> "מקשיבים… אם תגידו יום ושעה, נזכיר בהם. כשתסיימו לדבר, נעצור לבד."
+                        if (!micOn) "רגע, מתחברים למיקרופון…"
+                        else when {
+                            list -> (via?.let { "מקשיבים דרך ״$it״…" } ?: "מקשיבים…") + " למשל: ״חלב, לחם ושתי חבילות ביצים״."
+                            fromTasks -> (via?.let { "מקשיבים דרך ״$it״…" } ?: "מקשיבים…") + " למשל: ״לקנות מתנה לדן״."
+                            // The designer's words (UX review, 21.10.2026).
+                            else -> (via?.let { "מקשיבים דרך ״$it״. " } ?: "") + "כאן מקליטים את המשימה או האירוע ואנחנו ניצור אותם עבורך. " +
+                                "אפשר גם לציין תאריך ושעה לתזכורת במידת הצורך. לדוגמה: ״צור משימה - לקנות חלב, ותזכיר לי ביום חמישי בחמש״."
                         },
                         level, elapsed,
                     ) { stop = true }
@@ -272,9 +294,9 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                         Spacer(Modifier.width(12.dp))
                         Text(
                             when {
-                                stage == Stage.WRITING -> "כותבים את מה שאמרת…"
+                                stage == Stage.WRITING -> "מתמללים את מה שאמרת…"
                                 list -> "מפרידים לפריטים…"
-                                else -> "מבינים מה לרשום…"
+                                else -> "עוד רגע הקסם קורה…"
                             },
                             style = MaterialTheme.typography.bodyLarge,
                         )
@@ -291,16 +313,27 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                     QuietButton("ביטול", onDone)
                 }
                 Stage.CONFIRM_LIST -> {
-                    Text("להוסיף לרשימת הקניות", style = MaterialTheme.typography.titleLarge)
+                    val target = toList
+                    Text(if (target == null) "להוסיף לרשימת הקניות" else "להוסיף ל״${target.name}״", style = MaterialTheme.typography.titleLarge)
+                    // The user's own lists beside the shopping list: the one heard is picked, another a tap away.
+                    if (ownLists.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(target == null, { toList = null }, { Text("רשימת הקניות") })
+                        ownLists.forEach { l -> FilterChip(target?.id == l.id, { toList = l }, { Text(l.name) }) }
+                    }
                     OutlinedTextField(things, { things = it }, Modifier.fillMaxWidth(), minLines = 3, label = { Text("פריט בכל שורה") })
                     SmallNote("שמענו: ״$heardForList״")
                     PrimaryButton("להוסיף לרשימה", {
-                        val entries = things.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { Shopping.Entry(it) }
-                        Shopping.add(context, entries, "")
+                        val texts = things.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                        if (target == null) Shopping.add(context, texts.map { Shopping.Entry(it) }, "")
+                        else Lists.add(context, target.id, texts, added = System.currentTimeMillis())
                         Jobs.changes.value++
-                        nav.tell(Dates.plural(entries.size, "נוסף לרשימה פריט אחד", "נוספו לרשימה 2 פריטים", "נוספו לרשימה {n} פריטים"))
-                        // Said from elsewhere ("תוסיף לרשימה…"): show the list.
-                        if (!list) { nav.home(Tab.TASKS); nav.shopping() }
+                        nav.tell(
+                            if (target == null) Dates.plural(texts.size, "נוסף לרשימה פריט אחד", "נוספו לרשימה 2 פריטים", "נוספו לרשימה {n} פריטים")
+                            else Dates.plural(texts.size, "נוסף ל״${target.name}״ פריט אחד", "נוספו ל״${target.name}״ 2 פריטים", "נוספו ל״${target.name}״ {n} פריטים"),
+                        )
+                        // Said from elsewhere ("תוסיף לרשימה…"), or to another list: show the list.
+                        if (target != null) { nav.home(Tab.TASKS); nav.list(target.id) }
+                        else if (!list) { nav.home(Tab.TASKS); nav.shopping() }
                         onDone()
                     }, enabled = things.isNotBlank())
                     QuietButton("להקליט שוב", { start() })
@@ -313,7 +346,7 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
                 }
                 Stage.NO_MIC -> {
                     Text(
-                        "כדי לרשום בקול צריך גישה למיקרופון. ההקלטה נשארת בטלפון, ונמחקת כשמה שאמרת נרשם.",
+                        "כדי להקליט צריך גישה למיקרופון. ההקלטה נשארת בטלפון, ונמחקת כשמה שאמרת נרשם.",
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     if (micForGood) PrimaryButton("לפתוח את ההגדרות", { runCatching { context.startActivity(Health.appDetailsIntent(context)) } })
@@ -340,7 +373,7 @@ private fun WhenChoices(due: Long?, withNone: Boolean, onPick: (Long?) -> Unit, 
         }
     }
     val custom = due?.takeIf { d -> options.none { it.second == d } }
-    WhenCard("יום ושעה אחרים", custom?.let { whenLabel(it, week = true) } ?: "לבחור", custom != null, Modifier.fillMaxWidth(), onOther)
+    WhenCard("בחירת תאריך ושעה", custom?.let { whenLabel(it, week = true) } ?: "לבחור", custom != null, Modifier.fillMaxWidth(), onOther)
 }
 
 /** "משימה" / "אירוע", to pick. */
@@ -433,13 +466,24 @@ private fun whenLabel(ms: Long, week: Boolean): String {
 @Composable
 fun RepeatChips(repeat: Repeat?, said: Repeat?, onChange: (Repeat?) -> Unit) {
     val week = said?.takeIf { it.every == Repeat.Every.WEEK } ?: Repeat(Repeat.Every.WEEK)
-    val options = listOf(null, Repeat(Repeat.Every.DAY), week, Repeat(Repeat.Every.MONTH), Repeat(Repeat.Every.YEAR))
+    // The designer's words, and no "כל שנה" (UX review, 21.10.2026), unless it's what it is.
+    val options = listOfNotNull(
+        null, Repeat(Repeat.Every.DAY), week, Repeat(Repeat.Every.MONTH),
+        Repeat(Repeat.Every.YEAR).takeIf { repeat?.every == Repeat.Every.YEAR },
+    )
+    fun label(o: Repeat?) = when (o?.every) {
+        null -> "חד פעמי"
+        Repeat.Every.DAY -> "מדי יום"
+        Repeat.Every.WEEK -> if (o.days.isEmpty()) "מדי שבוע" else o.text
+        Repeat.Every.MONTH -> "מדי חודש"
+        Repeat.Every.YEAR -> o.text
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { o ->
             FilterChip(
                 selected = repeat?.every == o?.every,
                 onClick = { onChange(if (o?.every == Repeat.Every.WEEK && repeat?.every == Repeat.Every.WEEK) repeat else o) },
-                label = { Text(o?.text ?: "לא") },
+                label = { Text(label(o)) },
             )
         }
     }

@@ -98,7 +98,7 @@ fun ShoppingScreen(onVoice: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
                 Text(
-                    "רשימה קבועה. מתמלאת לבד מבקשות כמו ״תקנה חלב בדרך״, ומתרוקנת ממה שסימנת.",
+                    "רשימה קבועה. מתמלאת מבקשות מאנשי הקשר הרלוונטיים שהגדרת",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
                 )

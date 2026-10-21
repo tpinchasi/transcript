@@ -105,7 +105,7 @@ fun Nav.goTo(context: android.content.Context, place: Help.Place) {
         Help.Place.PEOPLE -> home(Tab.PEOPLE)
         Help.Place.TASKS -> home(Tab.TASKS)
         Help.Place.SETTINGS -> show("settings")
-        Help.Place.REMINDERS -> show("reminders")
+        Help.Place.REMINDERS -> show("reminders", "all")
         Help.Place.SHOPPING -> show("shopping")
         Help.Place.WORK -> show("work")
         Help.Place.PERSON -> examplePerson(context)?.let { show("personSettings", it) } ?: home(Tab.PEOPLE)
@@ -133,7 +133,7 @@ val SETTINGS_TOUR = listOf(
     GuideStep("שיחות", "כמה מכל שיחה לתמלל: 5 הדקות הראשונות כברירת מחדל. את השאר אפשר לבקש אחר כך.", "settings:calls"),
     GuideStep("וואטסאפ", "מאיפה לקרוא את ההודעות: מההתראות, או ישירות מוואטסאפ, כמכשיר מקושר.", "settings:whatsapp"),
     GuideStep("SMS ומיילים", "משירותים שלא בחרת נקראים רק תורים, תשלומים ומועדים, עד שחוסמים. כאן גם רשימת השולחים החסומים.", "settings:sms"),
-    GuideStep("שיתוף", "קבוצות שיתוף, עד ארבע: משימות, אירועים ורשימות משותפים עם בן הזוג או המשפחה, ומתעדכנים אצל כולם.", "settings:sharing"),
+    GuideStep("שיתוף משימות ואירועים", "קבוצות שיתוף, עד ארבע: משימות, אירועים ורשימות משותפים עם בן הזוג או המשפחה, ומתעדכנים אצל כולם.", "settings:sharing"),
     GuideStep("יומן", "לאיזה יומן נכנסים אירועים. לכל אדם אפשר יומן אחר, בהגדרות שלו.", "settings:calendar"),
     GuideStep("התראות", "כמה זמן לפני אירוע ולפני משימה עם שעה להתריע, ומתי להודיע על סיכום.", "settings:notifications"),
     GuideStep("פרטיות", "קישורים למסמכים, חשבון Google, ומחיקת כל המידע.", "settings:privacy"),
@@ -146,20 +146,19 @@ fun personTour(name: String, group: Boolean): List<GuideStep> = listOfNotNull(
         "ההגדרות של איש קשר", "לכל אדם וקבוצה יש הגדרות משלהם. כך הן נראות, למשל אצל ״$name״. מגיעים אליהן מכפתור ההגדרות בדף שלהם.",
         "person:kind",
     ) { it.show("personSettings", name) },
-    GuideStep(if (group) "איזו קבוצה זו?" else "מי זה בשבילך?", "כך נבין מי אומר מה ולמי כל בקשה, ונציע את ההגדרות שמתאימות.", "person:kind"),
-    GuideStep("במילים שלך", "כמה מילים, למשל ״הבת שלי, בכיתה ג׳״. עוזר להבין שמות ובקשות.", "person:about"),
+    GuideStep(if (group) "איזו קבוצה זו?" else "איך נגדיר אותם?", "כך נבין מי אומר מה ולמי כל בקשה, ונציע את ההגדרות שמתאימות.", "person:kind"),
+    GuideStep(if (group) "על מה הקבוצה" else "מי איש הקשר עבורך", "כמה מילים, למשל ״הבת שלי, בכיתה ג׳״. עוזר להבין שמות ובקשות.", "person:about"),
     GuideStep(
-        "מה להראות לך", "״הכול״, ״רק מה שקשור אליי״, ״רק סיכומים״, או ״רק התראה על מה שביקשתי״ — בלי סיכומים שוטפים, טוב לקבוצות גדולות.",
+        if (group) "מה להראות לך מהקבוצה" else "מה להראות לך מאיש הקשר", "״הכול״, ״רק מה שקשור אליי״, ״רק סיכומים״, או ״רק התראה על מה שביקשתי״ — בלי סיכומים שוטפים, טוב לקבוצות גדולות.",
         "person:show",
     ),
-    GuideStep("מה חשוב לך לדעת", "נושאים שחשובים לך מהם; הסיכום ישים אותם בראש. במצב ״רק התראה״ — עליהם נתריע.", "person:focus"),
-    GuideStep("על מה להזכיר לך", "על מה כן ועל מה לא להזכיר. בלי כלום — על כל מה שביקשו ממך.", "person:remind"),
-    if (!group) GuideStep("רשימת קניות", "מה שיבקשו ממך לקנות ייכנס לרשימת הקניות, ולא לתזכורות.", "person:shopping") else null,
+    GuideStep("למה לשים לב", "נושאים שחשובים לך מהם; הסיכום ישים אותם בראש. במצב ״רק התראה״ — עליהם נתריע.", "person:focus"),
+    if (!group) GuideStep("רלוונטי לרשימת קניות", "מה שאיש הקשר הזה יבקש ממך לקנות ייכנס לרשימת הקניות", "person:shopping") else null,
     GuideStep("יומן", "האירועים שלהם ייכנסו ליומן שתבחר, ויתעדכנו איתנו.", "person:calendar"),
     if (!group) GuideStep("כתובת Google", "כדי להזמין אותם לקבוצת שיתוף. בוחרים מכרטיס איש הקשר, או מקלידים.", "person:email") else null,
     if (group) GuideStep("להסתיר התראות", "ההודעות נשמרות ומסוכמות, וההתראות שלהן לא מציפות את הטלפון.", "person:quiet") else null,
     if (group) GuideStep("הקבוצה קשורה ל…", "לקשר לילד או לבן משפחה: כך נדע שמה שנאמר שם נוגע אליו.", "person:family") else null,
-    GuideStep("להביא הודעות קודמות", "שיחות והודעות מלפני שהוספת אותם, כדי לסכם גם אותן.", "person:catchup"),
+    GuideStep("לסכם שיחות והודעות קודמות", "שיחות והודעות מלפני שהוספת אותם, כדי לסכם גם אותן.", "person:catchup"),
     GuideStep("לסכם מחדש", "את היום או את השבוע, אם משהו השתנה או לא סוכם טוב.", "person:redo"),
     GuideStep("להפסיק לעקוב", "מכאן מפסיקים, או מוחקים את כל המידע עליהם.", "person:stop"),
 )

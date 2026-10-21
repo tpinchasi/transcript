@@ -13,7 +13,8 @@ import kotlinx.coroutines.launch
 /** The three tabs (the designer's, 17.10.2026): what has a day and a time,
  *  by day; the people followed; what has none, with the fixed lists. All
  *  reminders, and the shopping list, open from them. */
-enum class Tab(val label: String) { SOON("בקרוב"), PEOPLE("אנשים"), TASKS("משימות") }
+/** "בקרוב" is called "אירועים" (UX review, 21.10.2026). */
+enum class Tab(val label: String) { SOON("אירועים"), PEOPLE("אנשי קשר"), TASKS("משימות") }
 
 /**
  * Where the user is: a tab, and screens opened on top of it (a person, a
@@ -72,8 +73,10 @@ class Nav(
     fun fix(step: SetupStep) = push("fix", step.name)
     /** "מה קורה עכשיו": the job being done and the queue (WorkScreen). */
     fun work() = push("work")
-    /** Every reminder and event, past ones too (RemindersScreen). */
-    fun reminders() = push("reminders")
+    /** Every event (RemindersScreen); `all`, tasks too, with others' (to point one out, from its notification). */
+    fun reminders(all: Boolean = false) = push("reminders", if (all) "all" else "events")
+    /** Finding a task or an event, by words or a question (SearchScreen). */
+    fun search() = push("search")
     /** The shopping list (ShoppingScreen). */
     fun shopping() = push("shopping")
     /** A fixed list of the user's own (Lists). */

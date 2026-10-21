@@ -118,6 +118,8 @@ data class ChatTask(
     val lead: Int? = null,
     /** An event the user wants no reminders of (ReminderSheet). */
     val quiet: Boolean = false,
+    /** A task the user marked as a favourite: first on משימות (UX review, 21.10.2026). */
+    val favorite: Boolean = false,
 ) {
     val event: Boolean get() = at != null
 }
@@ -250,6 +252,7 @@ data class Chat(
                     t.repeatSuggested?.let { put("repeatSuggested", it) }
                     t.lead?.let { put("lead", it) }
                     if (t.quiet) put("quiet", true)
+                    if (t.favorite) put("favorite", true)
                 })
             }
         })
@@ -323,6 +326,7 @@ data class Chat(
                         t.str("repeatSuggested"),
                         if (t.has("lead")) t.optInt("lead") else null,
                         t.optBoolean("quiet"),
+                        t.optBoolean("favorite"),
                     ) to t.has("of")
                 }.filterNot { Chats.isNothing(it.first.what) }.let { all ->
                     val list = all.map { it.first }
@@ -1753,6 +1757,9 @@ object Chats {
 
     /** An event with no reminders at all, or with them again. */
     fun setQuiet(context: Context, name: String, task: ChatTask, quiet: Boolean) = editTask(context, name, task) { it.copy(quiet = quiet) }
+
+    /** "סימון כמועדפת": first on משימות. */
+    fun setFavorite(context: Context, name: String, task: ChatTask, favorite: Boolean) = editTask(context, name, task) { it.copy(favorite = favorite) }
 
     /**
      * A task made an event, or the other way (asked for, 20.10.2026: what

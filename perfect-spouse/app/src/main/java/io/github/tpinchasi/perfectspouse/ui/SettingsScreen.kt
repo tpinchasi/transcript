@@ -111,8 +111,8 @@ fun SettingsScreen() {
                     headlineContent = { Text(item.title) },
                     supportingContent = when {
                         item == Health.Item.AUTO_RECORD && Health.autoRecord(context) != null && ok -> null
-                        item == Health.Item.AUTO_RECORD && ok && Health.recordingsSeenRecently(context) -> ({ Text("נראה שזה פועל") })
-                        item == Health.Item.AUTO_RECORD && ok -> ({ Text("סומן כמופעל") })
+                        // On, nothing more to say (UX review, 21.10.2026: "נראה שזה פועל" went).
+                        item == Health.Item.AUTO_RECORD && ok -> null
                         item == Health.Item.AUTO_RECORD && !Health.ok(context, item) -> ({ Text(Health.problem(context, item)) })
                         item == Health.Item.AUTO_RECORD -> ({ Text("אי אפשר לבדוק אוטומטית") })
                         !ok -> ({ Text(Health.problem(context, item)) })
@@ -146,7 +146,7 @@ fun SettingsScreen() {
                 supportingContent = {
                     Text(
                         "מהתחלת השיחה. שיחה ארוכה יותר — נסכם רק את ההתחלה, והטלפון לא יעבוד עליה זמן רב ולא יתחמם. " +
-                            "את השאר אפשר לתמלל אחר כך, מהדף של השיחה או מ״בקרוב״.",
+                            "את השאר אפשר לתמלל אחר כך, מהדף של השיחה או מ״אירועים״.",
                     )
                 },
                 trailingContent = { TextButton(onClick = { pickingMinutes = true }) { Text(callMinutesLabel(settings.callMinutes)) } },
@@ -185,8 +185,8 @@ fun SettingsScreen() {
                 modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
             )
             ListItem(
-                headlineContent = { Text("תזכורות מהודעות SMS") },
-                supportingContent = { Text("תורים, בדיקות ותשלומים בהודעות מקופת החולים, מהבנק, מהעירייה ועוד — נוסיף לתזכורות.") },
+                headlineContent = { Text("לנטר הודעות SMS") },
+                supportingContent = { Text("ננטר כל הודעה רלוונטית מהבנק, קופת החולים, העירייה ועוד.") },
                 trailingContent = {
                     Switch(settings.smsReminders, onCheckedChange = { on ->
                         settings = Settings.update(context) { it.copy(smsReminders = on) }
@@ -194,12 +194,8 @@ fun SettingsScreen() {
                 },
             )
             ListItem(
-                headlineContent = { Text("תזכורות ממיילים ב-Gmail") },
-                supportingContent = {
-                    Text(
-                        "מהתראות של Gmail: כל המיילים מהאנשים שלך, ומשאר השולחים רק תורים, תשלומים ומועדים. לא נקראות פרסומות.",
-                    )
-                },
+                headlineContent = { Text("ניטור מיילים") },
+                supportingContent = { Text("ננטר מיילים מכתובות דוא״ל שהגדרת") },
                 trailingContent = {
                     Switch(settings.emailReminders, onCheckedChange = { on ->
                         settings = Settings.update(context) { it.copy(emailReminders = on) }
@@ -219,7 +215,7 @@ fun SettingsScreen() {
                 )
             }
 
-            SectionTitle("שיתוף", Modifier.spot("settings:sharing"))
+            SectionTitle("שיתוף משימות ואירועים", Modifier.spot("settings:sharing"))
             SharingSection()
 
             SectionTitle("יומן", Modifier.spot("settings:calendar"))
@@ -334,10 +330,12 @@ fun SettingsScreen() {
             SectionTitle("עזרה", Modifier.spot("settings:help"))
             ListItem(
                 headlineContent = { Text("שאלות ותשובות") },
-                supportingContent = { Text("איך עושים משהו, מה כל הגדרה עושה, וסיורים בהגדרות ובהגדרות של איש קשר.") },
+                supportingContent = { Text("איך עושים משהו, ומה כל הגדרה עושה.") },
                 modifier = Modifier.clickableRow { nav.help() },
             )
+            // The tours, here and on "מי ומה"; not in the help (UX review, 21.10.2026).
             TextButton(onClick = { nav.startTour() }) { Text("סיור קצר באפליקציה") }
+            TextButton(onClick = { nav.guide.value = Guide(SETTINGS_TOUR) }) { Text("סיור בהגדרות") }
             Text("איך זה עובד", style = MaterialTheme.typography.titleSmall)
             Text(
                 "אחרי כל שיחה עם מישהו מהאנשים שבחרת, האפליקציה מתמללת את תחילת השיחה ומסכמת אותה — על הטלפון עצמו. " +
@@ -456,7 +454,7 @@ fun VoiceRecordDialog(onDone: () -> Unit) {
                     val file = File(context.cacheDir, "my-voice.pcm").apply { delete() }
                     try {
                         PcmFile(file).use { pcm ->
-                            io.github.tpinchasi.perfectspouse.Mic.record(pcm, RECORD_SECONDS, onProgress = { s, l -> elapsed = s; level = l }, shouldStop = { stop })
+                            io.github.tpinchasi.perfectspouse.Mic.record(context, pcm, RECORD_SECONDS, onProgress = { s, l -> elapsed = s; level = l }, shouldStop = { stop })
                             if (cancelled) return@runCatching null
                             if (pcm.seconds < MIN_SECONDS) return@runCatching "ההקלטה קצרה מדי. אפשר לנסות שוב."
                             state = "saving"

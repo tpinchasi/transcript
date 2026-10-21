@@ -134,7 +134,7 @@ fun MessagesScreen(name: String, to: Long) {
                 }
                 val todo = tasks.filter { !it.event && Chats.eventOf(it, c.tasks) == null }
                 if (todo.isNotEmpty()) {
-                    item { SectionTitle("לעשות") }
+                    item { SectionTitle("משימות") }
                     items(todo, key = { "t${it.id}" }) { t ->
                         ReminderRow(People.Item(name, t, Chats.via(chat, t)), owner, { on -> markDone(context, nav, name, t, on) }, { sheet = People.Item(name, t, Chats.via(chat, t)) }, showPerson = false)
                     }

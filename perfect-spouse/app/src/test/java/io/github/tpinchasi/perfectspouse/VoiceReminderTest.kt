@@ -151,4 +151,22 @@ class VoiceReminderTest {
         assertEquals(null, VoiceReminder.parse("מה: לקנות לחם\nמתי: 0\nמי: 0", people, "לקנות לחם", zone).event)
         assertEquals(false, VoiceReminder.parse("סוג: אירוע\nמה: חוג\nמתי: 2027-03-16 17:00\nמי: 0", people, "כל יום שלישי בחמש חוג", zone).event)
     }
+
+    @Test
+    fun theListNamedIsTheOneAddedTo() {
+        val renovation = FixedList(1, "שיפוץ")
+        val shabbat = FixedList(2, "לפני שבת")
+        val lists = listOf(renovation, shabbat)
+        // 20.10.2026: "לרשימת השיפוץ" went to the shopping list.
+        assertEquals(renovation, VoiceReminder.listNamed("תוסיף לרשימת השיפוץ להזמין חשמלאי", lists))
+        assertEquals(renovation, VoiceReminder.listNamed("תוסיף לרשימה של שיפוצים לקנות דבק", lists))
+        assertEquals(shabbat, VoiceReminder.listNamed("לרשימת לפני שבת פרחים וחלה", lists))
+        assertTrue(VoiceReminder.forList("ברשימת השיפוץ לבחור צבע", lists))
+        // The shopping list's, and none at all.
+        assertEquals(null, VoiceReminder.listNamed("תוסיף לרשימה חלב ולחם", lists))
+        assertEquals(null, VoiceReminder.listNamed("תוסיף לרשימת הקניות חלב", lists))
+        assertTrue(VoiceReminder.forList("תוסיף לרשימה חלב ולחם", lists))
+        assertFalse(VoiceReminder.forList("להתקשר לקבלן של השיפוץ מחר", lists))
+        assertEquals(null, VoiceReminder.listNamed("תוסיף לרשימת השיפוץ להזמין חשמלאי", emptyList()))
+    }
 }

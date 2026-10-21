@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Sync
@@ -160,9 +161,9 @@ fun Pill(text: String, onClick: () -> Unit, icon: ImageVector? = null) {
 }
 
 /** A tab's header: the date and a greeting (or the tab's name), the gear, and whatever goes beside it;
- *  while the app is at work, the way to what it's doing. */
+ *  while the app is at work, the way to what it's doing; with `search`, the way to find a task or an event. */
 @Composable
-fun TabHeader(title: String, onSettings: (() -> Unit)?, date: Boolean = false, extra: (@Composable () -> Unit)? = null) {
+fun TabHeader(title: String, onSettings: (() -> Unit)?, date: Boolean = false, search: Boolean = false, extra: (@Composable () -> Unit)? = null) {
     val nav = LocalNav.current
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
@@ -175,6 +176,9 @@ fun TabHeader(title: String, onSettings: (() -> Unit)?, date: Boolean = false, e
         Row(verticalAlignment = Alignment.CenterVertically) {
             extra?.invoke()
             WorkButton()
+            if (search) IconButton(onClick = { nav.search() }, Modifier.spot("header:search")) {
+                Icon(Icons.Default.Search, "חיפוש", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             // The help: "איך…?", every setting explained, the tours.
             if (onSettings != null) IconButton(onClick = { nav.help() }) {
                 // Not the auto-mirrored one: in Hebrew it showed a reversed question mark (19.10.2026).

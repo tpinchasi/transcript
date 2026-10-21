@@ -13,8 +13,12 @@
     <!-- Only to bring in someone's earlier SMS when they're added (CatchUp);
          new ones come from the notifications. Never sends. -->
     <uses-permission android:name="android.permission.READ_SMS" />
-    <!-- Only to record the user's voice once (to tell them apart in calls). -->
+    <!-- The user's voice: once, to tell them apart in calls; and what they
+         say to the voice button and the microphones in search and help. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- In the car, a voice reminder is heard through the car's microphone
+         (Bluetooth hands-free) rather than the phone's (Mic.record). -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Events into the user's calendar, for the people and groups they
          chose, and kept up to date with them (CalendarSync). Only the
          entries the app made are changed or deleted. -->

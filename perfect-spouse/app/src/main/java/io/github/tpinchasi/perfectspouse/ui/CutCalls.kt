@@ -43,19 +43,20 @@ fun CutCallNote(t: Transcript, busy: Boolean, onWhole: () -> Unit) {
 
 /**
  * The rest of `calls` (one, from its page; or those of the last 48 hours,
- * from בקרוב, to pick from): about how long it takes, and for a long one, a
- * gentle word that the phone will work hard — with "בזמן טעינה" to wait
- * for the charger. `onAside`: "לא צריך" (בקרוב's, so it isn't offered again).
+ * from אירועים, to pick from): how long it takes, if it's 2 minutes or
+ * more; over 10, a word that the phone will work hard. "לתמלל" or "לא
+ * עכשיו" (UX review, 21.10.2026: "בזמן טעינה", "לא צריך" and "ביטול" went).
  */
 @Composable
-fun WholeCallsDialog(calls: List<CutCalls.Call>, onDismiss: () -> Unit, onAside: (() -> Unit)? = null) {
+fun WholeCallsDialog(calls: List<CutCalls.Call>, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val nav = LocalNav.current
     var chosen by remember(calls) { mutableStateOf(calls.map { it.recording.id }.toSet()) }
     val picked = calls.filter { it.recording.id in chosen }
     val estimate = CutCalls.estimateMs(picked)
-    val takes = if (estimate < 60_000) "פחות מדקה" else "כ-" + Dates.length(estimate / 1000.0)
-    val long = picked.any { it.long }
+    // Said only from 2 minutes; the phone's heat and battery only past 10.
+    val takes = if (estimate >= 2 * 60_000) " זה ייקח כ-" + Dates.length(estimate / 1000.0) + "." else ""
+    val long = estimate > 10 * 60_000
     @Composable
     fun about(c: CutCalls.Call) {
         val ms = c.recording.time.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -80,32 +81,20 @@ fun WholeCallsDialog(calls: List<CutCalls.Call>, onDismiss: () -> Unit, onAside:
                     }
                 } else calls.firstOrNull()?.let { about(it) }
                 if (picked.isNotEmpty()) Text(
-                    "נתמלל את מה שנשאר ונסכם מחדש. זה ייקח $takes." +
-                        if (long) "\n\nשיחה ארוכה: בזמן הזה הטלפון עובד קשה, ועלול להתחמם ולצרוך סוללה. אפשר לחכות שיהיה בטעינה." else "",
+                    "נתמלל את השיחה כולה ונסכם מחדש.$takes" +
+                        if (long) "\n\nזו שיחה ארוכה, והמכשיר עלול להתחמם ולצרוך סוללה." else "",
                     Modifier.padding(top = 12.dp),
                 )
             }
         },
         confirmButton = {
-            if (picked.isNotEmpty()) Row {
-                if (long) TextButton(onClick = {
-                    CutCalls.whenCharging(context, picked)
-                    onDismiss()
-                    nav.tell("נתמלל כשהטלפון יהיה בטעינה")
-                }) { Text("בזמן טעינה") }
-                TextButton(onClick = {
-                    CutCalls.now(context, picked)
-                    onDismiss()
-                    nav.tell("מתמללים. אפשר לראות ב״מה קורה עכשיו״.")
-                }) { Text(if (long) "עכשיו" else "לתמלל") }
-            }
+            if (picked.isNotEmpty()) TextButton(onClick = {
+                CutCalls.now(context, picked)
+                onDismiss()
+                nav.tell("מתמללים. אפשר לראות ב״מה קורה עכשיו״.")
+            }) { Text("לתמלל") }
         },
-        dismissButton = {
-            Row {
-                onAside?.let { aside -> TextButton(onClick = { aside(); onDismiss() }) { Text("לא צריך") } }
-                TextButton(onClick = onDismiss) { Text("ביטול") }
-            }
-        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("לא עכשיו") } },
     )
 }
 

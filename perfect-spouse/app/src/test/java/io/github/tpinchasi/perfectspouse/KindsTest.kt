@@ -64,7 +64,7 @@ class KindsTest {
         assertEquals(listOf("בלי סיכומים", "בלי תזכורות", "התראה רק כשעולה: ״שיח אלים״"), lines(ContactProfile(focus = "שיח אלים", show = Show.ALERT)))
         assertEquals("בלי התראות, עד שיהיה כתוב על מה להתריע", lines(ContactProfile(show = Show.ALERT))[2])
         assertEquals(listOf("בלי תזכורות", "בלי התראות: הסיכומים מחכים בדף הזה"), lines(ContactProfile(show = Show.SUMMARIES)).drop(1))
-        assertEquals("בלי התראות, כמו שכתוב ב״על מה להזכיר לך״", lines(ContactProfile(remind = "בלי התראות"))[2])
+        assertEquals("בלי התראות, כמו שהוגדר", lines(ContactProfile(remind = "בלי התראות"))[2])
         assertEquals("בלי התראות על סיכומים (כבוי בהגדרות)", lines(ContactProfile(), notify = false)[2])
     }
 }

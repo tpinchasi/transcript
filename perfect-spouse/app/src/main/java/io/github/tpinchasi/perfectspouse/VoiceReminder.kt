@@ -74,15 +74,44 @@ object VoiceReminder {
         }
     }
 
-    /** Said for the shopping list ("תוסיף לרשימה חלב"), not as a reminder. */
-    fun forList(heard: String): Boolean = Regex("""לרשימ|רשימת\s+(?:ה)?קניות""").containsMatchIn(heard)
+    /** Said for a list ("תוסיף לרשימה חלב", "לרשימת השיפוץ להזמין חשמלאי"), not as a reminder. */
+    fun forList(heard: String, lists: List<FixedList> = emptyList()): Boolean =
+        Regex("""לרשימ|רשימת\s+(?:ה)?קניות""").containsMatchIn(heard) || listNamed(heard, lists) != null
 
-    /** The things said for the shopping list, one per line, by the summary
-     *  model ("חלב לחם ושתי חבילות ביצים" has no commas to go by); without
-     *  it, or if it found none, by commas and "ו" (Shopping.itemsIn). */
-    fun shoppingItems(context: Context, heard: String): List<String> {
+    /**
+     * The user's own list (Lists) named after "רשימה" ("לרשימת השיפוץ",
+     * "לרשימה של שיפוצים", "ברשימת לפני שבת"); null: none, the shopping
+     * list's. Every "לרשימ" went to the shopping list, a renovation list's
+     * task too (20.10.2026). The most words of its name win.
+     */
+    fun listNamed(heard: String, lists: List<FixedList>): FixedList? {
+        if (lists.isEmpty()) return null
+        val tails = Regex("""רשימ(?:ה|ת)\s+(?:של\s+)?([^\n]*)""").findAll(heard).map { m ->
+            m.groupValues[1].split(Regex("""[\s,.:;!?״"׳']+""")).filter { it.isNotEmpty() }
+        }.toList()
+        return lists.map { l ->
+            val name = l.name.split(Regex("""[\s,.:;!?״"׳'\-]+""")).filter { it.length > 1 }
+            l to tails.maxOfOrNull { words -> words.take(name.size + 1).count { w -> name.any { sameWord(it, w) } } }.let { it ?: 0 }
+        }.filter { it.second > 0 }.maxByOrNull { it.second }?.first
+    }
+
+    /** "השיפוץ", "שיפוצים" and "שיפוץ" alike: without "ה" before, "ים"/"ות" after, final letters. */
+    internal fun sameWord(a: String, b: String): Boolean {
+        fun forms(w: String): Set<String> {
+            val s = w.replace('ך', 'כ').replace('ם', 'מ').replace('ן', 'נ').replace('ף', 'פ').replace('ץ', 'צ')
+            val bare = if (s.length > 3 && s.startsWith("ה")) listOf(s, s.substring(1)) else listOf(s)
+            return bare.flatMap { listOf(it) + if (it.length > 4 && (it.endsWith("ימ") || it.endsWith("ות"))) listOf(it.dropLast(2)) else emptyList() }.toSet()
+        }
+        return (forms(a) intersect forms(b)).isNotEmpty()
+    }
+
+    /** The things said for a list, one per line, by the summary model ("חלב
+     *  לחם ושתי חבילות ביצים" has no commas to go by): for the shopping
+     *  list (`list` null) or one of the user's own; without the model, or
+     *  if it found none, by commas and "ו" (Shopping.itemsIn). */
+    fun listItems(context: Context, heard: String, list: String? = null): List<String> {
         val file = Models.summaryModelFile(context) ?: return Shopping.itemsIn(heard)
-        val (system, user) = listPrompt(heard)
+        val (system, user) = listPrompt(heard, list)
         val reply = Summarizer(context, file, Device.summaryThreads()).ask(system, user)
         return parseList(reply).ifEmpty { Shopping.itemsIn(heard) }
     }
@@ -90,7 +119,8 @@ object VoiceReminder {
     /** Tried with llama.cpp on 8 sentences, 3 times each (15.10.2026): all
      *  split as said, but "סוכר וניל" (two); the amount in the example keeps
      *  "שניים" ("חלב בלי לקטוז 2"). */
-    fun listPrompt(heard: String): Pair<String, String> {
+    fun listPrompt(heard: String, list: String? = null): Pair<String, String> {
+        if (list != null) return ownListPrompt(heard, list)
         val system = """אתה רושם רשימת קניות שהמשתמש אומר בקול. כתוב בעברית בלבד."""
         val user = """המשתמש אמר (תמלול אוטומטי, ייתכנו בו מילים שגויות):
 "$heard"
@@ -101,6 +131,20 @@ object VoiceReminder {
 חלב 2
 לחם
 שתי חבילות ביצים"""
+        return system to user
+    }
+
+    /** For one of the user's own lists: what to add to it, as said, without the asking. */
+    fun ownListPrompt(heard: String, list: String): Pair<String, String> {
+        val system = """אתה רושם דברים שהמשתמש אומר בקול לרשימה שלו ״$list״. כתוב בעברית בלבד."""
+        val user = """המשתמש אמר (תמלול אוטומטי, ייתכנו בו מילים שגויות):
+"$heard"
+
+כתוב את מה שהוא רוצה להוסיף לרשימה ״$list״, כל דבר בשורה משלו, במילים שנאמרו — בלי הבקשה עצמה ("תוסיף לרשימה…"), בלי שם הרשימה ובלי שום דבר נוסף. משימה אחת עם כמה פרטים היא שורה אחת. אם לא נאמר שום דבר להוסיף — 0.
+
+לדוגמה, ל"תוסיף לרשימה של הטיול לארוז מגבות ולהזמין מונית לשדה בשש":
+לארוז מגבות
+להזמין מונית לשדה בשש"""
         return system to user
     }
 

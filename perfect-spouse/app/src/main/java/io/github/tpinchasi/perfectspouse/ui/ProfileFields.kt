@@ -87,16 +87,17 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
     val kind = Kinds.of(p.relationship)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.spot("person:kind"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (group) "איזו קבוצה זו?" else "מי ${Dates.bidi(name)} בשבילך?", style = MaterialTheme.typography.titleSmall)
+            Text(if (group) "איזו קבוצה זו?" else "איך נגדיר את ${Dates.bidi(name)}?", style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (if (group) Kinds.GROUPS else Kinds.PEOPLE).forEach { k ->
                     FilterChip(selected = kind == k, onClick = { if (kind != k) onChange(Kinds.apply(p, k)) }, label = { Text(k.label) })
                 }
             }
         }
-        SmallNote(
-            if (kind == null) "לפי הבחירה נגדיר מה לסכם, על מה להזכיר ומתי להתריע. אפשר לשנות הכול כאן."
-            else "ההגדרות של ׳${kind.label}׳ מופיעות כאן למטה, ואפשר לשנות אותן. מה ששינית בעצמך נשאר גם אם בוחרים סוג אחר.",
+        // Before a kind is picked, why to pick one; after, nothing (UX review, 21.10.2026: "מיותר").
+        if (kind == null) SmallNote(
+            if (group) "לפי הבחירה נגדיר מה לסכם, על מה להזכיר ומתי להתריע. אפשר לשנות הכול כאן."
+            else "כדי שנוכל להבין יותר את נושאי השיחות וההודעות ביניכם, לדוגמה אם תדברו יותר על בית הספר, על אירועים בעבודה או על משימות לבית",
         )
         if (kind != null && Kinds.changed(p, kind)) TextButton(onClick = { onChange(Kinds.reset(p, kind)) }) {
             Text("להחזיר את ההגדרות של ׳${kind.label}׳")
@@ -104,13 +105,12 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
 
         OutlinedTextField(
             p.about, { onChange(p.copy(about = it)) }, Modifier.fillMaxWidth().spot("person:about"), minLines = 2,
-            label = { Text(if (group) "על מה הקבוצה" else "במילים שלך") },
+            label = { Text(if (group) "על מה הקבוצה" else "אפשר גם לכתוב מי איש הקשר עבורך") },
             placeholder = { Text(if (group) "קבוצת ההורים של כיתה ג׳2" else "אשתי. עובדת בהייטק, ויש לנו שני ילדים: נועה ואיתי") },
-            supportingText = { Text("כדי שנבין מי אומר מה, ולמי כל בקשה.") },
         )
 
         Column(Modifier.spot("person:show"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("מה להראות לך", style = MaterialTheme.typography.titleSmall)
+        Text(if (group) "מה להראות לך מהקבוצה" else "מה להראות לך מאיש הקשר", style = MaterialTheme.typography.titleSmall)
         listOf(
             Show.ALL to "הכול", Show.MINE to "רק מה שקשור אליי",
             Show.SUMMARIES to "רק סיכומים", Show.ALERT to "רק התראה על מה שביקשתי",
@@ -137,7 +137,7 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
         val alert = p.show == Show.ALERT
         OutlinedTextField(
             p.focus, { onChange(p.copy(focus = it)) }, Modifier.fillMaxWidth().spot("person:focus"), minLines = 2,
-            label = { Text(if (alert) "על מה להתריע לך?" else "מה חשוב לך לדעת? (לא חובה)") },
+            label = { Text(if (alert) "על מה להתריע לך?" else if (group) "למה לשים לב בתקשורת שלך עם הקבוצה" else "למה לשים לב בתקשורת שלך עם איש הקשר") },
             placeholder = { Text(if (alert) "למשל: שיח אלים, מי מוכר אופניים" else "למשל: הבית, הילדים וקניות") },
             isError = alert && p.focus.isBlank(),
             supportingText = { Text(if (alert) "נתריע רק כשהנושא הזה עולה, עם מה שנאמר." else "הסיכום יתמקד בזה. זה לא משנה על מה נזכיר לך.") },
@@ -147,24 +147,15 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             TextButton(onClick = { onChange(p.copy(show = Show.ALERT)) }) { Text("לבחור ׳רק התראה׳") }
         }
 
-        val reminders = p.show == Show.ALL || p.show == Show.MINE
-        // Hidden where there are no reminders, unless something's written: "בלי התראות" there still counts.
-        if (reminders || p.remind.isNotBlank()) OutlinedTextField(
-            p.remind, { onChange(p.copy(remind = it)) }, Modifier.fillMaxWidth().spot("person:remind"), minLines = 2,
-            label = { Text("על מה להזכיר לך? (לא חובה)") },
-            placeholder = { Text("למשל: תורים, תשלומים וימי הולדת") },
-            supportingText = {
-                Text(if (reminders) "רק בקשות כאלה יהפכו לתזכורות. ריק: כל מה שביקשו ממך." else "בבחירה הזו לא נוצרות תזכורות.")
-            },
-        )
+        // "על מה להזכיר לך" went (UX review, 21.10.2026: "מיותר"); a kind's own (עמית/ה לעבודה) still applies, as "מה יגיע אליך" says.
 
         if (!group) Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).spot("person:shopping").toggleable(p.shopping, role = Role.Switch) { onChange(p.copy(shopping = it)) },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("רשימת קניות", style = MaterialTheme.typography.bodyLarge)
-                Text("מה שיבקשו ממך לקנות ייכנס לרשימה, ולא לתזכורות.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("רלוונטי לרשימת קניות", style = MaterialTheme.typography.bodyLarge)
+                Text("מה שאיש הקשר הזה יבקש ממך לקנות ייכנס לרשימת הקניות", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = p.shopping, onCheckedChange = null)
         }

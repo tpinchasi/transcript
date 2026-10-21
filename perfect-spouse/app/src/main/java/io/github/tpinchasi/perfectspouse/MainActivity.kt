@@ -223,7 +223,7 @@ private fun App(pending: MutableState<Intent?>) {
             }
             reminder >= 0 -> {
                 nav.home(Tab.SOON)
-                nav.reminders()
+                nav.reminders(all = true)
                 if (intent.getBooleanExtra(MainActivity.EXTRA_ASK, false)) nav.ask.value = reminder
                 highlight.value = reminder
             }
@@ -262,7 +262,9 @@ private fun App(pending: MutableState<Intent?>) {
                     "personSettings" -> PersonSettingsScreen(top[1])
                     "fix" -> FixScreen(SetupStep.valueOf(top[1]))
                     "work" -> WorkScreen()
-                    "reminders" -> BackScreen("כל התזכורות והאירועים") { RemindersScreen(it) }
+                    "reminders" -> if (top.getOrNull(1) == "all") BackScreen("משימות ואירועים") { RemindersScreen(it) }
+                    else BackScreen("כל האירועים") { RemindersScreen(it, eventsOnly = true) }
+                    "search" -> SearchScreen()
                     "shopping" -> ShoppingScreen(onVoice = { voiceList = true; voiceFromTasks = false; voice = true })
                     "list" -> ListScreen(top[1].toLong())
                     "done" -> DoneTasksScreen()
