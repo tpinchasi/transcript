@@ -213,7 +213,8 @@ events saved on the same day, anyone's and the user's own, each with its
 source, and the model says which are the same and gives one merged line;
 a proposed event the same as a saved one isn't made (the saved one takes
 the time or fuller name it lacked, and the sources), two proposed ones
-become one. With that, a picture I send can make an event again (a
+become one; asked at temperature 0, and one left out of every group is
+asked about on its own, yes or no. With that, a picture I send can make an event again (a
 wedding's Save the Date, forwarded to my wife, made three events beside
 the user's own, 22.10.2026); tasks from what I send stay out. A live call
 is finished at the length its own index says, waited for up to 10 s

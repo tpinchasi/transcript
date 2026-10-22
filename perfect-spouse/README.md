@@ -1058,7 +1058,13 @@ replaces it). `Chats.merge`'s word rule still runs first; this is for what
 no word rule can see: on the Mac's Gemma the three weddings came out as
 one, "חתונה של הדר וטל בטבת | 2026-12-23 20:00", every run, and a dinner
 that day stayed apart. The model listed the odd one out too, once in
-three: a group of one is no group.
+three: a group of one is no group. Asked at temperature 0, so the same
+events get the same answer every time. A proposed event the model left
+out of every group, on a day with saved events, is asked about on its own
+("האם זה אותו אירוע? כן או לא"): on the emulator, one run of three made two
+events of the two pictures and grouped only one with the user's own; the
+other ("אירוע חגיגי של הדוד", from the badly read picture) is a "כן" on
+its own, as on the Mac, where a dinner and a birthday that day are "לא".
 
 ## Cancellations and changes
 

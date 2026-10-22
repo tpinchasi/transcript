@@ -38,6 +38,17 @@ class DedupTest {
     }
 
     @Test
+    fun yesOrNoAboutOnePair() {
+        for (yes in listOf("כן", "כן.", " כן, זה אותו אירוע", "- כן", "Yes")) assertTrue(yes, Dedup.isYes(yes))
+        for (no in listOf("לא", "לא.", "0", "", "כנראה לא")) assertEquals(no, false, Dedup.isYes(no))
+        val saved = Dedup.Saved(Reminders.SELF, ChatTask("", "חתונה של הדר", 0, 0, at = at(20), timed = true, source = Reminders.MANUAL, id = 1))
+        val mine = ParsedTask("", "אירוע חגיגי של הדוד", at(9), false, event = true, sources = listOf("תומר: [תמונה] Save the Date 23.12.26"))
+        val p = Dedup.pairPrompt(day, saved, mine, zone)
+        assertTrue(p, p.startsWith("אירוע שכבר שמור אצלי: חתונה של הדר | 2026-12-23 20:00 | מקור: הוספתי בעצמי\nאירוע חדש שעלה מהודעות: אירוע חגיגי של הדוד | 2026-12-23 | מקור: תומר: [תמונה] Save the Date 23.12.26\n"))
+        assertTrue(p, p.endsWith("כן או לא."))
+    }
+
+    @Test
     fun theQuestionListsSavedThenProposedWithTheirSources() {
         val saved = Dedup.Saved(Reminders.SELF, ChatTask("", "חתונה של הדר", 0, 0, at = at(20), timed = true, source = Reminders.MANUAL, id = 1))
         val mine = ParsedTask("", "אירוע של הדר וטל בטבת", at(9), false, event = true, sources = listOf("תומר: [תמונה] Save the Date Hadar & Tal"))

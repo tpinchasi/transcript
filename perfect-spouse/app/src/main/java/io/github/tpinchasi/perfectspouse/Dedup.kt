@@ -21,8 +21,10 @@ import kotlin.coroutines.cancellation.CancellationException
  * came out as two events beside the user's own entry for it, and no words
  * rule could tell the three apart from three different events. The model
  * sees each one's source (Chats.withSources), and told them together, every
- * run, on the Mac's Gemma. Chats.merge's word rule still runs first; this
- * is for what it can't see.
+ * run, on the Mac's Gemma; asked at temperature 0, so the same events get
+ * the same answer every time. A proposed event left out of every group on
+ * a day with saved events is then asked about on its own, yes or no.
+ * Chats.merge's word rule still runs first; this is for what it can't see.
  */
 object Dedup {
     private const val TAG = "Dedup"
@@ -31,6 +33,8 @@ object Dedup {
     private const val MAX_OUTPUT_TOKENS = 300
     private const val MAX_SOURCES = 5
     private const val SOURCE_CHARS = 160
+    /** The most pairs asked about one by one on a day (second question). */
+    private const val MAX_PAIRS = 4
 
     /** An event already saved, with whose it is. */
     data class Saved(val person: String, val task: ChatTask)
@@ -66,7 +70,8 @@ object Dedup {
             if (mine.size + old.size < 2) continue
             progress("משווים לאירועים שכבר שמורים…")
             val reply = try {
-                s.ask(SYSTEM, prompt(d, old, mine, zone), MAX_OUTPUT_TOKENS)
+                // Deterministic: the same events get the same answer every time (asked for, 22.10.2026).
+                s.ask(SYSTEM, prompt(d, old, mine, zone), MAX_OUTPUT_TOKENS, temperature = 0f)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -82,8 +87,8 @@ object Dedup {
                 if (savedIn.isNotEmpty()) {
                     // The saved one stays, fuller; the new ones aren't created.
                     val keep = savedIn.first()
-                    val fuller = enriched(keep.task, g, newIn, d, zone)
-                    if (fuller != keep.task) changed += keep.copy(task = fuller)
+                    val fuller = enriched(latest(changed, keep), g, newIn, d, zone)
+                    if (fuller != keep.task) { changed.removeAll { it.task.id == keep.task.id }; changed += keep.copy(task = fuller) }
                     Log.i(TAG, "$d: ${newIn.size} proposed the same as \"${keep.task.what}\"")
                 } else {
                     val first = newIn.first()
@@ -99,9 +104,56 @@ object Dedup {
                 }
                 out = out.filterNot { t -> newIn.drop(if (savedIn.isEmpty()) 1 else 0).any { it === t } }
             }
+            // A proposed one the model left out of every group, on a day with
+            // saved events: asked about one by one, yes or no (one run of
+            // three grouped one of two pictures' events with the user's own
+            // and left the other, 22.10.2026).
+            var pairs = 0
+            for (t in out.filter { it.event && it.due != null && day(it.due, zone) == d }) {
+                if (old.isEmpty() || pairs >= MAX_PAIRS) break
+                val keep = old.firstOrNull { o ->
+                    pairs++ < MAX_PAIRS && sameOne(s, d, o, t, zone)
+                } ?: continue
+                val fuller = enriched(latest(changed, keep), Group(emptyList(), null, null, false), listOf(t), d, zone)
+                if (fuller != keep.task) { changed.removeAll { it.task.id == keep.task.id }; changed += keep.copy(task = fuller) }
+                out = out.filterNot { it === t }
+                Log.i(TAG, "$d: \"${t.what}\" the same as \"${keep.task.what}\", asked on its own")
+            }
         }
         return Outcome(out, changed)
     }
+
+    /** Whether `t` is `o` again: one question about the two, "כן" or "לא". */
+    private fun sameOne(s: Summarizer, d: LocalDate, o: Saved, t: ParsedTask, zone: ZoneId): Boolean {
+        val reply = try {
+            s.ask(SYSTEM, pairPrompt(d, o, t, zone), 10, temperature = 0f)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "asking about a pair failed", e)
+            return false
+        }
+        Log.i(TAG, "$d: \"${t.what}\" vs \"${o.task.what}\": $reply")
+        return isYes(reply)
+    }
+
+    internal fun isYes(reply: String): Boolean = reply.trim().trimStart('-', '*', ' ', '"', '״').let { it.startsWith("כן") || it.lowercase().startsWith("yes") }
+
+    internal fun pairPrompt(d: LocalDate, o: Saved, t: ParsedTask, zone: ZoneId): String {
+        fun time(ms: Long, timed: Boolean) = if (timed) Instant.ofEpochMilli(ms).atZone(zone).format(AT) else d.toString()
+        fun source(sources: List<String>, fallback: String) = (sources.firstOrNull() ?: fallback).let { if (it.length > SOURCE_CHARS) it.take(SOURCE_CHARS).trimEnd() + "…" else it }
+        val from = when {
+            o.task.source == Reminders.MANUAL -> "הוספתי בעצמי"
+            o.task.source.startsWith("call:") -> "שיחה עם ${o.person}"
+            else -> "הודעות עם ${o.person}"
+        }
+        return "אירוע שכבר שמור אצלי: ${o.task.what} | ${time(o.task.at!!, o.task.timed)} | מקור: ${source(o.task.sources, from)}\n" +
+            "אירוע חדש שעלה מהודעות: ${t.what} | ${time(t.due!!, t.timed)} | מקור: ${source(t.sources, "הודעות")}\n" +
+            "שניהם ב${d.format(DAY)}. האם זה אותו אירוע? ענה במילה אחת בלבד: כן או לא."
+    }
+
+    /** `keep` as changed so far this time, or as saved. */
+    private fun latest(changed: List<Saved>, keep: Saved): ChatTask = changed.firstOrNull { it.task.id == keep.task.id }?.task ?: keep.task
 
     /** `changed` written, their alarms following. */
     fun apply(context: Context, changed: List<Saved>) {
