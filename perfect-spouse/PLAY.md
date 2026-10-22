@@ -45,7 +45,8 @@ a linked account.
 - Targets Android 16 (API 36), as Play asks of new apps since 31.8.2026.
 - Native libraries aligned for 16 KB pages: the engine's (llama.cpp, whisper)
   and the WhatsApp link's (Go). Play asks it of apps targeting Android 15+.
-- Builds as an App Bundle of about 62 MB (Play's cap for the base: 200 MB).
+- Builds as an App Bundle: a phone downloads about 57 MB (bundletool
+  `get-size total`, arm64; Play's cap for the base: 200 MB).
   The speech model, 810 MB, is downloaded by the app on first start with the
   summary models (5.6 GB in all), from the app's own Hugging Face repo
   (`Models.speechModel`, pinned to its revision). Until 22.10.2026 it was an
@@ -182,8 +183,8 @@ recording isn't a task, "חד פעמי" back among the repeats, search finds
 "חתונת" for "חתונה". No new permissions; the privacy page is 0.9.11's.
 
 0.9.15 (22.10.2026), on top of 0.9.14: the speech model isn't in the bundle
-any more (62 MB instead of 830 MB, in every update): it's downloaded on
-first start with the summary models, from
+any more (about 57 MB to download instead of 870, in every update): it's
+downloaded on first start with the summary models, from
 [tpinchasi/ivrit-whisper-large-v3-turbo-ggml-q8enc-q5dec](https://huggingface.co/tpinchasi/ivrit-whisper-large-v3-turbo-ggml-q8enc-q5dec).
 An install with the asset pack (0.9.14 and before) loses it with the update
 and downloads it by itself, without the app being opened
