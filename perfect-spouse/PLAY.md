@@ -78,7 +78,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "IFocus" (the ones before it, "EasyLife" and "שמתי לב", are kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.15), each earlier one in `release-notes-<version>.txt` |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.16), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -194,6 +194,15 @@ it's in waits for it (it was marked as missing a part of the app), and the
 voice button says it can listen once the download is over. No new
 permissions. PRIVACY.md: the models downloaded are for transcribing too. Before publishing: the
 site's privacy page (`tools/pages.py`).
+
+0.9.16 (22.10.2026), on top of 0.9.15: what I send stays background
+whatever it's called — a wedding's invitation sent as a picture, twice,
+became "אירוע של הדר וטל" and "אירוע של הדוד" (the second read badly),
+kept because my wife says "אירוע" herself and the rule counted that word
+(`Chats.withoutSent`, now by the words that say which). "רק מה שביקשתי
+לדעת" says it brings no tasks or events (its lines said "בלי תזכורות": the
+user added "אירועים" to its text and waited for events). No new permissions;
+the privacy page is 0.9.15's.
 
 0.9.9 (19.10.2026), on top of 0.9.8: sharing with up to four groups — a
 task, an event, the shopping list or a list, picked ("לשתף עם…", or said),
