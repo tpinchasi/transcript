@@ -133,14 +133,15 @@ class NewRecordingJob : JobService() {
 }
 
 /** Content-trigger jobs and reminders' alarms don't survive a reboot or
- *  app update; re-arm. An update that replaced the summary model starts
- *  its download, without waiting for the app to be opened. */
+ *  app update; re-arm. An update that replaced the summary model, or that
+ *  took the speech model out of the bundle (0.9.15), starts its download,
+ *  without waiting for the app to be opened. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         NewRecordingJob.schedule(context)
         Reminders.rescheduleAll(context)
         if (Sharing.groups(context).isNotEmpty()) SharingJob.schedule(context)
         WhatsAppLink.start(context)
-        if (Models.replacing(context)) runCatching { Models.ensureDownloads(context) }
+        if (Models.wanted(context)) runCatching { Models.ensureDownloads(context) }
     }
 }

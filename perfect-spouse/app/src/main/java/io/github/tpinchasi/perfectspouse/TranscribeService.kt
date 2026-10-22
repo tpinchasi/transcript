@@ -417,10 +417,9 @@ class TranscribeService : Service() {
      *  crashes the app isn't retried again and again. */
     private fun transcribe(recording: Recording, auto: Boolean, whole: Boolean = false) {
         val settings = Settings.load(this)
-        val model = Models.speech(this)
-        if (model == null) {
-            Store.saveError(this, recording, "חסר חלק מהאפליקציה. כדאי להתקין אותה מחדש.")
-            Jobs.changes.value++
+        // Still downloading (Models): the call waits, and is transcribed once it's in (DownloadReceiver).
+        val model = Models.speech(this) ?: run {
+            Log.i(TAG, "${recording.fileName}: waiting for the speech model")
             return
         }
         val cutShort = Store.startAttempt(this, recording)

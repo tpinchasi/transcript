@@ -18,7 +18,7 @@ Console's policy status before each release.
 | WhatsApp's voice messages and pictures | "All files access" | the WhatsApp media folder, picked once (Android's folder picker) |
 | Exact reminders | USE_EXACT_ALARM, granted at install | SCHEDULE_EXACT_ALARM, which the user allows (setup asks) |
 | Battery | asked in a dialog | Android's battery settings are opened |
-| Hebrew speech model | in the APK | an install-time asset pack (`whispermodel/`) |
+| Hebrew speech model | in the APK | downloaded on first start, from [tpinchasi/ivrit-whisper-large-v3-turbo-ggml-q8enc-q5dec](https://huggingface.co/tpinchasi/ivrit-whisper-large-v3-turbo-ggml-q8enc-q5dec) (an install-time asset pack until 22.10.2026) |
 | Signed with | the debug key | your upload key (below) |
 
 New SMS are read from the messaging app's notifications in both.
@@ -45,10 +45,13 @@ a linked account.
 - Targets Android 16 (API 36), as Play asks of new apps since 31.8.2026.
 - Native libraries aligned for 16 KB pages: the engine's (llama.cpp, whisper)
   and the WhatsApp link's (Go). Play asks it of apps targeting Android 15+.
-- Builds as an App Bundle. As measured with bundletool: the base downloads
-  about 66 MB (Play's cap: 200 MB); the speech model, 810 MB, is an
-  install-time asset pack (cap: 1.5 GB), installed with the app and read from
-  its assets as before. About 820 MB in all.
+- Builds as an App Bundle of about 62 MB (Play's cap for the base: 200 MB).
+  The speech model, 810 MB, is downloaded by the app on first start with the
+  summary models (5.6 GB in all), from the app's own Hugging Face repo
+  (`Models.speechModel`, pinned to its revision). Until 22.10.2026 it was an
+  install-time asset pack: 810 MB more in every download from Play. An
+  install of a version with the pack loses it with the update, and
+  downloads it once.
 - Shrunk and obfuscated with R8 (`app/proguard-rules.pro`), for Play's
   "DEX code optimisation" check, which asks for at least 25% in each
   category: about 96% of classes are renamed. Kept are what native code and
@@ -74,7 +77,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "IFocus" (the ones before it, "EasyLife" and "שמתי לב", are kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.14), each earlier one in `release-notes-<version>.txt` |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.15), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -174,9 +177,22 @@ properly in calls of short turns (sherpa's window step back to 0.1), and a
 call can be transcribed again from its menu ("לתמלל מחדש"). A chat with a
 person is summarized after 5 minutes of quiet, a group after 30 (an hour
 for both before). Tabs open at once (files kept parsed, the last view
-shown while it's read). No new permissions; the privacy page is 0.9.11's. And what capturing round 2 found: a silent
+shown while it's read). And what capturing round 2 found: a silent
 recording isn't a task, "חד פעמי" back among the repeats, search finds
 "חתונת" for "חתונה". No new permissions; the privacy page is 0.9.11's.
+
+0.9.15 (22.10.2026), on top of 0.9.14: the speech model isn't in the bundle
+any more (62 MB instead of 830 MB, in every update): it's downloaded on
+first start with the summary models, from
+[tpinchasi/ivrit-whisper-large-v3-turbo-ggml-q8enc-q5dec](https://huggingface.co/tpinchasi/ivrit-whisper-large-v3-turbo-ggml-q8enc-q5dec).
+An install with the asset pack (0.9.14 and before) loses it with the update
+and downloads it by itself, without the app being opened
+(MY_PACKAGE_REPLACED); tried on the emulator, 0.9.14's bundle → 0.9.15,
+the file's SHA-256 the upload's, a call transcribed from it. A call before
+it's in waits for it (it was marked as missing a part of the app), and the
+voice button says it can listen once the download is over. No new
+permissions. PRIVACY.md: the models downloaded are for transcribing too. Before publishing: the
+site's privacy page (`tools/pages.py`).
 
 0.9.9 (19.10.2026), on top of 0.9.8: sharing with up to four groups — a
 task, an event, the shopping list or a list, picked ("לשתף עם…", or said),
@@ -422,7 +438,8 @@ progress notification and a stop button: `specialUse` on Android 14+,
    on the Dashboard, **Apply for production**.
 
 Testers' phones: the app is for arm64 phones with Android 10+, and needs
-about 5.3 GB free for its models (4.8 GB, and room to spare). A phone with
+about 6.1 GB free for its models (5.6 GB, and room to spare; 5.3 GB
+before 0.9.15, when the speech model came with the app). A phone with
 the earlier models needs the same free beside them while the new ones
 download; then the old ones are deleted, which frees 6.1 GB.
 

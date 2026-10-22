@@ -230,6 +230,7 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
             }.onFailure {
                 problem = when (it.message) {
                     "short", "silent" -> "לא הצלחנו להבין. שננסה שוב?"
+                    "no speech model" -> "אפשר יהיה לדבר כשההורדה תסתיים."
                     else -> "לא הצלחנו לרשום את מה שאמרת. אפשר לנסות שוב."
                 }
                 stage = Stage.FAILED

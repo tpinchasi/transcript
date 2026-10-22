@@ -16,13 +16,17 @@ data class ModelInfo(val file: String, val bytes: Long, val url: String)
 data class ModelRef(val name: String, val path: String, val bundled: Boolean)
 
 /**
- * The models, none of them the user's concern:
- *  - speech to text: ivrit.ai's Hebrew whisper, built into the APK
- *    (deploy.sh makes it; only the 1.6GB full model is published);
- *  - summaries: Gemma 4 E4B, and its vision part for pictures — downloaded
- *    on first start, both at once (4.8GB), with Android's DownloadManager,
- *    which carries on with the app closed and resumes after a lost
- *    connection. Over Wi-Fi only, unless the user agrees to mobile data.
+ * The models, none of them the user's concern, downloaded on first start,
+ * all at once (5.6GB), with Android's DownloadManager, which carries on
+ * with the app closed and resumes after a lost connection; over Wi-Fi only,
+ * unless the user agrees to mobile data:
+ *  - speech to text: ivrit.ai's Hebrew whisper, as deploy.sh mixes it (an
+ *    8-bit encoder and a 5-bit decoder, which only our whisper.cpp patch
+ *    reads), from the app's own Hugging Face repo. Until 22.10.2026 it was
+ *    in the Google Play bundle (an install-time asset pack): 810MB more in
+ *    every download from Play. The full flavor (deploy.sh) still has it
+ *    built in;
+ *  - summaries: Gemma 4 E4B, and its vision part for pictures.
  *
  * Downloads go to NAME.part and are renamed once complete and the right
  * size, so a half-downloaded model is never used. They're in the app's
@@ -33,8 +37,10 @@ data class ModelRef(val name: String, val path: String, val bundled: Boolean)
  * replacement is in, which is downloaded quietly; then it's deleted.
  */
 object Models {
-    /** The built-in Hebrew model (see bundleModel in app/build.gradle.kts). */
+    /** The Hebrew model (see bundleModel in app/build.gradle.kts). */
     private const val SPEECH = "ggml-ivrit-large-v3-turbo-q8enc-q5dec.bin"
+    /** Pinned: the revision uploaded (its SHA-256: 15fc8264…0e68, as deploy.sh makes it). */
+    private const val IVRIT = "https://huggingface.co/tpinchasi/ivrit-whisper-large-v3-turbo-ggml-q8enc-q5dec/resolve/9152e5d3e5c99616b70e4b19403e90e23edb9338"
     private const val GEMMA = "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/main"
     /** Pinned: the revisions tested (the files' SHA-256: df0fd4ee…a4de3, 197f49a9…6edd1). */
     private const val UNSLOTH = "https://huggingface.co/unsloth/gemma-4-E4B-it-qat-GGUF/resolve/8c5a9e4fd5482e2be20fe0bf013b4c262a8f4265"
@@ -52,7 +58,18 @@ object Models {
      *  (it put Arabic in Hebrew words otherwise). */
     val visionModel = ModelInfo("mmproj-gemma-4-E4B-it-Q8_0.gguf", 559_874_816, "$GGML/mmproj-gemma-4-E4B-it-Q8_0.gguf")
 
-    private val downloads = listOf(summaryModel, visionModel)
+    /** The Hebrew speech model, unless it's built in (the full flavor). */
+    val speechModel = ModelInfo(SPEECH, 809_970_795, "$IVRIT/$SPEECH")
+
+    /** The speech model first: it's the smallest, and calls wait for it. */
+    private val all = listOf(speechModel, summaryModel, visionModel)
+
+    /** What to download: all of them, but the speech model when it's built in
+     *  (the full flavor, deploy.sh). An install of a version that had it in
+     *  its bundle loses it with the update and downloads it, once. */
+    private fun downloads(context: Context): List<ModelInfo> = if (builtIn(context)) all - speechModel else all
+
+    private fun builtIn(context: Context) = context.assets.list("models")?.any { it.endsWith(".bin") } == true
 
     /** What each model replaced: Google's own files, until 15.10.2026. */
     private val replaced = mapOf(
@@ -81,7 +98,7 @@ object Models {
      *  if no download was ever started (the models came over USB). */
     fun replacing(context: Context) = replacingIn(dir(context))
 
-    internal fun replacingIn(dir: File) = downloads.any { replaces(dir, it) }
+    internal fun replacingIn(dir: File) = all.any { replaces(dir, it) }
 
     /** Deletes replaced models once their replacement is in. One still
      *  loaded (SummaryModel) keeps working: the file goes when it's freed. */
@@ -92,10 +109,10 @@ object Models {
         }
     }
 
-    /** The speech model: the built-in one, else one copied to the phone. */
+    /** The speech model: the built-in one, else the one downloaded (or copied to the phone); null until then. */
     fun speech(context: Context): ModelRef? {
         context.assets.list("models")?.firstOrNull { it.endsWith(".bin") }?.let { return ModelRef(it, "models/$it", true) }
-        return (File(dir(context), SPEECH).takeIf { it.exists() } ?: dir(context).listFiles { f -> f.name.endsWith(".bin") }?.firstOrNull())
+        return (ready(context, speechModel) ?: dir(context).listFiles { f -> f.name.endsWith(".bin") && f.name != SPEECH }?.firstOrNull())
             ?.let { ModelRef(it.name, it.path, false) }
     }
 
@@ -122,8 +139,13 @@ object Models {
      *  failed one is simply started again (status()). */
     fun started(context: Context) = prefs(context).getBoolean(STARTED, false)
 
+    /** Downloads are to go on: started at setup, a replaced model in use (the
+     *  models came over USB), or the speech model missing once set up — an
+     *  install of a version that had it in its bundle, updated (0.9.15). */
+    fun wanted(context: Context) = started(context) || replacing(context) || (speech(context) == null && Settings.load(context).onboarded)
+
     /** Whether every file is downloaded or downloading. */
-    fun tracked(context: Context) = downloads.all { ready(context, it) != null || prefs(context).contains(it.file) }
+    fun tracked(context: Context) = downloads(context).all { ready(context, it) != null || prefs(context).contains(it.file) }
 
     private const val STARTED = "@started"
 
@@ -134,7 +156,7 @@ object Models {
         finishDownloads(context)
         val p = prefs(context)
         p.edit().putBoolean(STARTED, true).apply()
-        val todo = downloads.filter { ready(context, it) == null && !p.contains(it.file) }
+        val todo = downloads(context).filter { ready(context, it) == null && !p.contains(it.file) }
         if (todo.isEmpty() || missingSpace(context) > 0) return
         val dm = context.getSystemService(DownloadManager::class.java)
         for (m in todo) {
@@ -155,7 +177,7 @@ object Models {
         Settings.update(context) { it.copy(downloadOnMobileData = true) }
         val dm = context.getSystemService(DownloadManager::class.java)
         val p = prefs(context)
-        for (m in downloads) {
+        for (m in downloads(context)) {
             val id = p.getLong(m.file, -1).takeIf { it >= 0 } ?: continue
             val waiting = dm.query(DownloadManager.Query().setFilterById(id))?.use { c ->
                 c.moveToFirst() && c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_PAUSED &&
@@ -173,13 +195,13 @@ object Models {
      *  again any that failed (or couldn't start for lack of space, now freed). */
     fun status(context: Context): Status {
         finishDownloads(context)
-        if (started(context) && !tracked(context)) ensureDownloads(context)
+        if (wanted(context) && !tracked(context)) ensureDownloads(context)
         val dm = context.getSystemService(DownloadManager::class.java)
         val p = prefs(context)
         var done = 0L
         var wifi = false
         var network = false
-        for (m in downloads) {
+        for (m in downloads(context)) {
             if (ready(context, m) != null) {
                 done += m.bytes
                 continue
@@ -196,9 +218,9 @@ object Models {
                 }
             }
         }
-        val total = downloads.sumOf { it.bytes }
+        val total = downloads(context).sumOf { it.bytes }
         // Ready to work: a replaced model will do while its replacement downloads.
-        val ready = summaryModelFile(context) != null && visionModelFile(context) != null
+        val ready = speech(context) != null && summaryModelFile(context) != null && visionModelFile(context) != null
         // The network as it is now: DownloadManager may not have said yet.
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
         val caps = runCatching { cm.getNetworkCapabilities(cm.activeNetwork) }.getOrNull()
@@ -216,7 +238,7 @@ object Models {
     /** Free space still needed for the downloads not yet started (0: enough). */
     private fun missingSpace(context: Context): Long {
         val p = prefs(context)
-        val need = downloads.filter { ready(context, it) == null && !p.contains(it.file) }.sumOf { it.bytes }
+        val need = downloads(context).filter { ready(context, it) == null && !p.contains(it.file) }.sumOf { it.bytes }
         if (need == 0L) return 0
         val free = StatFs(dir(context).path).availableBytes
         return (need + SPARE_BYTES - free).coerceAtLeast(0)
@@ -229,7 +251,7 @@ object Models {
     fun finishDownloads(context: Context) {
         val dm = context.getSystemService(DownloadManager::class.java)
         val p = prefs(context)
-        for (m in downloads) {
+        for (m in downloads(context)) {
             val id = p.getLong(m.file, -1).takeIf { it >= 0 } ?: continue
             val status = dm.query(DownloadManager.Query().setFilterById(id))?.use { c ->
                 if (c.moveToFirst()) c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) else null
@@ -252,22 +274,27 @@ object Models {
     private fun prefs(context: Context) = context.getSharedPreferences("downloads", Context.MODE_PRIVATE)
 }
 
-/** A download finished (even with the app closed): put it in place, and
- *  once both are, summarize what waited for them. */
+/** A download finished (even with the app closed): put it in place; with
+ *  the speech model in, transcribe the calls that waited for it; once the
+ *  summary models are, summarize what waited for them. */
 class DownloadReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Models.finishDownloads(context)
         Jobs.changes.value++
-        if (Models.summaryModelFile(context) != null && Models.visionModelFile(context) != null) {
-            val pending = goAsync()
-            Thread {
-                try {
+        val speech = Models.speech(context) != null
+        val summaries = Models.summaryModelFile(context) != null && Models.visionModelFile(context) != null
+        if (!speech && !summaries) return
+        val pending = goAsync()
+        Thread {
+            try {
+                if (speech) runCatching { NewRecordingJob.enqueuePending(context) }
+                if (speech && summaries) {
                     val waiting = Backlog.summarizeWaiting(context)
                     if (Settings.load(context).onboarded) Backlog.announceReady(context, waiting)
-                } finally {
-                    pending.finish()
                 }
-            }.start()
-        }
+            } finally {
+                pending.finish()
+            }
+        }.start()
     }
 }

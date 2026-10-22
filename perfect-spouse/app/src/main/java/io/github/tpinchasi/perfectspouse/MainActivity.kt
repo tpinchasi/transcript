@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
                 runCatching { People.dropKeptMessages(app) }
                 runCatching { People.pruneHistory(app) }
                 WhatsAppLink.start(app)
-                if (Models.started(app) || Models.replacing(app)) Models.ensureDownloads(app)
+                if (Models.wanted(app)) Models.ensureDownloads(app)
                 runCatching { NewRecordingJob.enqueuePending(app) }
                 val waiting = Backlog.summarizeWaiting(app)
                 if (Models.summaryModelFile(app) != null && Models.visionModelFile(app) != null && waiting > 0) Backlog.announceReady(app, waiting)

@@ -288,7 +288,9 @@ debug key). The **Google Play** version (`play`, `./gradlew
 bundlePlayRelease`) is the same code without what Play's policies don't allow
 this app: reading the SMS inbox, "All files access" (WhatsApp's media folder
 is picked instead: `WhatsAppFolder`), exact alarms without asking; and the
-speech model is an install-time asset pack (`whispermodel/`). Both target
+speech model isn't built in: it's downloaded on first start with the
+summary models, from the app's own Hugging Face repo (until 22.10.2026, an
+install-time asset pack, 810 MB in every download from Play). Both target
 Android 16 (API 36), and their native libraries are aligned for 16 KB pages.
 What's left to do to publish it: `PLAY.md`.
 

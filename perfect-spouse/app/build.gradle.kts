@@ -56,12 +56,12 @@ val fetchNativeDeps by tasks.registering {
     }
 }
 
-// The Hebrew whisper model is built into the APK (~810MB), as in Call
-// Transcripts: it's made on the Mac (deploy.sh), not downloadable as is.
-// The summary and pictures models are downloaded by the app on first start.
-// In the Google Play version it's in an install-time asset pack instead
-// (../whispermodel; a bundle's base is capped at 200MB): Play installs it
-// with the app, and it's read from the assets just the same.
+// The Hebrew whisper model (~810MB) is made on the Mac (deploy.sh). The
+// full flavor has it built into the APK, as in Call Transcripts. The Google
+// Play version downloads it on first start, with the summary and pictures
+// models (Models.speechModel: the app's own Hugging Face repo); until
+// 22.10.2026 it came in an install-time asset pack, 810MB more in every
+// download from Play.
 val bundleModel = (findProperty("bundleModel") as String?)
     ?: "${System.getProperty("user.home")}/.cache/whisper-models/ggml-ivrit-large-v3-turbo-q8enc-q5dec.bin"
 val bundledModelDir = layout.buildDirectory.dir("bundledModel")
@@ -89,15 +89,8 @@ val buildWhatsApp by tasks.registering(Exec::class) {
     environment("JAVA_HOME", System.getProperty("java.home"))
 }
 
-val preparePackedModel by tasks.registering(Sync::class) {
-    from(prepareBundledModel)
-    // Where Models looks for it: assets/models/, as when it's built in.
-    into(rootProject.projectDir.resolve("whispermodel/src/main/assets/models"))
-}
 
 tasks.named("preBuild") { dependsOn(fetchNativeDeps, prepareBundledModel, buildWhatsApp) }
-tasks.matching { it.name.startsWith("assetPack") || it.name.contains("AssetPack") || it.name == "bundlePlayRelease" }
-    .configureEach { dependsOn(preparePackedModel) }
 
 android {
     namespace = "io.github.tpinchasi.perfectspouse"
@@ -143,7 +136,6 @@ android {
             signingConfig = upload ?: signingConfigs.getByName("debug")
         }
     }
-    assetPacks += ":whispermodel"
 
     buildTypes {
         release {

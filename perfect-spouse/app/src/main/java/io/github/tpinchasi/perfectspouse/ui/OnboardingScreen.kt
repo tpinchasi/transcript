@@ -171,7 +171,7 @@ private fun Page(buttons: @Composable ColumnScope.() -> Unit, content: @Composab
 @Composable
 private fun Welcome(onStart: () -> Unit) = Page(buttons = {
     Text(
-        "כדי שהכול יקרה בטלפון, נבצע הורדה חד-פעמית של כ-5 ג׳יגה למכשיר, ברקע ובחיבור ל-Wi-Fi",
+        "כדי שהכול יקרה בטלפון, נבצע הורדה חד-פעמית של כ-5.5 ג׳יגה למכשיר, ברקע ובחיבור ל-Wi-Fi",
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
     )
