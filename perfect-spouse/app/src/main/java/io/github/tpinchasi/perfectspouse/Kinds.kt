@@ -103,7 +103,7 @@ object Kinds {
         // "רק מה שביקשתי לדעת": on their page, never notified (22.10.2026).
         if (p.show == Show.ALERT) return listOf(
             Line.SUMMARY to if (focus.isEmpty()) "סיכומים, בדף הזה" else "רק מה שנאמר על ״$focus״, בדף הזה",
-            Line.REMINDERS to "בלי תזכורות",
+            Line.REMINDERS to "בלי משימות ואירועים",
             Line.NOTIFY to "בלי התראות",
         ) + calendar(p)
         val what = if (group) "סיכום של ההודעות" else "סיכום של כל שיחה והודעות"

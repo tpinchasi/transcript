@@ -173,7 +173,7 @@ fun PersonScreen(name: String) {
                             ContactProfile.Show.SUMMARIES -> "רק סיכומים, בלי תזכורות"
                             // No tasks from them: said, so it doesn't look like none were asked for (22.10.2026).
                             ContactProfile.Show.ALERT -> d.profile.focus.trim().replace('\n', ' ').let { f ->
-                                if (f.isEmpty()) "רק מה שביקשת לדעת, בלי תזכורות" else "רק מה שנאמר על ״$f״, בלי תזכורות"
+                                if (f.isEmpty()) "רק מה שביקשת לדעת, בלי משימות ואירועים" else "רק מה שנאמר על ״$f״, בלי משימות ואירועים"
                             }
                             else -> io.github.tpinchasi.perfectspouse.Kinds.outcome(d.profile, d.group, true).first { it.first == io.github.tpinchasi.perfectspouse.Kinds.Line.NOTIFY }.second
                         }

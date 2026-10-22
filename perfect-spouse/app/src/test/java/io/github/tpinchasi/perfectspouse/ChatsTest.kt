@@ -29,6 +29,26 @@ class ChatsTest {
     }
 
     private val utc = java.time.ZoneOffset.UTC
+
+    /** An invitation I sent as a picture (twice, the second read badly) is background, though my wife says "אירוע" herself (22.10.2026). */
+    @Test
+    fun whatISentIsBackgroundWhateverKindItIsCalled() {
+        var t = 1_000_000L
+        fun her(s: String) = ChatMessage(t++, "רונית", s, linked = true)
+        fun pic(s: String) = ChatMessage(t++, null, "📷 תמונה", media = MediaNote("image", text = s), linked = true)
+        val messages = listOf(
+            her("למשל נועה אמרה שהכינה לדן מלא משימות ושלחה לו בווטסאפ"),
+            her("לא צריך התראות על דברים שהם לא משימה/אירוע חדש"),
+            her("יום חשיפה בבית הספר יתקיים ביום רביעי 25.11.2026, בשעה 09:00."),
+            pic("Save the Date Noa & Dan נועה ודן 23.12.26 י״ב בטבת"),
+            her("מאיפה זה"),
+            pic("Save the Date 23.12.26 י״ב בבת שלום לכם. הדוד כולנו בטובה שבע טובה"),
+        )
+        val wedding = ParsedTask("", "אירוע של נועה ודן בטבת", 2_000_000L, event = true)
+        val garbled = ParsedTask("", "אירוע של הדוד בטבת", 2_000_000L, event = true)
+        val openDay = ParsedTask("", "יום חשיפה בבית הספר", 2_000_000L, true, event = true)
+        assertEquals(listOf(openDay), Chats.withoutSent(listOf(wedding, garbled, openDay), messages, "תומר"))
+    }
     private fun at(iso: String) = java.time.Instant.parse(iso).toEpochMilli()
 
     @Test

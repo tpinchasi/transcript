@@ -62,7 +62,7 @@ class KindsTest {
             lines(parents, group = true),
         )
         // "רק מה שביקשתי לדעת": on their page, never notified (22.10.2026).
-        assertEquals(listOf("רק מה שנאמר על ״שיח אלים״, בדף הזה", "בלי תזכורות", "בלי התראות"), lines(ContactProfile(focus = "שיח אלים", show = Show.ALERT)))
+        assertEquals(listOf("רק מה שנאמר על ״שיח אלים״, בדף הזה", "בלי משימות ואירועים", "בלי התראות"), lines(ContactProfile(focus = "שיח אלים", show = Show.ALERT)))
         assertEquals("בלי התראות", lines(ContactProfile(show = Show.ALERT))[2])
         assertEquals(listOf("בלי תזכורות", "בלי התראות: הסיכומים מחכים בדף הזה"), lines(ContactProfile(show = Show.SUMMARIES)).drop(1))
         assertEquals("בלי התראות, כמו שהוגדר", lines(ContactProfile(remind = "בלי התראות"))[2])

@@ -1467,7 +1467,10 @@ object Chats {
      * nine reminders (13.10.2026), however the prompt put it. Gone: anything
      * whose words are from a picture or document I sent, and my own reminders
      * and events whose words are from my messages, rather than the others'.
-     * What I asked someone else to do stays theirs.
+     * What I asked someone else to do stays theirs. Counted by the words
+     * that say which ("הדר וטל", "בטבת"), not what kind: a wedding's
+     * invitation I sent, named "אירוע של הדר וטל", was kept because my wife
+     * says "אירוע" (22.10.2026).
      */
     fun withoutSent(tasks: List<ParsedTask>, messages: List<ChatMessage>, owner: String): List<ParsedTask> {
         val mine = messages.filter { it.sender == null }
@@ -1477,7 +1480,7 @@ object Chats {
         val sent = sentMedia + stems(mine.joinToString(" ") { if (it.media == null) it.text else "" })
         val others = stems(messages.filter { it.sender != null }.joinToString(" ") { it.text + " " + media(it) + " " + (it.voice?.transcript ?: "") })
         fun from(t: ParsedTask, words: Set<String>): Boolean {
-            val w = stems(t.what)
+            val w = specific(t.what)
             val there = shared(w, words)
             return there >= 2 && there > 2 * shared(w, others)
         }
@@ -1497,7 +1500,7 @@ object Chats {
         val said = stems(segments.filter { it.speaker == i }.joinToString(" ") { it.text })
         val others = stems(segments.filter { it.speaker != null && it.speaker != i }.joinToString(" ") { it.text })
         return tasks.filterNot { t ->
-            val w = stems(t.what)
+            val w = specific(t.what)
             val there = shared(w, said)
             !t.event && Reminders.isMine(t.who, me) && there >= 2 && there > 2 * shared(w, others)
         }
@@ -1665,6 +1668,12 @@ object Chats {
 
     /** Words a reminder and an event can share that don't say which event. */
     private val ANY_EVENT = setOf("יום", "אירוע", "אירועים", "event")
+
+    /** Words that say what kind of thing it is, not which. */
+    private val ANY_KIND = ANY_EVENT + setOf("משימה", "משימות", "תזכורת", "תזכורות", "task", "reminder")
+
+    /** The words of `what` that say which one it is. */
+    private fun specific(what: String): Set<String> = stems(what).filter { w -> ANY_KIND.none { sameWord(w, it) } }.toSet()
 
     /** Done before the event, not at it ("להירשם לסדנה", "לקנות מתנה"): undated, a reminder of its own. */
     private val BEFORE = Regex("""^(?:ל?הירשם|ל?הרשם|ל?אשר|ל?שלם|ל?קנות|ל?הזמין|ל?רכוש|ל?שלוח|ל?העביר|register|sign\s+up|rsvp|confirm|pay|buy|order|book|send)(?!\p{L})""", RegexOption.IGNORE_CASE)

@@ -153,7 +153,7 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             label = { Text(if (alert) "מה חשוב לך לדעת?" else if (group) "למה לשים לב בתקשורת שלך עם הקבוצה" else "למה לשים לב בתקשורת שלך עם איש הקשר") },
             placeholder = { Text(if (alert) "למשל: שיח אלים, מי מוכר אופניים" else "למשל: הבית, הילדים וקניות") },
             isError = alert && p.focus.isBlank(),
-            supportingText = { Text(if (alert) "רק מה שנאמר על זה יישמר כאן, בלי משימות ובלי התראות." else "הסיכום יתמקד בזה.") },
+            supportingText = { Text(if (alert) "רק מה שנאמר על זה יישמר כאן, בלי משימות ואירועים ובלי התראות." else "הסיכום יתמקד בזה.") },
         )
         if (!alert && Watch.asksForAlert(p.focus)) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("רצית רק את מה שנאמר על זה?", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
