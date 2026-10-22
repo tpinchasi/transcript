@@ -30,14 +30,16 @@ class ChatsTest {
 
     private val utc = java.time.ZoneOffset.UTC
 
-    /** An invitation I sent as a picture (twice, the second read badly) is background, though my wife says "אירוע" herself (22.10.2026). */
+    /** A task from a picture I sent is background, though my wife says "משימה" and "אירוע" herself; an invitation I sent is an event still (22.10.2026). */
     @Test
     fun whatISentIsBackgroundWhateverKindItIsCalled() {
         var t = 1_000_000L
         fun her(s: String) = ChatMessage(t++, "רונית", s, linked = true)
+        fun me(s: String) = ChatMessage(t++, null, s, linked = true)
         fun pic(s: String) = ChatMessage(t++, null, "📷 תמונה", media = MediaNote("image", text = s), linked = true)
         val messages = listOf(
             her("למשל נועה אמרה שהכינה לדן מלא משימות ושלחה לו בווטסאפ"),
+            me("אני צריך לקנות מתנה לחתונה"),
             her("לא צריך התראות על דברים שהם לא משימה/אירוע חדש"),
             her("יום חשיפה בבית הספר יתקיים ביום רביעי 25.11.2026, בשעה 09:00."),
             pic("Save the Date Noa & Dan נועה ודן 23.12.26 י״ב בטבת"),
@@ -47,7 +49,44 @@ class ChatsTest {
         val wedding = ParsedTask("", "אירוע של נועה ודן בטבת", 2_000_000L, event = true)
         val garbled = ParsedTask("", "אירוע של הדוד בטבת", 2_000_000L, event = true)
         val openDay = ParsedTask("", "יום חשיפה בבית הספר", 2_000_000L, true, event = true)
-        assertEquals(listOf(openDay), Chats.withoutSent(listOf(wedding, garbled, openDay), messages, "תומר"))
+        val mine = ParsedTask("אני", "משימה: לקנות מתנה לחתונה", null)
+        assertEquals(listOf(wedding, garbled, openDay), Chats.withoutSent(listOf(wedding, garbled, openDay, mine), messages, "תומר"))
+    }
+
+    /** "למה: …" on a line, with or without its label; a time or a repeat isn't one. */
+    @Test
+    fun theReasonOnALine() {
+        assertEquals("הזמנה בתמונה", Chats.whyOf("- חתונה של נועה ודן | 2026-12-23 20:00 | למה: הזמנה בתמונה."))
+        assertEquals("Save the Date", Chats.whyOf("- אירוע של נועה ודן | 2026-12-23 | Save the Date."))
+        assertEquals("לקניות", Chats.whyOf("- רונית: להוסיף במבה | 0 | לקניות"))
+        assertNull(Chats.whyOf("- אני: להתקשר | 2026-10-23 | חוזר: כל שבוע"))
+        assertNull(Chats.whyOf("- אני: להתקשר | 2026-10-23"))
+        val (_, tasks) = Chats.parseTasks("**אירועים:**\n- חתונה של נועה ודן | 2026-12-23 20:00 | למה: הזמנה בתמונה\n**תזכורות:**\n- אני: לקנות מתנה | 2026-12-20 | why: the invitation", utc)
+        assertEquals(listOf(
+            ParsedTask("", "חתונה של נועה ודן", at("2026-12-23T20:00:00Z"), timed = true, event = true, why = "הזמנה בתמונה"),
+            ParsedTask("אני", "לקנות מתנה", at("2026-12-20T09:00:00Z"), why = "the invitation"),
+        ), tasks)
+    }
+
+    /** Each item with the messages its words came from: a picture by what was read in it. */
+    @Test
+    fun theMessagesAnItemCameFrom() {
+        var t = 1_000_000L
+        fun her(s: String) = ChatMessage(t++, "רונית", s, linked = true)
+        fun pic(s: String) = ChatMessage(t++, null, "📷 תמונה", media = MediaNote("image", text = s), linked = true)
+        val messages = listOf(
+            her("מה שלומך"),
+            her("יום חשיפה בבית הספר יתקיים ביום רביעי 25.11.2026, בשעה 09:00."),
+            pic("Save the Date Noa & Dan נועה ודן 23.12.26 י״ב בטבת"),
+            her("מאיפה זה"),
+        )
+        val wedding = ParsedTask("", "אירוע של נועה ודן בטבת", 2_000_000L, event = true, why = "Save the Date")
+        val openDay = ParsedTask("", "יום חשיפה בבית הספר", 2_000_000L, true, event = true)
+        val none = ParsedTask("אני", "לנוח", null)
+        val out = Chats.withSources(listOf(wedding, openDay, none), messages, "תומר")
+        assertEquals(listOf("תומר: [תמונה] Save the Date Noa & Dan נועה ודן 23.12.26 י״ב בטבת"), out[0].sources)
+        assertEquals(listOf("רונית: יום חשיפה בבית הספר יתקיים ביום רביעי 25.11.2026, בשעה 09:00."), out[1].sources)
+        assertEquals(emptyList<String>(), out[2].sources)
     }
     private fun at(iso: String) = java.time.Instant.parse(iso).toEpochMilli()
 

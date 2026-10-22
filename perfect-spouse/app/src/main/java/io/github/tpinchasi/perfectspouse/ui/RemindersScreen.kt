@@ -249,6 +249,16 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
     var reminderMenu by remember { mutableStateOf(false) }
     // "שיוך לקבוצת משימות": which group (the shopping list, or one of the user's lists).
     var grouping by remember { mutableStateOf(false) }
+    // "מה יצר את האירוע?": its reason and the messages it came from (Chats.withSources).
+    var whyOpen by remember { mutableStateOf(false) }
+    fun openSource() {
+        onDismiss()
+        when {
+            t.source.startsWith("call:") -> nav.call(t.source.removePrefix("call:"))
+            t.source == Reminders.MANUAL -> nav.person(item.person)
+            else -> nav.messages(item.person, t.to)
+        }
+    }
     var converting by remember { mutableStateOf(false) }
     val inCalendar = remember { CalendarSync.isIn(context, item.person, t) }
     val rule = io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeat)
@@ -429,12 +439,7 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                     onDismiss()
                 }
                 if (item.person != Reminders.SELF) Action(Icons.AutoMirrored.Filled.OpenInNew, if (t.event) "מה יצר את האירוע?" else "מה יצר את המשימה?") {
-                    onDismiss()
-                    when {
-                        t.source.startsWith("call:") -> nav.call(t.source.removePrefix("call:"))
-                        t.source == Reminders.MANUAL -> nav.person(item.person)
-                        else -> nav.messages(item.person, t.to)
-                    }
+                    if (t.why != null || t.sources.isNotEmpty()) whyOpen = true else openSource()
                 }
                 // A repeating one: this time only, or all of them.
                 if (rule != null && !t.event && !t.done) Action(Icons.Default.SkipNext, "לדלג על הפעם הזו") {
@@ -470,6 +475,21 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
             changed()
         }
     }
+    if (whyOpen) AlertDialog(
+        onDismissRequest = { whyOpen = false },
+        title = { Text(if (t.event) "מה יצר את האירוע?" else "מה יצר את המשימה?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                t.why?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                if (t.sources.isNotEmpty()) {
+                    Text(if (t.source.startsWith("call:")) "מהשיחה:" else "מההודעות:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    t.sources.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { whyOpen = false; openSource() }) { Text(if (t.source.startsWith("call:")) "לשיחה" else "לכל ההודעות") } },
+        dismissButton = { TextButton(onClick = { whyOpen = false }) { Text("סגירה") } },
+    )
     if (picking) {
         DueTimePicker(t.at ?: t.due, onDismiss = { picking = false }) { at ->
             picking = false

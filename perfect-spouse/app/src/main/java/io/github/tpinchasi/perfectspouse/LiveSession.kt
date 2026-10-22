@@ -3,6 +3,7 @@ package io.github.tpinchasi.perfectspouse
 import android.content.Context
 import android.media.AudioManager
 import android.media.MediaExtractor
+import android.media.MediaMetadataRetriever
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.Environment
@@ -51,6 +52,8 @@ class LiveSession(
     companion object {
         private const val TAG = "LiveSession"
         private const val POLL_MS = 15_000L
+        /** How long a finished recording's index is waited for (finishedDurationMs). */
+        private const val INDEX_WAIT_MS = 10_000L
         private const val PIECE_SECONDS = 60
         /** During the call: fewer threads, so the phone stays cooler and the
          *  call itself keeps a core or two. Still well ahead of real time. */
@@ -256,9 +259,10 @@ class LiveSession(
     }
 
     /** The rest of a finished recording, then speakers. */
-    private fun finish(t: Track, recording: Recording, threads: Int): Result {
+    private fun finish(t: Track, found: Recording, threads: Int): Result {
         progress("מסיימים לתמלל את השיחה: ${t.title}", 0f)
         t.decode(final = true)
+        val recording = found.copy(durationMs = finishedDurationMs(found))
         // Less audio than the finished recording holds: reading it while it
         // grew lost its way (a call of 42s came out as its first 8s). It has
         // its index now, so it's decoded the normal way.
@@ -280,6 +284,33 @@ class LiveSession(
                 timings = transcript.timings?.copy(afterCallMs = afterCall),
             ),
         )
+    }
+
+    /** The finished recording's length, from its own index: the media
+     *  store's (`found.durationMs`) is still 0, or the half-written file's,
+     *  right after hang-up — a 13-second call was finished at what was read
+     *  live, and offered whole only later (22.10.2026). The index is written
+     *  at hang-up: waited for, up to a few seconds. */
+    private fun finishedDurationMs(found: Recording): Long {
+        val deadline = SystemClock.elapsedRealtime() + INDEX_WAIT_MS
+        while (true) {
+            val ms = runCatching {
+                MediaMetadataRetriever().run {
+                    try {
+                        setDataSource(context, found.uri)
+                        extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                    } finally {
+                        release()
+                    }
+                }
+            }.getOrNull()
+            if (ms != null && ms > 0) {
+                if (ms > found.durationMs + 1000) Log.i(TAG, "${found.fileName}: ${ms}ms long, the media store said ${found.durationMs}ms")
+                return maxOf(ms, found.durationMs)
+            }
+            if (SystemClock.elapsedRealtime() >= deadline) return found.durationMs
+            Thread.sleep(1_000)
+        }
     }
 
     /** Nothing could be read during the call: say why, if it's a lack of access. */

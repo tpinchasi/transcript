@@ -78,7 +78,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "IFocus" (the ones before it, "EasyLife" and "שמתי לב", are kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.16), each earlier one in `release-notes-<version>.txt` |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.17), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -203,6 +203,23 @@ kept because my wife says "אירוע" herself and the rule counted that word
 לדעת" says it brings no tasks or events (its lines said "בלי תזכורות": the
 user added "אירועים" to its text and waited for events). No new permissions;
 the privacy page is 0.9.15's.
+
+0.9.17 (22.10.2026), on top of 0.9.16: every task and event keeps why it
+was made and the messages it came from — the model's "למה: …" on each
+line (Chats.whyOf), and the messages sharing its words, a picture by what
+was read in it (Chats.withSources) — shown by "מה יצר את האירוע?". Then a
+second pass (Dedup): the events a summary proposes are set beside the
+events saved on the same day, anyone's and the user's own, each with its
+source, and the model says which are the same and gives one merged line;
+a proposed event the same as a saved one isn't made (the saved one takes
+the time or fuller name it lacked, and the sources), two proposed ones
+become one. With that, a picture I send can make an event again (a
+wedding's Save the Date, forwarded to my wife, made three events beside
+the user's own, 22.10.2026); tasks from what I send stay out. A live call
+is finished at the length its own index says, waited for up to 10 s
+(MediaStore's was 0 right after hang-up: a 13-second call was cut at what
+was read live, and offered whole later). No new permissions; the privacy
+page is 0.9.15's.
 
 0.9.9 (19.10.2026), on top of 0.9.8: sharing with up to four groups — a
 task, an event, the shopping list or a list, picked ("לשתף עם…", or said),

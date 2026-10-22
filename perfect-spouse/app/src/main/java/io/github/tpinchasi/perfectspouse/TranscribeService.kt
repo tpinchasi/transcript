@@ -731,11 +731,17 @@ class TranscribeService : Service() {
         )
         // "רק סיכומים", "בלי התראות": no reminders from them.
         val tasks = if (profile.noReminders) emptyList() else kept
+        // Each with the messages it came from; an event the same as one saved
+        // on its day (anyone's) isn't made again (Dedup).
+        val checked = Dedup.run(this, s, name, Chats.withSources(tasks, messages, MyVoice.load(this).name), progress = { progress(it, 0.97f) }) {
+            it.person == name && it.task.source == "" && it.task.from >= messages.first().time && it.task.to <= messages.last().time
+        }
+        Dedup.apply(this, checked.changed)
         val had = Chats.load(this, name)?.tasks.orEmpty().map { it.id }.toSet()
         Chats.saveSummary(
             this, name,
             ChatSummary(text, r.model, r.ms, r.passes, messages.first().time, messages.last().time, messages.size, r.loadMs),
-            tasks,
+            checked.tasks,
             Chats.parseNotes(r.text),
             family.flatMap { it.names }.toSet(),
         )
@@ -902,7 +908,12 @@ class TranscribeService : Service() {
             val listed = if (profile.noReminders) Chats.withoutChanged(parsed, changes)
             else Lists.fromTasks(this, s, contact, Chats.withoutChanged(parsed, changes), MyVoice.load(this).name, start)
             val kept = Shopping.fromTasks(this, contact, listed, MyVoice.load(this).name, start)
-            val tasks = if (profile.noReminders) emptyList() else kept
+            // An event the same as one saved on its day (anyone's) isn't made again (Dedup).
+            val checked = Dedup.run(this, s, contact, if (profile.noReminders) emptyList() else kept, progress = { progressFor(recording, summarizing = true)(it, 0.97f) }) {
+                it.person == contact && it.task.source == Chats.callSource(recording)
+            }
+            Dedup.apply(this, checked.changed)
+            val tasks = checked.tasks
             // "רק התראה על מה שחשוב לי": what the call said about it, on top (Watch).
             val found = if (profile.show == ContactProfile.Show.ALERT && profile.focus.isNotBlank()) {
                 val (_, callLines) = Summarizer.callInput(recording.title, recording.time, transcript, Summarizer.isHebrew(transcript), profile.about, MyVoice.load(this).name, emptyList())

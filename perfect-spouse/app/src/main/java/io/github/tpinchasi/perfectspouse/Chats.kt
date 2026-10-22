@@ -123,6 +123,11 @@ data class ChatTask(
     val quiet: Boolean = false,
     /** A task the user marked as a favourite: first on משימות (UX review, 21.10.2026). */
     val favorite: Boolean = false,
+    /** The model's reason for it ("למה: …" on its line), a few words. */
+    val why: String? = null,
+    /** The messages it came from, as "who: what they wrote" (a picture: what
+     *  was read in it), found by their words (Chats.withSources); up to a few. */
+    val sources: List<String> = emptyList(),
 ) {
     val event: Boolean get() = at != null
 }
@@ -138,6 +143,10 @@ data class ParsedTask(
     val who: String, val what: String, val due: Long? = null, val timed: Boolean = false, val event: Boolean = false,
     /** "| חוזר: כל שבוע" on its line (Repeat.encode()): suggested, not set. */
     val repeat: String? = null,
+    /** "| למה: …" on its line: the model's reason, a few words. */
+    val why: String? = null,
+    /** The messages it came from (Chats.withSources), as ChatTask.sources. */
+    val sources: List<String> = emptyList(),
 )
 
 /** A reminder or event already saved that new messages cancel, or move to
@@ -257,6 +266,8 @@ data class Chat(
                     t.lead?.let { put("lead", it) }
                     if (t.quiet) put("quiet", true)
                     if (t.favorite) put("favorite", true)
+                    t.why?.let { put("why", it) }
+                    if (t.sources.isNotEmpty()) put("sources", JSONArray(t.sources))
                 })
             }
         })
@@ -332,6 +343,8 @@ data class Chat(
                         if (t.has("lead")) t.optInt("lead") else null,
                         t.optBoolean("quiet"),
                         t.optBoolean("favorite"),
+                        t.str("why"),
+                        t.optJSONArray("sources")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
                     ) to t.has("of")
                 }.filterNot { Chats.isNothing(it.first.what) }.let { all ->
                     val list = all.map { it.first }
@@ -1466,11 +1479,11 @@ object Chats {
      * for me to do — a picture of the app's reminders, sent to a wife, became
      * nine reminders (13.10.2026), however the prompt put it. Gone: anything
      * whose words are from a picture or document I sent, and my own reminders
-     * and events whose words are from my messages, rather than the others'.
-     * What I asked someone else to do stays theirs. Counted by the words
-     * that say which ("הדר וטל", "בטבת"), not what kind: a wedding's
-     * invitation I sent, named "אירוע של הדר וטל", was kept because my wife
-     * says "אירוע" (22.10.2026).
+     * whose words are from my messages, rather than the others'. What I asked
+     * someone else to do stays theirs. Events stay: an invitation I forward
+     * is an event for both of us (a wedding's Save the Date, 22.10.2026;
+     * one made twice is caught by Dedup). Counted by the words that say
+     * which ("הדר וטל", "בטבת"), not what kind ("אירוע", "משימה").
      */
     fun withoutSent(tasks: List<ParsedTask>, messages: List<ChatMessage>, owner: String): List<ParsedTask> {
         val mine = messages.filter { it.sender == null }
@@ -1484,7 +1497,7 @@ object Chats {
             val there = shared(w, words)
             return there >= 2 && there > 2 * shared(w, others)
         }
-        return tasks.filterNot { t -> from(t, sentMedia) || ((t.event || Reminders.isMine(t.who, owner)) && from(t, sent)) }
+        return tasks.filterNot { t -> !t.event && (from(t, sentMedia) || (Reminders.isMine(t.who, owner) && from(t, sent))) }
     }
 
     /**
@@ -1538,10 +1551,11 @@ object Chats {
                     val hour = if (due == null && repeat != null) TIME.find(raw)?.value?.let(::timeOf)?.takeIf { it.isNotEmpty() } else null
                     val first = hour?.let { due(LocalDate.now(zone).toString(), it, zone) } ?: due
                     val firstTimed = timed || hour != null
+                    val why = whyOf(raw)
                     when {
-                        event -> ParsedTask("", line, due, timed, event = true)
-                        who.isNotEmpty() && who.length <= 30 -> ParsedTask(everyone(who), line.substringAfter(":").trim(), first, firstTimed, repeat = repeat)
-                        else -> ParsedTask("", line, first, firstTimed, repeat = repeat)
+                        event -> ParsedTask("", line, due, timed, event = true, why = why)
+                        who.isNotEmpty() && who.length <= 30 -> ParsedTask(everyone(who), line.substringAfter(":").trim(), first, firstTimed, repeat = repeat, why = why)
+                        else -> ParsedTask("", line, first, firstTimed, repeat = repeat, why = why)
                     }
                 }
                 .filter { it.what.isNotEmpty() && !isNothing(it.what) }
@@ -1561,6 +1575,56 @@ object Chats {
     /** Events before this hour are reminded of the evening before, at EVENING_BEFORE_HOUR. */
     private const val EARLY_EVENT_HOUR = 11
     private const val EVENING_BEFORE_HOUR = 20
+
+    /** "למה: …" on a line (asked for, 22.10.2026), or the part after the
+     *  time that isn't a time, a repeat or "0": the model wrote the reason
+     *  without its label in one run of two. */
+    internal fun whyOf(raw: String): String? = raw.split('|').drop(1).map { it.trim() }
+        .firstOrNull { p -> WHY_MARK.containsMatchIn(p) || (p.isNotEmpty() && !DUE.containsMatchIn(p) && !REPEAT_MARK.containsMatchIn(p) && !isNothing(p) && p.any { it.isLetter() }) }
+        ?.replace(WHY_MARK, "")?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() }
+
+    private val WHY_MARK = Regex("""^\s*(?:למה|why)\s*:\s*""", RegexOption.IGNORE_CASE)
+
+    /** How many messages a task keeps as its sources, and the most of each. */
+    private const val MAX_SOURCES = 3
+    private const val SOURCE_CHARS = 220
+
+    /**
+     * `tasks`, each with the messages it came from (ChatTask.sources): the
+     * ones sharing the most words with it and its reason — a picture by what
+     * was read in it, a voice message by its transcript — so the user sees
+     * what made it ("מה יצר את האירוע?"), and the model can tell two events
+     * apart or together (Dedup). Asked for after a wedding's invitation,
+     * sent twice as pictures, became two events (22.10.2026).
+     */
+    fun withSources(tasks: List<ParsedTask>, messages: List<ChatMessage>, owner: String = ""): List<ParsedTask> {
+        if (messages.isEmpty()) return tasks
+        val me = if (owner.isBlank()) "אני" else owner.trim()
+        val lines = messages.map { m -> sourceLine(m, me) }
+        val words = lines.map { stems(it) }
+        return tasks.map { t ->
+            val w = specific(t.what + " " + t.why.orEmpty())
+            val scores = words.map { shared(w, it) }
+            val best = scores.max()
+            if (best == 0) return@map t
+            val picked = lines.indices.filter { scores[it] == best || scores[it] >= 2 }
+                .sortedByDescending { scores[it] }.take(MAX_SOURCES).sorted()
+            t.copy(sources = picked.map { lines[it] })
+        }
+    }
+
+    /** A message as a source reads: "who: what", a picture or document by what was read in it. */
+    private fun sourceLine(m: ChatMessage, me: String): String {
+        val who = m.sender ?: me
+        val media = m.media
+        val text = when {
+            media?.text != null -> (if (media.isImage) "[תמונה] " else if (media.isVideo) "[סרטון] " else "[מסמך] ") + media.text
+            m.voice?.transcript != null -> "[הודעה קולית] " + m.voice.transcript
+            else -> m.text
+        }.replace('\n', ' ').trim()
+        val cut = if (text.length > SOURCE_CHARS) text.take(SOURCE_CHARS).trimEnd() + "…" else text
+        return "$who: $cut"
+    }
 
     /** The model's time, or none for "00:00": it wrote that for "עד 13:00"
      *  (a courier's SMS, 16.10.2026), and hardly anything is at midnight. */
@@ -1657,9 +1721,9 @@ object Chats {
             }
             .mapIndexed { i, t ->
                 if (t.event && t.due != null) {
-                    ChatTask("", t.what, from, to, due = eventReminder(t.due, t.timed), id = ids + i, source = source, at = t.due, timed = t.timed)
+                    ChatTask("", t.what, from, to, due = eventReminder(t.due, t.timed), id = ids + i, source = source, at = t.due, timed = t.timed, why = t.why, sources = t.sources)
                 } else {
-                    ChatTask(t.who, t.what, from, to, due = t.due, id = ids + i, source = source, timed = t.timed && t.due != null, repeatSuggested = t.repeat)
+                    ChatTask(t.who, t.what, from, to, due = t.due, id = ids + i, source = source, timed = t.timed && t.due != null, repeatSuggested = t.repeat, why = t.why, sources = t.sources)
                 }
             }
         val events = kept + new

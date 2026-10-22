@@ -469,7 +469,9 @@ class SentTest {
             ParsedTask("", "יום הולדת לאליזה וש כיתה 3", due = 1, event = true),
             ParsedTask("אני", "לבדוק מה המשמרת של הורים כיתה 2-צה בבוטסאפ"),
         )
-        assertTrue(Chats.withoutSent(tasks, messages, "תומר פנחסי").isEmpty())
+        // The reminders go; the event stays (22.10.2026: an invitation I forward is an event),
+        // and Dedup finds it the same as the one saved on its day — it's a picture of that list.
+        assertEquals(listOf(tasks[5]), Chats.withoutSent(tasks, messages, "תומר פנחסי"))
     }
 
     @Test

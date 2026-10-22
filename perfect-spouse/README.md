@@ -1000,9 +1000,12 @@ writes for it (`PhonePromptsTest`, `PHONE_PROMPTS`):
   themselves, by name; what I asked someone to do is theirs.
 - **What I sent** (a picture of tasks for my wife) isn't a reminder of mine:
   the prompt says so, and `Chats.withoutSent` drops what the model takes
-  from it anyway: anything whose words come from a picture or document I
+  from it anyway: a reminder whose words come from a picture or document I
   sent, and my own reminders whose words come from my messages rather than
-  the others'.
+  the others'. Counted by the words that say which thing it is, not what
+  kind ("אירוע", "משימה": my wife uses them too, 22.10.2026). An event
+  stays, from 22.10.2026: an invitation I forward is an event for both of
+  us; one made twice is caught below.
 - **What I said on a call** (asking someone, or saying something needs
   doing) is background too, not mine to do (17.10.2026): the prompt says
   so, and `Chats.withoutSaid` drops my reminders whose words come from my
@@ -1028,6 +1031,34 @@ writes for it (`PhonePromptsTest`, `PHONE_PROMPTS`):
 - **A conversation** is summarized after 5 minutes of quiet with a person,
   30 with a group (from 22.10.2026: until then an hour for both, and 5
   minutes before 14.10.2026), or 3 hours after its first new message.
+
+## Why an item was made, and one event, not three
+
+Asked for on 22.10.2026, when a wedding's Save the Date, forwarded to a
+wife twice as pictures (the second read badly), came out as two events
+beside the user's own entry for it. Every task and event now keeps:
+- **why**: the model's few words on its line ("| למה: הזמנה בתמונה";
+  `Chats.whyOf`), with or without the label, as Gemma writes it either way;
+- **its sources**: the messages sharing the most words with it and its
+  reason, a picture or document by what was read in it, a voice message by
+  its transcript (`Chats.withSources`), as "who: what they wrote", up to
+  three.
+"מה יצר את האירוע?" on an item's sheet shows them, with a way to the
+messages themselves.
+
+Then, before anything is saved, the events a summary proposes are set
+beside the events already saved on the same day, anyone's and the user's
+own, each with its source, and the summary model is asked which are the
+same and for one merged line per group, with the fullest name and time
+(`Dedup`). A proposed event the same as a saved one isn't made: the saved
+one takes the time or fuller name it lacked (not a name the user wrote),
+and the sources. Proposed ones the same as each other become one. What
+this summary writes anew is left out of the comparison (`Chats.merge`
+replaces it). `Chats.merge`'s word rule still runs first; this is for what
+no word rule can see: on the Mac's Gemma the three weddings came out as
+one, "חתונה של הדר וטל בטבת | 2026-12-23 20:00", every run, and a dinner
+that day stayed apart. The model listed the odd one out too, once in
+three: a group of one is no group.
 
 ## Cancellations and changes
 
@@ -1480,6 +1511,13 @@ one cut at the limit (`CutCalls.withLength`): on its page, "תמללנו וסי�
 and on אירועים among "שיחות שתומללו רק בחלקן" for 48 hours. The rest is
 transcribed from where it ended, and the call summarized again. Tried on the
 emulator: a 15-second call's transcript cut to its first 5.4 seconds.
+
+On 22.10.2026 a 13-second call was still finished short, and offered whole
+later: the finished recording's length came from the phone's media store,
+which right after hang-up still said 0 (or the half-written file's), so
+nothing seemed missing. It's now read from the recording's own index
+(`LiveSession.finishedDurationMs`), which Samsung writes at hang-up,
+waited for up to 10 seconds.
 
 ## What's being done now ("מה קורה עכשיו")
 
