@@ -74,7 +74,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `graphics/icon-512.png` | App icon (512×512, 32-bit PNG) |
 | `graphics/feature-graphic-1024x500.png` | Feature graphic, "IFocus" (the ones before it, "EasyLife" and "שמתי לב", are kept beside it) |
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
-| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.13), each earlier one in `release-notes-<version>.txt` |
+| `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.14), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
@@ -164,7 +164,17 @@ again in a chat (same time, other words) isn't added twice. A sign-up
 sheet is offered with the family down in it already, saying for what. A
 call read only in part as it went (42 s as its first 8 on the S25) is
 read whole after hang-up, and one transcribed so before is offered whole
-("לתמלל את כל השיחה", as a call cut at the limit). And what capturing round 2 found: a silent
+("לתמלל את כל השיחה", as a call cut at the limit).
+
+0.9.14 (22.10.2026), on top of 0.9.13: only a task or an event created is
+notified, and a task or an event when it's due (no more "מה שביקשת לדעת"
+alerts, nor a change or a sheet by itself; "רק התראה על מה שביקשתי" is now
+"רק מה שביקשתי לדעת", on the person's page only). Speakers are found
+properly in calls of short turns (sherpa's window step back to 0.1), and a
+call can be transcribed again from its menu ("לתמלל מחדש"). A chat with a
+person is summarized after 5 minutes of quiet, a group after 30 (an hour
+for both before). Tabs open at once (files kept parsed, the last view
+shown while it's read). No new permissions; the privacy page is 0.9.11's. And what capturing round 2 found: a silent
 recording isn't a task, "חד פעמי" back among the repeats, search finds
 "חתונת" for "חתונה". No new permissions; the privacy page is 0.9.11's.
 
