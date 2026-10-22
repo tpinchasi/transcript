@@ -178,7 +178,7 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
     val context = LocalContext.current
     val nav = LocalNav.current
     val refresh = rememberRefresh()
-    val data by loaded(refresh, SoonData()) { load(context) }
+    val data by loaded(refresh, SoonData(), cache = "soon") { load(context) }
     var status by remember { mutableStateOf<Models.Status?>(null) }
     Ticker(2000) { status = withContext(Dispatchers.IO) { Models.status(context) } }
     val running by Jobs.running.collectAsState()

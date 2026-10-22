@@ -1,14 +1,15 @@
 package io.github.tpinchasi.perfectspouse
 
 /**
- * "רק התראה על מה שחשוב לי" (ContactProfile.Show.ALERT): for a chat where
+ * "רק מה שביקשתי לדעת" (ContactProfile.Show.ALERT; "רק התראה על מה שחשוב
+ * לי" until 22.10.2026, when its notification went): for a chat where
  * only one thing matters, in the user's own words in "מה חשוב לך לדעת"
  * (ContactProfile.focus): anything ("תשלומים", "מי מוכר אופניים", "כשמזכירים
  * את איתי"; first asked for "רק התראה על שיח אלים", הגשש העצל, 15.10.2026).
  * Its messages aren't summarized: the summary model is asked, on its own,
- * which messages are about that. Those messages are the summary; a
- * notification comes only when there are some, quoting them; nothing else
- * is kept, no reminders or events.
+ * which messages are about that. Those messages are the summary, on their
+ * page; nothing else is kept, no reminders or events, and nothing is
+ * notified (only tasks and events created are, and reminders).
  *
  * Asked as part of the summary ("focus on…"), the model left some of them
  * out: a summary is a few points. Asked on its own to copy them, it still

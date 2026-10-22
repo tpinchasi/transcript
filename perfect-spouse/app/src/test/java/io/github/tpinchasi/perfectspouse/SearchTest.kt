@@ -23,23 +23,26 @@ class SearchTest {
     private val old = item("אמא", "להחזיר את הספר לספרייה", 5, due = at(12), done = true)
     private val items = listOf(dentist, call, wedding, gift, old)
 
+    /** As on the 20th: the call on the 21st is still ahead (it went last once the 21st was past, 22.10.2026). */
+    private fun byWords(typed: String) = Search.byWords(items, typed, now.toInstant().toEpochMilli(), zone)
+
     @Test
     fun typedWordsInAnyForm() {
-        assertEquals(listOf(dentist), Search.byWords(items, "רופא"))
-        assertEquals(listOf(dentist), Search.byWords(items, "השיניים"))
+        assertEquals(listOf(dentist), byWords("רופא"))
+        assertEquals(listOf(dentist), byWords("השיניים"))
         // Its start, as it's typed; a person in the words.
-        assertEquals(listOf(dentist), Search.byWords(items, "רופ"))
-        assertEquals(listOf(dentist), Search.byWords(items, "נועה"))
+        assertEquals(listOf(dentist), byWords("רופ"))
+        assertEquals(listOf(dentist), byWords("נועה"))
         // Whose it is: רונית's.
-        assertEquals(listOf(call, wedding), Search.byWords(items, "רונית"))
+        assertEquals(listOf(call, wedding), byWords("רונית"))
         // Every word typed.
-        assertEquals(listOf(wedding, gift), Search.byWords(items, "חתונה"))
-        assertEquals(listOf(gift), Search.byWords(items, "מתנה לחתונה"))
+        assertEquals(listOf(wedding, gift), byWords("חתונה"))
+        assertEquals(listOf(gift), byWords("מתנה לחתונה"))
         // A last ה or ת: "חתונת" (as in "חתונת יעל") finds "חתונה".
-        assertEquals(listOf(wedding, gift), Search.byWords(items, "חתונת"))
-        assertEquals(emptyList<People.Item>(), Search.byWords(items, "מה עם"))
+        assertEquals(listOf(wedding, gift), byWords("חתונת"))
+        assertEquals(emptyList<People.Item>(), byWords("מה עם"))
         // Done ones too, after the open ones.
-        assertEquals(listOf(old), Search.byWords(items, "ספרייה"))
+        assertEquals(listOf(old), byWords("ספרייה"))
     }
 
     @Test

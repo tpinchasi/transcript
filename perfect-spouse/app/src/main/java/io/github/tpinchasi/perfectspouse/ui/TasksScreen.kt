@@ -104,7 +104,7 @@ fun TasksScreen(padding: PaddingValues) {
     val context = LocalContext.current
     val nav = LocalNav.current
     val refresh = rememberRefresh()
-    val data by loaded(refresh, TasksData()) { load(context) }
+    val data by loaded(refresh, TasksData(), cache = "tasks") { load(context) }
     var sheet by remember { mutableStateOf<People.Item?>(null) }
     var newList by remember { mutableStateOf(false) }
 

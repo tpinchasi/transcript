@@ -583,11 +583,12 @@ busy group set to "רק מה שנוגע אליי"; a request to the whole class 
 ## Only what you asked to know
 
 For a chat where one thing matters, "מה להראות לך" on its "על X" screen has
-"רק התראה על מה שחשוב לי" (`ContactProfile.Show.ALERT`, `Watch.kt`): the
+"רק מה שביקשתי לדעת" (`ContactProfile.Show.ALERT`, `Watch.kt`; "רק התראה על
+מה שחשוב לי" until 22.10.2026): the
 user writes what, in "מה חשוב לך לדעת", in their own words: anything
 ("רק התראה על שיח אלים", "תודיע לי אם מישהו מחפש בייביסיטר", "רק כשמזכירים
 את איתי"). It's chosen, never chosen for the user: words like these get
-"רצית רק התראה כשזה עולה? לבחור ׳רק התראה׳" under the field. Until
+"רצית רק את מה שנאמר על זה? לבחור ׳רק מה שביקשתי לדעת׳" under the field. Until
 17.10.2026 they chose it by themselves, unseen, and a chat went quiet
 without the user knowing why; a profile saved before keeps what its words
 chose. "בלי התראות" or "לא להזכיר כלום" in "על מה להזכיר לך" means no
@@ -595,10 +596,14 @@ reminders, for any choice, and "מה יגיע אליך" says so.
 
 - **The chat isn't summarized:** the summary model is asked, on its own,
   which of the messages, numbered, are about what was asked. Those messages,
-  quoted as written, are the summary; a notification ("מה שביקשת לדעת", a
-  channel that stands out) comes only when there are some. Nothing else is
-  kept: no reminders, events or details. A long chat is asked about in
-  parts.
+  quoted as written, are the summary, on their page. Nothing else is kept:
+  no reminders, events or details. A long chat is asked about in parts.
+- **Not notified** (22.10.2026): until then "מה שביקשת לדעת" came as a
+  notification of its own, and with a broad topic ("הבית, הילדים, קניות
+  ותוכניות משותפות", a wife's preset focus) every call was one: a summary
+  by another name. Only tasks and events created are notified, and
+  reminders. The person's page says what this mode leaves out ("רק מה
+  שנאמר על ״…״, בלי תזכורות").
 - **Why this way:** first tried on הגשש העצל (15.10.2026). Asked as part of
   the summary ("focus on…"), the model left some messages out, and the
   invitations still became events and notifications. Asked to copy the
@@ -609,7 +614,7 @@ reminders, for any choice, and "מה יגיע אליך" says so.
   הורג אותי" wasn't taken for violence); and nothing at all where there was
   nothing. A few seconds a chat.
 - **Calls** with someone shown this way: summarized as usual, without
-  reminders, with what was asked about on top; notified only then.
+  reminders, with what was asked about on top.
 
 ## Bringing in what was said before
 
@@ -1018,8 +1023,9 @@ writes for it (`PhonePromptsTest`, `PHONE_PROMPTS`):
   since 15.10.2026 for reading pictures too). Gemma had put Arabic words in ("מواعד רכבת").
 - **A weekday after its date** ("25/10/2026, יום א'") is that date, not the
   next such day.
-- **A conversation** is summarized after an hour of quiet (5 minutes
-  before), or 3 hours after its first new message.
+- **A conversation** is summarized after 5 minutes of quiet with a person,
+  30 with a group (from 22.10.2026: until then an hour for both, and 5
+  minutes before 14.10.2026), or 3 hours after its first new message.
 
 ## Cancellations and changes
 
@@ -1164,6 +1170,27 @@ ROADMAP.md §8):
 | Transcribe during calls | Always, except with Battery Saver on |
 | Name speakers in earlier calls | Automatic, after recording your voice |
 | Hide a group's WhatsApp notifications | Kept, as a switch on a group's page |
+
+## Who said what
+
+A call's speakers are found once it's transcribed (sherpa-onnx, two
+speakers, `diarize_jni.cpp`), and each line takes the speaker it overlaps
+most. Until 22.10.2026 the speech was looked at in steps of a quarter of a
+window (`window_shift_ratio` 0.25, 2.4 times faster than sherpa's 0.1): on a
+call of short turns the other side came out as two brief overlaps, and the
+S25's 42-second call as one speaker. Now 0.1, as in the desktop app: the
+turns alternate as they were said (7.7 seconds for those 42 on the
+emulator, 3.1 before). A call transcribed before can be done again: its
+menu → "לתמלל מחדש" (all of it, speakers too, summarized again).
+
+## Tabs open at once
+
+Each tab read every chat and call transcript anew whenever it was opened
+(the contacts tab every chat four times): seconds, with months of messages
+(22.10.2026). Files read are kept parsed while they're unchanged
+(`ParsedFiles`: by their time and length, softly, so memory can take them
+back), and a tab opened again shows what it showed last while it's read
+anew (`loaded(…, cache)`); "למחוק את כל המידע" clears that.
 
 ## Health checks
 
@@ -1352,12 +1379,15 @@ asked about.
   להזכיר?", and "מחר ב-9:00" rang then only; a task at 16:32 rang "בעוד 10
   דק׳: …" at 16:22 (the setting at 10).
 
-Only what's to do is notified (21.10.2026: the summaries' notifications
-were "annoying, and of no value"):
+Only a task or an event created is notified, and a task or an event when
+it's due (21.10.2026: the summaries' notifications were "annoying, and of
+no value"; 22.10.2026: "only notifications about created events, and about
+events and tasks scheduled to now" — no more alerts, nor a change or a
+sheet by itself):
 - **New tasks and events,** themselves, from a chat or a call: "אירוע חדש:
   פיקניק משפחות · יום שישי 11:00", or "2 משימות חדשות" with a line each,
-  then where from ("רונית · וואטסאפ"), what was cancelled, moved or added
-  to a list, and a sheet to sign up in. Not the summary's first sentence,
+  then where from ("רונית · וואטסאפ"), and with them what was cancelled,
+  moved or added to a list, and a sheet to sign up in (never by themselves). Not the summary's first sentence,
   as until then ("סיכום וואטסאפ · …"); the summary is on the person's page.
   The channel is "משימות ואירועים חדשים", and Settings → התראות → "להודיע
   על משימות ואירועים חדשים" turns it off.
@@ -1369,8 +1399,9 @@ were "annoying, and of no value"):
   done within 10 seconds never shows it. Tried on the emulator: a chat's
   summary showed "IFocus · פועל ברקע" among the silent ones, then "2 משימות
   חדשות" with both tasks.
-- **Unchanged:** the reminders themselves, "מה שביקשת לדעת", and what asks
-  for a tap (a sharing group closed, a summary that couldn't start).
+- **Unchanged:** the reminders themselves, and what the app can't work
+  without (a permission missing, a summary Android didn't let start, a
+  sharing group closed).
 
 ## Help ("עזרה")
 

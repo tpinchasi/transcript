@@ -79,7 +79,7 @@ object Backlog {
         val now = System.currentTimeMillis()
         val chats = Chats.all(context).filter {
             (it.name in s.autoContacts || (it.service && s.serviceReminders && it.name !in s.ignoredSenders)) &&
-                it.unsummarized.lastOrNull()?.let { m -> now - m.time > ChatSummaryJob.QUIET_MS } == true
+                it.unsummarized.lastOrNull()?.let { m -> now - m.time > ChatSummaryJob.quietFor(it) } == true
         }
         // What was asked for meanwhile, as asked; the rest found as before.
         val asked = waitingChats(context)

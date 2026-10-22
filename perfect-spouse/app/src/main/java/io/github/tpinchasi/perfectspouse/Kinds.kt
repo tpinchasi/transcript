@@ -100,14 +100,11 @@ object Kinds {
     fun outcome(p: ContactProfile, group: Boolean, notifySummaries: Boolean): List<Pair<Line, String>> {
         val focus = p.focus.trim().replace('\n', ' ')
         val remind = p.remind.trim().replace('\n', ' ')
-        if (p.show == Show.ALERT) return if (focus.isEmpty()) listOf(
-            Line.SUMMARY to "סיכומים, בדף הזה",
+        // "רק מה שביקשתי לדעת": on their page, never notified (22.10.2026).
+        if (p.show == Show.ALERT) return listOf(
+            Line.SUMMARY to if (focus.isEmpty()) "סיכומים, בדף הזה" else "רק מה שנאמר על ״$focus״, בדף הזה",
             Line.REMINDERS to "בלי תזכורות",
-            Line.NOTIFY to "בלי התראות, עד שיהיה כתוב על מה להתריע",
-        ) + calendar(p) else listOf(
-            Line.SUMMARY to "בלי סיכומים",
-            Line.REMINDERS to "בלי תזכורות",
-            Line.NOTIFY to "התראה רק כשעולה: ״$focus״",
+            Line.NOTIFY to "בלי התראות",
         ) + calendar(p)
         val what = if (group) "סיכום של ההודעות" else "סיכום של כל שיחה והודעות"
         val reminders = when {

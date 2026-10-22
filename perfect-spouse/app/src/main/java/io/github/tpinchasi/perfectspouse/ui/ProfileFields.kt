@@ -126,7 +126,7 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
         Text(if (group) "מה להראות לך מהקבוצה" else "מה להראות לך מאיש הקשר", style = MaterialTheme.typography.titleSmall)
         listOf(
             Show.ALL to "הכול", Show.MINE to "רק מה שקשור אליי",
-            Show.SUMMARIES to "רק סיכומים", Show.ALERT to "רק התראה על מה שביקשתי",
+            Show.SUMMARIES to "רק סיכומים", Show.ALERT to "רק מה שביקשתי לדעת",
         ).chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { (v, label) ->
@@ -150,14 +150,14 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
         val alert = p.show == Show.ALERT
         OutlinedTextField(
             p.focus, { onChange(p.copy(focus = it)) }, Modifier.fillMaxWidth().spot("person:focus"), minLines = 2,
-            label = { Text(if (alert) "על מה להתריע לך?" else if (group) "למה לשים לב בתקשורת שלך עם הקבוצה" else "למה לשים לב בתקשורת שלך עם איש הקשר") },
+            label = { Text(if (alert) "מה חשוב לך לדעת?" else if (group) "למה לשים לב בתקשורת שלך עם הקבוצה" else "למה לשים לב בתקשורת שלך עם איש הקשר") },
             placeholder = { Text(if (alert) "למשל: שיח אלים, מי מוכר אופניים" else "למשל: הבית, הילדים וקניות") },
             isError = alert && p.focus.isBlank(),
-            supportingText = { Text(if (alert) "נתריע רק כשהנושא הזה עולה, עם מה שנאמר." else "הסיכום יתמקד בזה.") },
+            supportingText = { Text(if (alert) "רק מה שנאמר על זה יישמר כאן, בלי משימות ובלי התראות." else "הסיכום יתמקד בזה.") },
         )
         if (!alert && Watch.asksForAlert(p.focus)) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("רצית רק התראה כשזה עולה?", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { onChange(p.copy(show = Show.ALERT)) }) { Text("לבחור ׳רק התראה׳") }
+            Text("רצית רק את מה שנאמר על זה?", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { onChange(p.copy(show = Show.ALERT)) }) { Text("לבחור ׳רק מה שביקשתי לדעת׳") }
         }
 
         // "על מה להזכיר לך" went (UX review, 21.10.2026: "מיותר"); a kind's own (עמית/ה לעבודה) still applies, as "מה יגיע אליך" says.

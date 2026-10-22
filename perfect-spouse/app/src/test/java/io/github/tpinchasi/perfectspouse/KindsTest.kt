@@ -61,8 +61,9 @@ class KindsTest {
             ),
             lines(parents, group = true),
         )
-        assertEquals(listOf("בלי סיכומים", "בלי תזכורות", "התראה רק כשעולה: ״שיח אלים״"), lines(ContactProfile(focus = "שיח אלים", show = Show.ALERT)))
-        assertEquals("בלי התראות, עד שיהיה כתוב על מה להתריע", lines(ContactProfile(show = Show.ALERT))[2])
+        // "רק מה שביקשתי לדעת": on their page, never notified (22.10.2026).
+        assertEquals(listOf("רק מה שנאמר על ״שיח אלים״, בדף הזה", "בלי תזכורות", "בלי התראות"), lines(ContactProfile(focus = "שיח אלים", show = Show.ALERT)))
+        assertEquals("בלי התראות", lines(ContactProfile(show = Show.ALERT))[2])
         assertEquals(listOf("בלי תזכורות", "בלי התראות: הסיכומים מחכים בדף הזה"), lines(ContactProfile(show = Show.SUMMARIES)).drop(1))
         assertEquals("בלי התראות, כמו שהוגדר", lines(ContactProfile(remind = "בלי התראות"))[2])
         assertEquals("בלי התראות על משימות ואירועים חדשים (כבוי בהגדרות)", lines(ContactProfile(), notify = false)[2])

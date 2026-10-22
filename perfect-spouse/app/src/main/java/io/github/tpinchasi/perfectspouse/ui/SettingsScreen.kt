@@ -263,7 +263,7 @@ fun SettingsScreen() {
             }
             ListItem(
                 headlineContent = { Text("להודיע על משימות ואירועים חדשים") },
-                supportingContent = { Text("משימה או אירוע חדשים בשבילך, שינוי באחד מהם, או גיליון להירשם בו. על סיכומים לא מודיעים: הם מחכים בדף של האדם. התזכורות עצמן מגיעות תמיד בזמן.") },
+                supportingContent = { Text("רק כשנוצרים משימה או אירוע בשבילך (עם מה שהשתנה באותה הזדמנות). על סיכומים, שינויים ומה שביקשת לדעת לא מודיעים: הם מחכים בדף של האדם. התזכורות עצמן מגיעות תמיד בזמן.") },
                 trailingContent = {
                     Switch(settings.notifySummaries, onCheckedChange = { on ->
                         settings = Settings.update(context) { it.copy(notifySummaries = on) }
@@ -376,6 +376,7 @@ fun SettingsScreen() {
     ) {
         scope.launch {
             withContext(Dispatchers.IO) { People.deleteAll(context) }
+            forgetLoaded()
             Jobs.changes.value++
             nav.tell("כל המידע נמחק")
             // Back to first-run setup.

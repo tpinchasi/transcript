@@ -18,7 +18,7 @@ import android.util.Log
 /**
  * Summarizes a WhatsApp contact's new messages once they've gone quiet:
  * every new message restarts the contact's countdown (a job with the same
- * id replaces the last one), so a conversation is summarized once, [QUIET_MS]
+ * id replaces the last one), so a conversation is summarized once, [quietFor]
  * after its last message, with everything since the last summary (the
  * chat's watermark) — voice messages included. A chat that never goes
  * quiet is summarized [MAX_WAIT_MS] after its first new message anyway.
@@ -28,16 +28,22 @@ import android.util.Log
 class ChatSummaryJob : JobService() {
     companion object {
         private const val TAG = "ChatSummaryJob"
-        /** An hour: a conversation with pauses of more than 5 minutes (the
-         *  wait until 14.10.2026) was cut into several summaries. */
-        const val QUIET_MS = 60 * 60_000L
+        /** A group's: half an hour. (An hour for everyone from 14.10.2026, when
+         *  5 minutes had cut a conversation with pauses into several summaries.) */
+        const val GROUP_QUIET_MS = 30 * 60_000L
+        /** A person's: 5 minutes, so what they asked arrives soon (asked for,
+         *  22.10.2026); a conversation with longer pauses is summarized in parts. */
+        const val PERSON_QUIET_MS = 5 * 60_000L
         private const val MAX_WAIT_MS = 3 * 60 * 60_000L
         private const val EXTRA_CHAT = "chat"
 
         private fun id(chat: String) = 100_000 + (chat.hashCode() and 0xFFFFF)
 
+        /** How long `chat` is to be quiet before it's summarized. */
+        fun quietFor(chat: Chat): Long = if (chat.group) GROUP_QUIET_MS else PERSON_QUIET_MS
+
         /** New messages in `chat`: (re)start its countdown. */
-        fun messagesArrived(context: Context, chat: Chat, quietMs: Long = QUIET_MS) {
+        fun messagesArrived(context: Context, chat: Chat, quietMs: Long = quietFor(chat)) {
             val first = chat.unsummarized.firstOrNull()?.time ?: return
             val now = System.currentTimeMillis()
             schedule(context, chat.name, minOf(quietMs, first + MAX_WAIT_MS - now).coerceAtLeast(0))

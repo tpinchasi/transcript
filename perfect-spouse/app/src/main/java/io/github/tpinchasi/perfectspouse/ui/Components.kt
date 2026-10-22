@@ -91,8 +91,21 @@ fun rememberRefresh(): Int {
 
 /** `load` run off the main thread, again whenever `key` changes. */
 @Composable
-fun <T> loaded(key: Any?, initial: T, load: suspend () -> T): State<T> =
-    produceState(initial, key) { value = withContext(Dispatchers.IO) { load() } }
+fun <T> loaded(key: Any?, initial: T, cache: String? = null, load: suspend () -> T): State<T> {
+    // A tab opened again: what it showed last, at once, while it's read anew
+    // (it was blank for seconds on every switch, 22.10.2026).
+    @Suppress("UNCHECKED_CAST")
+    val start = cache?.let { lastLoaded[it] as T? } ?: initial
+    return produceState(start, key) {
+        value = withContext(Dispatchers.IO) { load() }.also { v -> if (cache != null && v != null) lastLoaded[cache] = v }
+    }
+}
+
+/** What each tab showed last (loaded's `cache`), by its name. */
+private val lastLoaded = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+/** Everything deleted: no tab shows what it had. */
+fun forgetLoaded() = lastLoaded.clear()
 
 /** A section's title: small and grey (the designer's, 17.10.2026), with an action beside it. */
 @Composable

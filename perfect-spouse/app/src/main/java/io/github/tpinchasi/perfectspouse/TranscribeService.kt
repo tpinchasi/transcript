@@ -145,9 +145,8 @@ class TranscribeService : Service() {
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_DONE, "משימות ואירועים חדשים", NotificationManager.IMPORTANCE_DEFAULT),
             )
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ALERT, "מה שביקשת לדעת", NotificationManager.IMPORTANCE_HIGH),
-            )
+            // Alerts went (22.10.2026): only tasks and events created, and reminders, are notified.
+            nm.deleteNotificationChannel(CHANNEL_ALERT)
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_HEALTH, "הרשאות והגדרות חסרות", NotificationManager.IMPORTANCE_DEFAULT),
             )
@@ -747,9 +746,11 @@ class TranscribeService : Service() {
     }
 
     /**
-     * "רק התראה על מה שחשוב לי" (Watch): instead of a summary, every message
-     * about what the user asked to know; notified only if there are some.
-     * No reminders, events or details.
+     * "רק מה שביקשתי לדעת" (Watch): instead of a summary, every message about
+     * what the user asked to know, on their page. No reminders, events or
+     * details, and no notification: only tasks and events created are
+     * notified, and reminders (22.10.2026: an alert on "הבית, הילדים, קניות
+     * ותוכניות משותפות" was a summary by another name).
      */
     private fun watchChat(chat: Chat, messages: List<ChatMessage>, profile: ContactProfile, modelFile: java.io.File, settings: Settings, progress: (String, Float) -> Unit) {
         val (_, lines) = Chats.summaryInput(chat, messages, true, profile.about, emptyList(), MyVoice.load(this).name)
@@ -764,29 +765,8 @@ class TranscribeService : Service() {
             emptyList(),
         )
         Log.i(TAG, "watched ${messages.size} messages: ${found.size} found")
-        if (found.isNotEmpty()) notifyAlert(chat.name, found)
     }
 
-    /** What the user asked to know about came up (Watch): the messages, as a notification that stands out. */
-    private fun notifyAlert(chat: String, found: List<String>) {
-        val intent = Intent(this, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .putExtra(MainActivity.EXTRA_CHAT, chat)
-            .putExtra(MainActivity.EXTRA_SUMMARY, true)
-        val open = PendingIntent.getActivity(this, chat.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = Notification.Builder(this, CHANNEL_ALERT)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setColor(getColor(R.color.launcher_bg))
-            .setContentTitle("מה שביקשת לדעת · " + Dates.bidi(chat))
-            .setContentText(found.first())
-            .setStyle(Notification.BigTextStyle().bigText(found.joinToString("\n")))
-            .setAutoCancel(true)
-            .setContentIntent(open)
-            .build()
-        getSystemService(NotificationManager::class.java).notify(4_000_000 + (chat.hashCode() and 0xFFFF), n)
-    }
-
-    /** What's being done, in "מה קורה עכשיו" (not in the notification: workingNotification). */
     private fun progressForChat(chat: String?, work: Jobs.Work): (String, Float) -> Unit = { stage, fraction ->
         Jobs.running.value = Jobs.Running(Jobs.CHAT, chat ?: "", stage, fraction, chat = chat ?: "", work = work)
     }
@@ -822,12 +802,14 @@ class TranscribeService : Service() {
         val changed = changedLines(changes) + listOfNotNull(Shopping.line(Shopping.addedFrom(this, chat, summary.from, summary.to))) +
             Lists.lines(Lists.addedFrom(this, chat, summary.from, summary.to)) + signUp
         val profile = Profiles.load(this, chat)
-        // An alert is notified on its own (watchChat); "בלי התראות": none.
+        // "רק מה שביקשתי לדעת" creates nothing (watchChat); "בלי התראות": none.
         if (profile.show == ContactProfile.Show.ALERT || Watch.saysNoNotifications(profile.remind)) return
-        // Only what brought (or changed) a task or an event, or a sheet to sign up
-        // in, whatever was chosen: a summary with nothing to do was "simply
-        // annoying" (18.10.2026). It's on their page and in "מה חדש".
-        if (fromThis.isEmpty() && changed.isEmpty()) return
+        // Only a task or an event created, whatever was chosen: a summary with
+        // nothing to do was "simply annoying" (18.10.2026); and only that, not
+        // a change or a sheet by itself (22.10.2026: "only notifications about
+        // created events, and about events and tasks scheduled to now"). The
+        // rest is on their page and in "מה חדש".
+        if (fromThis.isEmpty()) return
         val sms = those.all { it.sms }
         val id = 2_000_000 + (chat.hashCode() and 0xFFFF)
         val fromSummary = c.tasks.filter { it.source.isEmpty() && it.from >= summary.from && it.to <= summary.to }
@@ -857,7 +839,7 @@ class TranscribeService : Service() {
     private fun notifyServiceDone(
         chat: String, added: List<ChatTask>, all: List<ChatTask>, open: PendingIntent, changed: List<String> = emptyList(), email: Boolean = false,
     ) {
-        if (added.isEmpty() && changed.isEmpty()) return
+        if (added.isEmpty()) return
         fun line(t: ChatTask) = itemLine(t, all)
         val first = added.sortedBy { if (it.event) 0 else 1 }.firstOrNull()
         val text = Dates.bidi(chat) + if (email) " · במייל" else " · ב-SMS"
@@ -1008,13 +990,10 @@ class TranscribeService : Service() {
         // on 14.10.2026) is in "מה חדש" and on their page — "רק סיכומים"
         // too, since 18.10.2026, as with messages.
         val profile = Profiles.load(this, person)
-        // "רק התראה על מה שחשוב לי": only when the call said something about it.
-        if (profile.show == ContactProfile.Show.ALERT) {
-            Watch.found(summary.text).takeIf { it.isNotEmpty() }?.let { notifyAlert(person, it) }
-            return
-        }
+        // "רק מה שביקשתי לדעת": what the call said about it is on their page; nothing is created, so nothing notified.
+        if (profile.show == ContactProfile.Show.ALERT) return
         if (Watch.saysNoNotifications(profile.remind)) return
-        if (mine.isEmpty() && changed.isEmpty()) return
+        if (mine.isEmpty()) return
         val id = recording.id.toInt() + 1000
         val all = Chats.load(this, person)?.tasks.orEmpty()
         val fromCall = all.filter { it.source == source }
@@ -1072,12 +1051,13 @@ class TranscribeService : Service() {
         actions: List<Notification.Action> = emptyList(),
     ) {
         if (!Settings.load(this).notifySummaries) return
-        if (items.isEmpty() && extra.isEmpty()) return
+        // Created ones only: `extra` is said with them, never alone.
+        if (items.isEmpty()) return
         val sorted = items.sortedBy { if (it.event) 0 else 1 }
         val title = when {
             sorted.size == 1 -> (if (sorted[0].event) "אירוע חדש: " else "משימה חדשה: ") + itemLine(sorted[0], all).lineSequence().first()
             // "אירוע חדש ומשימה חדשה": "2 משימות ואירועים חדשים" for one of each read as two of each.
-            sorted.size > 1 -> {
+            else -> {
                 val events = sorted.count { it.event }
                 val e = Dates.plural(events, "אירוע חדש", "2 אירועים חדשים", "{n} אירועים חדשים")
                 val t = Dates.plural(sorted.size - events, "משימה חדשה", "2 משימות חדשות", "{n} משימות חדשות")
@@ -1087,10 +1067,9 @@ class TranscribeService : Service() {
                     else -> e + (if (t.first().isDigit()) " ו-" else " ו") + t
                 }
             }
-            else -> extra.first()
         }
         val lines = (if (sorted.size == 1) itemLine(sorted[0], all).lines().drop(1) else sorted.map { "• " + itemLine(it, all, "\n    ◦ ") }) +
-            (if (sorted.isEmpty()) extra.drop(1) else extra) + from
+            extra + from
         val n = Notification.Builder(this, CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(getColor(R.color.launcher_bg))

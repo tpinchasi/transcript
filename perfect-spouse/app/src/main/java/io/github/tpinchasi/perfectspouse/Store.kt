@@ -31,9 +31,12 @@ object Store {
 
     /** Null if there's no transcript — or an unreadable one (e.g. cut short by
      *  a crash), which is then treated as not transcribed rather than crashing. */
-    fun load(context: Context, name: String): Transcript? {
-        val f = json(context, name).takeIf { it.exists() } ?: return null
-        return try {
+    fun load(context: Context, name: String): Transcript? = parsed.get(json(context, name))
+
+    /** Parsed once while unchanged (ParsedFiles): אירועים reads every call's. */
+    private val parsed = ParsedFiles { f ->
+        if (!f.exists()) null
+        else try {
             Transcript.fromJson(JSONObject(f.readText()))
         } catch (e: Exception) {
             Log.w("Store", "unreadable transcript ${f.name}", e)
@@ -51,6 +54,7 @@ object Store {
             out.fd.sync()
         }
         tmp.renameTo(json(context, r))
+        parsed.forget(json(context, r))
         error(context, r).delete()
         attempts(context, r).delete()
         if (t.summary != null) summaryError(context, r.fileName).delete()

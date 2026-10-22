@@ -151,6 +151,7 @@ fun CallScreen(fileName: String) {
     val queue by Jobs.queue.collectAsState()
     var menu by remember { mutableStateOf(false) }
     var confirmResummarize by remember { mutableStateOf(false) }
+    var confirmRetranscribe by remember { mutableStateOf(false) }
     var askWhole by remember { mutableStateOf(false) }
     var full by rememberSaveable { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Int?>(null) }
@@ -203,6 +204,8 @@ fun CallScreen(fileName: String) {
                                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
                             })
                             if (onPhone && !busy && !preparing) DropdownMenuItem(text = { Text("לסכם מחדש") }, onClick = { menu = false; confirmResummarize = true })
+                            // All of it again, speakers too: a call transcribed before a fix (one heard as one speaker, 22.10.2026).
+                            if (onPhone && !busy && !preparing) DropdownMenuItem(text = { Text("לתמלל מחדש") }, onClick = { menu = false; confirmRetranscribe = true })
                         }
                     }
                 },
@@ -327,6 +330,10 @@ fun CallScreen(fileName: String) {
         }
     }
 
+    if (confirmRetranscribe) ConfirmDialog(
+        "לתמלל מחדש?", "נתמלל את כל השיחה שוב, נזהה מי אמר מה ונסכם מחדש. התזכורות הפתוחות מהשיחה הזו יוחלפו.", "לתמלל מחדש",
+        onDismiss = { confirmRetranscribe = false },
+    ) { TranscribeService.enqueue(context, listOf(id), whole = true) }
     if (confirmResummarize) ConfirmDialog(
         "לסכם מחדש?", "התזכורות הפתוחות מהשיחה הזו יוחלפו.", "לסכם מחדש", onDismiss = { confirmResummarize = false },
     ) { TranscribeService.summarize(context, listOf(id)) }

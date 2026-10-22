@@ -430,9 +430,12 @@ object Chats {
     fun all(context: Context): List<Chat> =
         dir(context).listFiles { f -> f.name.endsWith(".json") }?.mapNotNull(::read) ?: emptyList()
 
-    private fun read(f: File): Chat? {
-        if (!f.exists()) return null
-        return try {
+    private fun read(f: File): Chat? = parsed.get(f)
+
+    /** Parsed once while unchanged (ParsedFiles): every tab reads them all. */
+    private val parsed = ParsedFiles { f ->
+        if (!f.exists()) null
+        else try {
             Chat.fromJson(JSONObject(f.readText()))
         } catch (e: Exception) {
             Log.w(TAG, "unreadable chat ${runCatching { URLDecoder.decode(f.name, "UTF-8") }.getOrDefault(f.name)}", e)
@@ -449,6 +452,7 @@ object Chats {
             out.fd.sync()
         }
         tmp.renameTo(f)
+        parsed.forget(f)
     }
 
     @Synchronized

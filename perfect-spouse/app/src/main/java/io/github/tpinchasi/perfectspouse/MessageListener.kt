@@ -167,7 +167,7 @@ class MessageListener : NotificationListenerService() {
         if (added.isEmpty()) return
         Jobs.changes.value++
         val name = person ?: title
-        Chats.load(this, name)?.let { ChatSummaryJob.messagesArrived(this, it, if (service) SERVICE_QUIET_MS else ChatSummaryJob.QUIET_MS) }
+        Chats.load(this, name)?.let { ChatSummaryJob.messagesArrived(this, it, if (service) SERVICE_QUIET_MS else ChatSummaryJob.quietFor(it)) }
     }
 
     /**
@@ -200,7 +200,7 @@ class MessageListener : NotificationListenerService() {
         if (added.isEmpty()) return
         Jobs.changes.value++
         val name = person ?: mail.sender
-        Chats.load(this, name)?.let { ChatSummaryJob.messagesArrived(this, it, if (person == null) SERVICE_QUIET_MS else ChatSummaryJob.QUIET_MS) }
+        Chats.load(this, name)?.let { ChatSummaryJob.messagesArrived(this, it, if (person == null) SERVICE_QUIET_MS else ChatSummaryJob.quietFor(it)) }
     }
 
     private fun handle(sbn: StatusBarNotification) {

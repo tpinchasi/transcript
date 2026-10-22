@@ -80,7 +80,7 @@ fun PeopleScreen(padding: PaddingValues) {
     var adding by remember { mutableStateOf(false) }
     /** Just added from the suggestions: on to who they are, and what was said before. */
     var added by remember { mutableStateOf<String?>(null) }
-    val rows by loaded(refresh, Triple(emptyList<PersonRow>(), emptyList<PersonRow>(), emptyList<PersonRow>())) {
+    val rows by loaded(refresh, Triple(emptyList<PersonRow>(), emptyList<PersonRow>(), emptyList<PersonRow>()), cache = "people") {
         val s = Settings.load(context)
         val owner = MyVoice.load(context).name
         val last = People.lastActivity(context, s)
@@ -105,7 +105,7 @@ fun PeopleScreen(padding: PaddingValues) {
         )
     }
     var showUnfollowed by remember { mutableStateOf(false) }
-    val suggestions by loaded(refresh, emptyList<Pair<String, Int>>()) { People.frequentCallers(context, Settings.load(context), days = 7).take(3) }
+    val suggestions by loaded(refresh, emptyList<Pair<String, Int>>(), cache = "people:suggestions") { People.frequentCallers(context, Settings.load(context), days = 7).take(3) }
 
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp)) {
         item { TabHeader("אנשי קשר", onSettings = null, extra = { Box(Modifier.spot("people:add")) { Pill("להוסיף", { adding = true }, Icons.Default.Add) } }) }

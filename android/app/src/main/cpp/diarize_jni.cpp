@@ -53,9 +53,12 @@ Java_io_github_tpinchasi_calltranscripts_Diarizer_nativeDiarize(
     const char *embedding = env->GetStringUTFChars(jembedding, nullptr);
     SherpaOnnxOfflineSpeakerDiarizationConfig config{};
     config.segmentation.pyannote.model = segmentation;
-    // 0.25 instead of the default 0.1: 2.4x faster, and 96% of frames got
-    // the same speaker on a test call.
-    config.segmentation.pyannote.window_shift_ratio = 0.25f;
+    // sherpa's default (as the desktop app): 0.25 was 2.4x faster, with 96%
+    // of a test call's frames given the same speaker, but on a call of short
+    // turns it heard one: a 42-second call's other side came out as two
+    // overlaps, and the whole call as one speaker (22.10.2026). At 0.1 its
+    // turns alternate (0.15 too).
+    config.segmentation.pyannote.window_shift_ratio = 0.1f;
     config.segmentation.num_threads = threads;
     config.segmentation.provider = "cpu";
     config.embedding.model = embedding;
