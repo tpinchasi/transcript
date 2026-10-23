@@ -69,8 +69,8 @@ object Sharing {
     ) {
         val closed: Boolean get() = closedAt > 0
 
-        /** The scopes its sync needs: the owner shares the sheet (Drive), the others only read and write it. */
-        val scopes: List<String> get() = if (owner) GoogleAccess.SHARING else listOf(GoogleSheets.SCOPE)
+        /** The scopes its sync needs: Drive's per-file one, for the sheet the owner's app made and the others picked. */
+        val scopes: List<String> get() = GoogleAccess.SHARING
     }
 
     // ---- Groups, kept on the phone.
@@ -406,6 +406,8 @@ object Sharing {
                 Log.w(TAG, "${g.name}: not allowed", e)
                 // The sheet gone, or the user out of it; else Google's reason (Drive off, no Drive permission).
                 val m = e.message.orEmpty()
+                // The per-file permission didn't cover it (or lapsed): "לאשר שוב" on the group's page shows Google's picker.
+                GoogleAccess.ungrant(context, g.id)
                 // A member's sheet deleted for good (its owner's trash emptied): the group is over.
                 if (!g.owner && m.contains("not found", ignoreCase = true)) { closedHere(context, g, ""); continue }
                 update(context, g.id) { it.copy(error = if (m.contains("not found", ignoreCase = true) || m.contains("permission", ignoreCase = true)) "אין גישה לגיליון של הקבוצה (אולי נמחק, או שהוצאת ממנה)" else reason(e)) }
@@ -460,6 +462,8 @@ object Sharing {
         val email = GoogleAccess.account(context).orEmpty()
         val me = SharedSheets.Member(email, MyVoice.load(context).name, System.currentTimeMillis())
         val id = SharedSheets.create(token, name.trim(), me)
+        // Made by the app: Drive's per-file permission covers it without picking.
+        GoogleAccess.grant(context, id)
         val g = Group(id, name.trim(), owner = true, rule = rule.trim(), members = listOf(me))
         add(context, g)
         SharingJob.schedule(context)
@@ -513,6 +517,7 @@ object Sharing {
         val email = GoogleAccess.account(context).orEmpty()
         val name = runCatching { SharedSheets.title(token, invite.id) }.getOrDefault(invite.name).ifBlank { "שיתוף" }
         SharedSheets.join(token, invite.id, SharedSheets.Member(email, MyVoice.load(context).name, System.currentTimeMillis()))
+        GoogleAccess.grant(context, invite.id)
         val g = Group(invite.id, name, owner = false)
         add(context, g)
         SharingJob.schedule(context)

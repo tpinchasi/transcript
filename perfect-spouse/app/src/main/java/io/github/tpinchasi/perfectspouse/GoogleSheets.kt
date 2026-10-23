@@ -14,11 +14,10 @@ import java.net.URLEncoder
  * see it holds the name — two parents taking the same turn at once can't
  * both have it, and the second is told. Nothing else is written or deleted;
  * "לבטל" clears only a cell still holding what was written. Straight to
- * Google's Sheets service from the phone. (18.10.2026)
+ * Google's Sheets service from the phone, with Drive's per-file permission
+ * for that sheet (GoogleAccess.pick). (18.10.2026)
  */
 object GoogleSheets {
-    /** Google's permission to see and edit the user's sheets: there's none for one sheet. */
-    const val SCOPE = "https://www.googleapis.com/auth/spreadsheets"
     private const val API = "https://sheets.googleapis.com/v4/spreadsheets"
 
     /** The token is no longer good: get another (GoogleAccess) and try again. */

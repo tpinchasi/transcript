@@ -292,8 +292,8 @@ fun SettingsScreen() {
                     headlineContent = { Text("רישום בגיליונות של Google") },
                     supportingContent = {
                         Text(
-                            "מחובר: ${io.github.tpinchasi.perfectspouse.Dates.bidi(account)}. האפליקציה כותבת בגיליון רק כשלוחצים ״לרשום״ על תאריך, " +
-                                "ורק בתא ריק. ״לנתק״ מבטל את האישור גם אצל Google.",
+                            "מחובר: ${io.github.tpinchasi.perfectspouse.Dates.bidi(account)}. הגישה היא רק לגיליונות שבחרת במסך של Google; " +
+                                "האפליקציה כותבת רק כשלוחצים ״לרשום״, ורק בתא ריק. ״לנתק״ מבטל את האישור גם אצל Google.",
                         )
                     },
                     trailingContent = {

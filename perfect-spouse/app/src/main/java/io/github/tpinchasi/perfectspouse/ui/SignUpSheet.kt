@@ -183,22 +183,35 @@ fun SignUpSheet(chat: String, message: ChatMessage, onDone: () -> Unit) {
                     if (fresh != null && !r.hasResolution()) return write(fresh, again = false)
                     problem = "Google ביקש אישור מחדש. אפשר ללחוץ שוב על ״לרשום״."
                 }
-                e is GoogleSheets.NotAllowed ->
-                    problem = "Google לא מאפשר ל${account?.let { "חשבון $it" } ?: "חשבון שלך"} לערוך את הגיליון הזה. אפשר לפתוח אותו ולכתוב בעצמך."
+                e is GoogleSheets.NotAllowed -> {
+                    // The per-file permission doesn't cover this sheet (any more): Google's picker again on the next "לרשום".
+                    GoogleAccess.ungrant(context, id)
+                    problem = "Google לא מאפשר ל${account?.let { "חשבון $it" } ?: "חשבון שלך"} לערוך את הגיליון הזה. " +
+                        "אפשר ללחוץ שוב על ״לרשום״ ולבחור את הגיליון במסך של Google, או לפתוח אותו ולכתוב בעצמך."
+                }
                 else -> problem = "לא הצלחנו לכתוב בגיליון (אין אינטרנט?)."
             }
         }
         busy = false
     }
 
-    // Google's screens, the first time (and every 7 days while the app is in testing).
+    /** The sheet being picked on Google's screen (GoogleAccess.pick): the first time with this sheet. */
+    var pickingId by remember { mutableStateOf<String?>(null) }
+
+    // Google's screens: the first time with this sheet, its picker showing the sheet to pick (that's what
+    // lets the app write in it); later, only if the permission lapsed (the 7 days of testing).
     val asked = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         val result = runCatching { GoogleAccess.fromIntent(context, r.data) }.getOrNull()
         val token = result?.accessToken
+        val wanted = pickingId
         if (result == null || token == null) {
             busy = false
             problem = "בלי אישור של Google אי אפשר לרשום מכאן. אפשר לפתוח את הגיליון ולכתוב בעצמך."
+        } else if (wanted != null && wanted !in GoogleAccess.picked(result)) {
+            busy = false
+            problem = "הגיליון לא נבחר במסך של Google, אז אי אפשר לכתוב בו מכאן. אפשר לנסות שוב, או לפתוח אותו ולכתוב בעצמך."
         } else {
+            if (wanted != null) GoogleAccess.grant(context, wanted)
             GoogleAccess.given(context, result)
             scope.launch { write(token) }
         }
@@ -208,7 +221,9 @@ fun SignUpSheet(chat: String, message: ChatMessage, onDone: () -> Unit) {
         busy = true
         problem = null
         scope.launch {
-            val r = runCatching { GoogleAccess.authorize(context) }.getOrElse { e ->
+            val id = GoogleSheets.id(url)
+            pickingId = id?.takeIf { !GoogleAccess.granted(context, it) }
+            val r = runCatching { pickingId?.let { GoogleAccess.pick(context, it) } ?: GoogleAccess.authorize(context) }.getOrElse { e ->
                 busy = false
                 problem = "לא הצלחנו לקבל אישור מ-Google" + ((e as? ApiException)?.statusCode?.let { " ($it)" } ?: "") +
                     ". אפשר לפתוח את הגיליון ולכתוב בעצמך."
@@ -303,7 +318,7 @@ fun SignUpSheet(chat: String, message: ChatMessage, onDone: () -> Unit) {
                     }
                     SmallNote(
                         account?.let { "נרשם מחשבון Google ‏${Dates.bidi(it)}." }
-                            ?: "בפעם הראשונה, Google ישאל אם לאפשר לאפליקציה לערוך גיליונות. היא כותבת רק כשלוחצים ״לרשום״, ורק בתא ריק.",
+                            ?: "בפעם הראשונה בכל גיליון, Google יבקש לאשר גישה לגיליון הזה בלבד: בוחרים אותו במסך של Google. האפליקציה כותבת רק כשלוחצים ״לרשום״, ורק בתא ריק.",
                     )
                 }
             }

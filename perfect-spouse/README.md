@@ -940,8 +940,11 @@ to a party, roles — can be signed up in from the app (`SignUps.kt`,
   date, what the user already has that day; what will be written (the
   child's name with the family name, in a group about one child; else the
   user's), editable; where it goes.
-- **"לרשום"** asks Google for the permission the first time (`GoogleAccess`,
-  Google Play services: the token stays on the phone). The cell is read,
+- **"לרשום"** asks Google for the permission the first time with each sheet
+  (`GoogleAccess.pick`, Google Play services: Drive's per-file scope, and
+  Google's own picker showing that sheet for the user to pick — a sheet
+  shared by link and never opened shows up too; the token stays on the
+  phone, and the phone remembers which sheets are covered). The cell is read,
   written only if it's empty, and read back (`GoogleSheets`). Someone faster
   is reported, and the list is read again. A turn on a date becomes an
   event, reminded of the evening before; anything else a task. "לבטל" clears
@@ -1334,9 +1337,11 @@ Asked for (19.10.2026): tasks, events and lists shared between people — a
 partner, the family — kept in step both ways, with no server of ours.
 - **Up to four groups** (`Sharing.MAX_GROUPS`), each a sheet in the owner's
   Google Drive, made by the app (`SharedSheets.create`: tabs "items",
-  "members", and "מה זה" saying what it is). The owner's permission is for
-  the sheets and for the Drive files the app itself creates (`drive.file`,
-  not sensitive); a member's, for the sheets.
+  "members", and "מה זה" saying what it is). Everyone's permission is
+  Drive's per-file one (`drive.file`, not sensitive): the owner's covers the
+  sheet the app created; a member picks the group's sheet on Google's picker
+  when joining (`GoogleAccess.pick`, `rememberGoogleAuth(pickFile)`), which
+  is what lets their app at it.
 - **What's shared:** what the user picks — "לשתף עם…" on a task or an
   event's sheet, the shopping list's share button, a list's menu, or by
   voice ("…ושתף עם הבית", `Sharing.said`) — and what the user accepts of

@@ -77,35 +77,45 @@ import kotlinx.coroutines.withContext
 /**
  * Google's permission for `scopes`, then `onToken` (on the main thread);
  * its screens only when Google asks for them (the first time, a new scope,
- * or the 7 days of testing). `onFail` with why, in the user's words.
+ * or the 7 days of testing). With `pickFile`, a sheet the app didn't make
+ * (a group's, for someone invited): the first time, Google's picker shows
+ * it for the user to pick (GoogleAccess.pick), which is what lets the app
+ * at it. `onFail` with why, in the user's words.
  */
 @Composable
-fun rememberGoogleAuth(scopes: List<String>, onFail: (String) -> Unit, onToken: (String) -> Unit): () -> Unit {
+fun rememberGoogleAuth(scopes: List<String>, onFail: (String) -> Unit, pickFile: String? = null, onToken: (String) -> Unit): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // Google's screen lets each permission be unticked: without Drive's, creating a group failed later, unexplained.
     fun missing(r: com.google.android.gms.auth.api.identity.AuthorizationResult) = scopes.any { it !in r.grantedScopes }
-    val partly = "Google אישר רק חלק. כדי לשתף צריך לאשר גם את Google Drive: לנסות שוב ולסמן את כל האישורים."
+    val partly = "Google אישר רק חלק. כדי לשתף צריך לאשר את Google Drive: לנסות שוב ולסמן את האישור."
+    val notPicked = "הגיליון של הקבוצה לא נבחר במסך של Google. אם הוא לא הופיע שם, החשבון הזה לא הוזמן אליו."
+    var picking by remember { mutableStateOf(false) }
     val asked = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         val result = runCatching { GoogleAccess.fromIntent(context, r.data) }.getOrNull()
         val token = result?.accessToken
         if (result == null || token == null) onFail("בלי אישור של Google אי אפשר לשתף.")
         else if (missing(result)) onFail(partly)
+        else if (picking && pickFile != null && pickFile !in GoogleAccess.picked(result)) onFail(notPicked)
         else {
+            if (picking && pickFile != null) GoogleAccess.grant(context, pickFile)
             GoogleAccess.given(context, result)
             onToken(token)
         }
     }
     return {
         scope.launch {
-            val r = runCatching { GoogleAccess.authorize(context, scopes) }.getOrElse { e ->
+            picking = pickFile != null && !GoogleAccess.granted(context, pickFile)
+            val r = runCatching { if (picking) GoogleAccess.pick(context, pickFile!!) else GoogleAccess.authorize(context, scopes) }.getOrElse { e ->
                 onFail("לא הצלחנו לקבל אישור מ-Google" + ((e as? ApiException)?.statusCode?.let { " ($it)" } ?: "") + ".")
                 return@launch
             }
             val pending = r.pendingIntent
             if (r.hasResolution() && pending != null) asked.launch(IntentSenderRequest.Builder(pending.intentSender).build())
             else if (missing(r)) onFail(partly)
+            else if (picking && pickFile != null && pickFile !in GoogleAccess.picked(r)) onFail(notPicked)
             else {
+                if (picking && pickFile != null) GoogleAccess.grant(context, pickFile)
                 GoogleAccess.given(context, r)
                 r.accessToken?.let(onToken) ?: onFail("Google לא נתן אישור.")
             }
@@ -247,8 +257,8 @@ fun SharingGroupScreen(id: String) {
             nav.tell(if (g.owner) "הקבוצה נמחקה" else "יצאת מהקבוצה")
         }
     }
-    // Google's permission again (it lapsed, or the 7 days of testing), then a sync.
-    val approve = rememberGoogleAuth(g.scopes, onFail = { nav.tell(it) }) {
+    // Google's permission again (it lapsed, or the 7 days of testing), then a sync; a member picks the sheet if it isn't covered.
+    val approve = rememberGoogleAuth(g.scopes, onFail = { nav.tell(it) }, pickFile = if (g.owner) null else g.id) {
         syncing = true
         scope.launch {
             withContext(Dispatchers.IO) { runCatching { Sharing.syncAll(context) } }
@@ -480,7 +490,8 @@ fun JoinSheet(invite: Sharing.Invite, onDismiss: () -> Unit) {
     var notInvited by remember { mutableStateOf<String?>(null) }
     val already = remember { Sharing.group(context, invite.id) != null }
     val full = remember { Sharing.groups(context).size >= Sharing.MAX_GROUPS }
-    val auth = rememberGoogleAuth(listOf(GoogleSheets.SCOPE), onFail = { problem = it; busy = false }) { token ->
+    // The sheet is the owner's: Google's picker shows it (the owner shared it with this account) for the user to pick.
+    val auth = rememberGoogleAuth(GoogleAccess.SHARING, onFail = { problem = it; busy = false }, pickFile = invite.id) { token ->
         scope.launch {
             withContext(Dispatchers.IO) { runCatching { Sharing.join(context, token, invite) } }
                 .onSuccess {

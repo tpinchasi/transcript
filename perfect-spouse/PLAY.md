@@ -471,26 +471,42 @@ before 0.9.15, when the speech model came with the app). A phone with
 the earlier models needs the same free beside them while the new ones
 download; then the old ones are deleted, which frees 6.1 GB.
 
-## Google sign-in (signing up in shared sheets)
+## Google sign-in (signing up in shared sheets, sharing groups)
 
 From 0.9.3, "לרשום" in a shared sheet writes the user's name into it with
-their Google account's permission (`GoogleAccess`, `GoogleSheets`). The
-permission is "see, edit, create and delete all your Google Sheets"
-(`https://www.googleapis.com/auth/spreadsheets`), a *sensitive* scope: Google
-reviews the app, but no paid security assessment is needed.
+their Google account's permission (`GoogleAccess`, `GoogleSheets`); from
+0.9.9, sharing groups keep their sheet in the owner's Drive (`Sharing`,
+`SharedSheets`). Until 0.9.17 the permission asked was "see, edit, create
+and delete all your Google Sheets" (`…/auth/spreadsheets`), a *sensitive*
+scope, and Google's review (23.10.2026) asked for the narrower one instead.
+From 0.9.18 the only scope is Drive's per-file one,
+`https://www.googleapis.com/auth/drive.file` — not sensitive: no scope
+review, no "Google hasn't verified this app" screen, no 100-user cap. It
+covers the files the app makes (a group's sheet) and the files the user picks
+for it on Google's own screen: the Google Picker for Android
+(`GoogleAccess.pick`: Play services' `AuthorizationRequest` with
+`PICKER_OAUTH_TRIGGER` and `PICKER_FILE_IDS`, play-services-auth 21.6+).
+The first "לרשום" in a sheet, or joining a group, shows Google's consent
+screen with that one sheet to pick; picked, the token covers it from then on
+(the phone remembers which, `GoogleAccess.granted`); refused later, the
+picker shows again. A sheet shared "anyone with the link", owned by someone
+else and never opened by the user, does show up there (tried on the S25,
+23.10.2026). The Sheets API takes the `drive.file` token.
 
 **Setting it up (once, in the Google Cloud console, with your account):**
 1. https://console.cloud.google.com → project picker → **New project** →
    name: `IFocus` → Create. No billing account is needed.
-2. **APIs & Services → Library** → "Google Sheets API" → **Enable**.
+2. **APIs & Services → Library** → **Enable** "Google Sheets API", "Google
+   Drive API" and "Google Picker API".
 3. **Google Auth Platform** (https://console.cloud.google.com/auth/overview)
    → **Get started**: app name `IFocus`; user support email: yours;
    audience: **External**; contact email: yours → Create.
 4. **Audience → Test users → Add users**: your Gmail, and anyone else who
-   should try it (up to 100). Leave the publishing status on **Testing**.
-5. **Data Access → Add or remove scopes** → find
-   `.../auth/spreadsheets` ("See, edit, create, and delete all your Google
-   Sheets spreadsheets") → tick it → Update → **Save**.
+   should try it (up to 100), while the publishing status is **Testing**.
+5. **Data Access → Add or remove scopes** → `.../auth/drive.file` ("See,
+   edit, create and delete only the specific Google Drive files you use with
+   this app") → tick it → Update → **Save**. Nothing else: `spreadsheets`
+   came out on 23.10.2026.
 6. **Clients → Create client → Android**, package name
    `io.github.tpinchasi.perfectspouse`, one client for each signing
    certificate:
@@ -507,85 +523,69 @@ reviews the app, but no paid security assessment is needed.
 Nothing goes back into the app: Google matches an Android client by the
 package name and the certificate.
 
-**Then, to try it** (the code is written, not committed yet; 18.10.2026):
-1. Upload `~/Desktop/PerfectSpouse-Play/test-sign-up.xlsx` to Google
-   Drive, open it with Google Sheets (File → Save as Google Sheets if it
-   opens as Excel), and Share → General access → "Anyone with the link" →
-   **Editor**.
-2. Tell Claude the console is set up: it builds 0.9.3 (versionCode 12) with
-   the sign-up, for Play.
-3. Upload it, install Play's universal APK on the S25, and send the test
-   sheet's link in a WhatsApp chat you follow.
-4. On that chat's page, "להירשם": pick a date on the first tab, and a
-   thing to bring on the second; check your name appears in the sheet, the
-   event and the task in the app, and "לבטל".
+**Trying it:** a sheet owned by *another* account, Share → General access
+→ "Anyone with the link" → **Editor**, its link in a WhatsApp chat the phone
+follows; on that person's page, "לסכם מחדש → היום" reads the link; then
+"להירשם" → a row → "לרשום": Google's screen with the sheet to pick → the
+name in the sheet → "לבטל". For groups: two phones, two accounts; the one
+joining gets the picker with the group's sheet. The calltest AVD's Play
+services (mid-2024) is older than the picker flow: try on a phone, from a
+Play upload (PLAY.md: "A new version").
 
-**While it's in Testing:**
-- Only the listed test users can give the permission. Anyone else is
-  blocked on Google's screen; the app then offers opening the sheet with the
-  name copied.
-- Google says the app isn't verified (Advanced → continue).
-- The permission lasts 7 days, then Google asks again.
-
-**For sharing groups (0.9.9), in the same Cloud project:**
-1. **APIs & Services → Library** → "Google Drive API" → **Enable**.
-2. **Google Auth Platform → Data Access → Add or remove scopes** →
-   `.../auth/drive.file` ("See, edit, create and delete only the specific
-   Google Drive files you use with this app") → Update → **Save**. It's not
-   sensitive: no review of its own.
-3. Nothing in the app to change. To try it: two phones, two Google accounts
-   (test users while in Testing), both on 0.9.9.
-
-**Data safety for sharing:** what the user shares goes to their own Google
-Drive and to the members they invite, at their direction; nothing reaches
-us. Play counts a transfer the user starts, to people they choose, as not
-"shared"; the answers can stay.
-
-**For everyone: Google's review** (writing in a sheet worked on the S25 in
-Testing, 18.10.2026). The app's site is https://tpinchasi.github.io/ (repo
-`tpinchasi/tpinchasi.github.io`, GitHub Pages; `privacy.html` and
-`terms.html` are made from PRIVACY.md and TERMS.md by its `tools/pages.py`;
-the policy's copy in tpinchasi/general is kept the same). Steps:
-1. **Search Console** (https://search.google.com/search-console), with the
-   account that owns the Cloud project: Add property → **URL prefix** →
-   `https://tpinchasi.github.io/` → HTML file → the `google….html` file goes
-   into the site's repo, pushed → Verify.
-2. **Google Auth Platform → Branding:** app name `IFocus`; logo
-   `graphics/google-logo-120.png`; home page `https://tpinchasi.github.io/`;
-   privacy policy `https://tpinchasi.github.io/privacy.html`; terms of
-   service `https://tpinchasi.github.io/terms.html` (from TERMS.md); authorized
-   domain `tpinchasi.github.io` (github.io is a public suffix, so it counts as
-   its own domain; if the console won't take it, a domain of your own pointed
-   at the same site); developer contact → Save → **Verify branding** →
-   **Publish branding**.
-3. **Play Console:** the privacy policy URL and the listing's website to the
-   new ones, and the listing's name to IFocus, so the names match.
-4. **Audience → Publish app:** out of Testing. Until Google approves, people
-   see "Google hasn't verified this app", and only 100 new users can give the
-   permission; but it no longer expires every 7 days, and nobody needs to be
-   on the test list.
-5. **Verification Center → data access:** the `spreadsheets` scope; links:
-   the home page, the privacy policy, the Play listing; the justification
-   (draft below); the video (unlisted on YouTube): a sheet link in a WhatsApp
-   chat → "להירשם" → a row → "לרשום" → Google's consent screen in English
-   (the phone's language switched for it) showing "IFocus" → the name in the
-   sheet → "לבטל". English captions over the Hebrew screens.
-6. Answer Google's emails (to the support and developer contact addresses);
-   the review waits for the answers. Google says 3–5 business days.
-
-Justification (draft): *IFocus lets a user sign up in a shared Google Sheet
-(a class carpool or potluck list) that arrives as a link in a chat. On the
-user's tap, it writes the text they approved into one empty cell they chose,
-reads it back to confirm, and can undo it. The sheet belongs to someone else
-and isn't created or opened through the app, so `drive.file` doesn't cover
-it (Android apps have no Google Picker to grant one file), and
-`spreadsheets.readonly` can't write. The app reads only that cell, keeps
-nothing, and has no server: the request goes from the phone to the Sheets
-API.*
+**While it's in Testing:** only the listed test users can give the
+permission (anyone else is blocked on Google's screen; the app then offers
+opening the sheet with the name copied), and it lasts 7 days, then Google
+asks again. **Audience → Publish app** ends both.
 
 **Data safety:** the sheet's cells go from the phone to Google, the user's
-own data to its own place, on the user's tap; nothing reaches us. The
-answers above can stay.
+own data to its own place, on the user's tap; what the user shares with a
+group goes to their own Drive and to the members they invite, at their
+direction. Nothing reaches us. Play counts a transfer the user starts, to
+people they choose, as not "shared"; the answers can stay.
+
+**Google's review — where it stands (23.10.2026).** The app's site is
+https://tpinchasi.github.io/ (repo `tpinchasi/tpinchasi.github.io`, GitHub
+Pages; `privacy.html` and `terms.html` are made from PRIVACY.md and TERMS.md
+by its `tools/pages.py`; the policy's copy in tpinchasi/general is kept the
+same). Branding and the `spreadsheets` scope were submitted on 18–21.10.2026
+with a demo video (`~/Desktop/PerfectSpouse-Play/ifocus-sheets-scope-demo.mp4`,
+no longer needed). Google's answer, 23.10.2026: (1) the home page and privacy
+policy must be on a domain we own — github.io counts as third-party hosting;
+(2) use `drive.file` with the Picker instead of `spreadsheets` ("UI
+preferences or client library limitations alone are not valid policy
+exceptions"). (2) is done in 0.9.18. What's left:
+1. **Cloud console → Data Access:** remove `.../auth/spreadsheets`; keep
+   `drive.file`. (Google: don't remove *approved* scopes — none were.)
+2. **A domain of our own:** GitHub Pages → Settings → Custom domain (a
+   `CNAME` file in the site's repo; at the registrar, `A` records to GitHub
+   Pages' IPs, or a `CNAME` to `tpinchasi.github.io` for `www`), Enforce
+   HTTPS; Search Console → **Domain** property (a DNS `TXT` record);
+   **Branding** → home page, privacy policy, terms and the authorized domain
+   on it → Verify → Publish; Play Console's privacy URL and website; the
+   app's `Sharing.JOIN_URL`, the manifest's App Links host and
+   `.well-known/assetlinks.json` on the new domain (github.io redirects the
+   old links).
+3. **Reply to Google's email**, after 1 and 2:
+
+   > Confirming narrower scopes.
+   >
+   > IFocus now requests only https://www.googleapis.com/auth/drive.file.
+   > The https://www.googleapis.com/auth/spreadsheets scope has been removed
+   > from the application code and from the Cloud Console project; it was
+   > never approved. The app uses the Google Picker flow for Android
+   > (PICKER_OAUTH_TRIGGER with PICKER_FILE_IDS) so the user grants access to
+   > the one spreadsheet they are signing up in, or the one sheet of a
+   > sharing group they join.
+   >
+   > Domain: the home page and privacy policy have moved to a domain we own
+   > and have verified in Search Console: home page https://<domain>/,
+   > privacy policy https://<domain>/privacy.html, terms of service
+   > https://<domain>/terms.html. The branding in the Cloud Console has been
+   > updated and resubmitted.
+
+4. **Release 0.9.18 or later to everyone**, so new users are asked for
+   `drive.file` only. Those who already gave `spreadsheets` keep working;
+   the app doesn't ask for it again.
 
 ## Tried, and not yet
 

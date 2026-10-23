@@ -15,28 +15,65 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * The user's permission, from their Google account, for the app to edit
- * their sheets (GoogleSheets.SCOPE), asked the first time they sign up for
- * a turn (SignUps), on Google's own screens; held by Google Play services on
- * the phone, which gives a fresh token each time. Nothing goes to us. Until
- * Google has reviewed the app, only the Gmail accounts listed as its testers
- * can give it, and only for 7 days at a time (PLAY.md: "Google sign-in").
+ * The user's permission, from their Google account, for the app to use
+ * Drive's per-file scope ([DRIVE_FILE]): the files the app made itself (a
+ * sharing group's sheet, Sharing), and the files the user picked for it on
+ * Google's own screen ([pick]: a sign-up sheet that came as a link, SignUps;
+ * a group's sheet they were invited to). Nothing else in Drive. Asked on
+ * Google's screens; held by Google Play services on the phone, which gives a
+ * fresh token each time. Nothing goes to us. Until 23.10.2026 the app asked
+ * for all the user's sheets (`spreadsheets`, a sensitive scope); Google's
+ * review asked for this narrower one instead (PLAY.md: "Google sign-in").
  * Which account gave it is kept, to show in Settings with "לנתק".
  */
 object GoogleAccess {
     private fun prefs(context: Context) = context.getSharedPreferences("google", Context.MODE_PRIVATE)
 
-    /** For sharing (Sharing): the sheets, and the Drive files the app makes
-     *  itself (to create a group's sheet and share it), nothing else in Drive. */
+    /** Drive's per-file scope: the files the app makes, and those the user picks for it. */
     const val DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"
-    val SHARING = listOf(GoogleSheets.SCOPE, DRIVE_FILE)
+    val SHARING = listOf(DRIVE_FILE)
 
     /** The account that gave it, if it was given. */
     fun account(context: Context): String? = prefs(context).getString("account", null)
 
     /** Google's answer: a token, or `pendingIntent` for its screens, to show (then `fromIntent`). */
-    suspend fun authorize(context: Context, wanted: List<String> = listOf(GoogleSheets.SCOPE)): AuthorizationResult =
+    suspend fun authorize(context: Context, wanted: List<String> = SHARING): AuthorizationResult =
         Identity.getAuthorizationClient(context).authorize(AuthorizationRequest.builder().setRequestedScopes(wanted.map { Scope(it) }).build()).await()
+
+    /**
+     * Google's file picker, for one file: its screen asks for [DRIVE_FILE]
+     * and shows `fileId` (a sheet the user has access to) for the user to
+     * pick; picked, the token covers that file from then on. Always its
+     * screens (`pendingIntent`), then [fromIntent] and [picked]. A file the
+     * user can't open isn't shown: nothing picked, nothing granted.
+     */
+    suspend fun pick(context: Context, fileId: String): AuthorizationResult =
+        Identity.getAuthorizationClient(context).authorize(
+            AuthorizationRequest.builder()
+                .setRequestedScopes(listOf(Scope(DRIVE_FILE)))
+                .setOptOutIncludingGrantedScopes(true)
+                .setPrompt(AuthorizationRequest.Prompt.CONSENT)
+                .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_OAUTH_TRIGGER, "true")
+                .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_FILE_IDS, fileId)
+                .build(),
+        ).await()
+
+    /** The files the user picked on Google's screen ([pick]), as Google reports them. */
+    fun picked(result: AuthorizationResult): List<String> =
+        result.tokenResponseParams?.getString("picked_file_ids").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** Whether `fileId` is covered: the user picked it, or the app made it. */
+    fun granted(context: Context, fileId: String): Boolean = fileId in prefs(context).getStringSet("files", emptySet())!!
+
+    fun grant(context: Context, fileId: String) = files(context) { it + fileId }
+
+    /** Google refused it: the next time, its screen again. */
+    fun ungrant(context: Context, fileId: String) = files(context) { it - fileId }
+
+    private fun files(context: Context, change: (Set<String>) -> Set<String>) {
+        val p = prefs(context)
+        p.edit().putStringSet("files", change(p.getStringSet("files", emptySet())!!)).apply()
+    }
 
     /** After Google's screens: their answer (throws if the user said no or backed out). */
     fun fromIntent(context: Context, data: Intent?): AuthorizationResult =
