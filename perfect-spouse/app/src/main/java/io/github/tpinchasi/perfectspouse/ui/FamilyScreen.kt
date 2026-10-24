@@ -125,7 +125,7 @@ fun FamilyDialog(member: FamilyMember?, group: String? = null, onDone: () -> Uni
     val ok = name.isNotBlank() && name.trim() !in taken
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text(if (member == null) "בן או בת משפחה בלי טלפון" else "לערוך") },
+        title = { Text(if (member == null) "בן או בת משפחה בלי מספר טלפון" else "לערוך") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("שם") }, placeholder = { Text("נועה") })

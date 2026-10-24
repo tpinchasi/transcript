@@ -114,11 +114,13 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
         // Family: what they're called, to find in groups and sheets (Family; the contact's name often isn't it).
         if (!group && kind?.family == true) {
             var names by remember(name) { mutableStateOf(p.nicknames.joinToString(", ")) }
+            // The question above, so that the hint shows in the empty field (a label takes its place there).
+            Text("איך קוראים לאיש הקשר?", style = MaterialTheme.typography.titleSmall)
             OutlinedTextField(
                 names, { text -> names = text; onChange(p.copy(nicknames = text.split(',', '،').map { it.trim() }.filter { it.isNotEmpty() })) },
                 Modifier.fillMaxWidth().spot("person:nicknames"), singleLine = true,
                 // The designer's words (UX review round 2, 24.10.2026: E3); what it's for (groups, sheets) went unsaid.
-                label = { Text("איך קוראים לאיש הקשר?") }, placeholder = { Text("רלוונטי רק אם איש הקשר שמור אצלך בכינוי (ולא בשם שלו)") },
+                placeholder = { Text("רלוונטי רק אם איש הקשר שמור אצלך בכינוי (ולא בשם שלו)", style = MaterialTheme.typography.bodySmall) },
             )
         }
 
