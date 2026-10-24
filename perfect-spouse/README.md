@@ -1566,6 +1566,14 @@ the phone keeps none of the app's own log. Two things since (0.9.23):
   calls (`CutCalls.repairRecent`). Once per call: one that still comes out
   short is offered on אירועים, as a call cut at the limit is; until then it
   isn't.
+- **Finished means it stopped growing** (asked for, 24.10.2026: "when
+  finished, wait 5 secs to see maybe more is coming"): after the call, each
+  recording is finished only once its file has stayed the same size for 5
+  seconds (waited for up to a minute); during it, a recording the media
+  store lists — Samsung's recorder lists one from its first second — isn't
+  finished while it's the only call going on, and with another going on
+  only once its file has stayed the same for 5 seconds
+  (`LiveSession.settled`).
 - **A trail** (`Trail`): what each live call decided — when it began, the
   recording followed, a file that grew with nothing new read from it, the
   media store listing it while the call went on, how long the index took,

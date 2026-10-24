@@ -54,6 +54,12 @@ class LiveSession(
         private const val POLL_MS = 15_000L
         /** How long a finished recording's index is waited for (finishedDurationMs). */
         private const val INDEX_WAIT_MS = 10_000L
+        /** A recording counts as finished once its file has stayed the same
+         *  size this long: more may still come after the call seems over, or
+         *  after the media store lists it (asked for, 24.10.2026). */
+        private const val SETTLE_MS = 5_000L
+        /** At most this long waited for that, after the call. */
+        private const val SETTLE_MAX_MS = 60_000L
         private const val PIECE_SECONDS = 60
         /** During the call: fewer threads, so the phone stays cooler and the
          *  call itself keeps a core or two. Still well ahead of real time. */
@@ -164,6 +170,7 @@ class LiveSession(
             discover(callStartMs)
             for (t in tracks.toList()) {
                 t.endedAt = t.endedAt.takeIf { it > 0 } ?: endedAt
+                settled(t, SETTLE_MAX_MS)
                 finishOrDrop(t, onDone) { finish(t, waitForFinished(t), Device.transcriptionThreads()) }
             }
         } finally {
@@ -185,7 +192,10 @@ class LiveSession(
         for (t in tracks) t.decode(final = false)
 
         // A call that ended (e.g. the one that was waiting): finish it now.
-        tracks.firstOrNull { finished.containsKey(it.name) }?.let { t ->
+        // Listed isn't over, though (Samsung's recorder lists a recording from its first second): not
+        // while it's the only call going on, and only once its file has stayed the same for 5 seconds.
+        tracks.firstOrNull { finished.containsKey(it.name) && (tracks.size > 1 || !callGoingOn()) }?.let { t ->
+            if (!settled(t, SETTLE_MS)) return@let
             trail(
                 "${t.name}: listed by the media store while the call goes on (it says ${finished.getValue(t.name).durationMs} ms; " +
                     "${Trail.s(t.pcm.seconds)} read, the file ${t.file.length()} bytes) — finishing it now",
@@ -326,6 +336,32 @@ class LiveSession(
                 return found.durationMs
             }
             Thread.sleep(1_000)
+        }
+    }
+
+    /** Whether `t`'s file stays the same size for [SETTLE_MS], waited for up
+     *  to `maxMs` (at least that long): more may still be on its way. */
+    private fun settled(t: Track, maxMs: Long): Boolean {
+        val start = SystemClock.elapsedRealtime()
+        var size = t.file.length()
+        var since = start
+        while (true) {
+            Thread.sleep(500)
+            val now = SystemClock.elapsedRealtime()
+            val s = t.file.length()
+            if (s != size) {
+                size = s
+                since = now
+            }
+            if (now - since >= SETTLE_MS) {
+                trail("${t.name}: the file stayed at $size bytes for ${SETTLE_MS / 1000}s (${now - start} ms waited)")
+                return true
+            }
+            if (now - start >= maxOf(maxMs, SETTLE_MS)) {
+                // (During a call it's looked at every round: said only after it.)
+                if (maxMs > SETTLE_MS) trail("${t.name}: still growing (${size} bytes) after ${now - start} ms")
+                return false
+            }
         }
     }
 
