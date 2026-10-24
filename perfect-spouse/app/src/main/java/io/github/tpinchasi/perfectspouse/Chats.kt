@@ -60,8 +60,12 @@ data class MediaNote(
      *  was opened (SignUps); 0 once the user signed up in it here. */
     val free: Int? = null,
     /** Of a linked sign-up sheet, what the user's family is down for already
-     *  (SignUps.Found.mine: "עופרי — שתייה"), when it was opened; null: nothing. */
+     *  (SignUps.Found.mine: "עופרי — שתייה"), as read last; null: nothing. */
     val mine: String? = null,
+    /** "להתעלם" on the offer to sign up: not offered on the person's page (the messages page's button stays). */
+    val ignored: Boolean = false,
+    /** When `free` and `mine` were last read from the sheet (Links.refreshSignUps); 0: when it was opened. */
+    val checked: Long = 0,
 ) {
     val isImage: Boolean get() = kind == "image"
     val isVideo: Boolean get() = kind == "video"
@@ -128,6 +132,8 @@ data class ChatTask(
     /** The messages it came from, as "who: what they wrote" (a picture: what
      *  was read in it), found by their words (Chats.withSources); up to a few. */
     val sources: List<String> = emptyList(),
+    /** Signed up in a sheet by the app, for this (SignUps.Registration.encode: the sheet, the cell, the text). */
+    val signUp: String? = null,
 ) {
     val event: Boolean get() = at != null
 }
@@ -226,6 +232,8 @@ data class Chat(
                             d.speech?.let { put("speech", it) }
                             d.free?.let { put("free", it) }
                             d.mine?.let { put("mine", it) }
+                            if (d.ignored) put("ignored", true)
+                            if (d.checked > 0) put("checked", d.checked)
                         })
                     }
                 })
@@ -268,6 +276,7 @@ data class Chat(
                     if (t.favorite) put("favorite", true)
                     t.why?.let { put("why", it) }
                     if (t.sources.isNotEmpty()) put("sources", JSONArray(t.sources))
+                    t.signUp?.let { put("signUp", it) }
                 })
             }
         })
@@ -305,6 +314,8 @@ data class Chat(
                                 d.getString("kind"), d.str("name"), d.str("source"), d.str("file"), d.str("text"), d.str("error"), d.optString("speech", null),
                                 if (d.has("free")) d.optInt("free") else null,
                                 d.str("mine"),
+                                d.optBoolean("ignored"),
+                                d.optLong("checked"),
                             )
                         },
                         m.optBoolean("sms"),
@@ -345,6 +356,7 @@ data class Chat(
                         t.optBoolean("favorite"),
                         t.str("why"),
                         t.optJSONArray("sources")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
+                        t.str("signUp"),
                     ) to t.has("of")
                 }.filterNot { Chats.isNothing(it.first.what) }.let { all ->
                     val list = all.map { it.first }

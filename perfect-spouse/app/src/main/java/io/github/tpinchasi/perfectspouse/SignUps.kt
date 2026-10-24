@@ -142,7 +142,39 @@ object SignUps {
     }
 
     /** Where `slot` is, as the Sheets service names cells: "'נובמבר'!C9". */
-    fun a1(slot: Slot): String = "'" + slot.tab.replace("'", "''") + "'!" + letters(slot.column) + slot.row
+    fun a1(slot: Slot): String = a1(slot.tab, slot.row, slot.column)
+
+    fun a1(tab: String, row: Int, column: Int): String = "'" + tab.replace("'", "''") + "'!" + letters(column) + row
+
+    /**
+     * Where the app signed the user up (ChatTask.signUp, SignUpSheet): the
+     * sheet, the cell and the text, to find it again. Taken out of the sheet
+     * by hand, the event goes (Links.refreshSignUps); deleting the event, or
+     * changing the turn, clears the cell (ReminderSheet). (24.10.2026)
+     */
+    data class Registration(val sheetId: String, val tab: String, val row: Int, val column: Int, val text: String) {
+        val range: String get() = a1(tab, row, column)
+
+        fun encode(): String = listOf(sheetId, tab, row, column, text).joinToString(SEP)
+
+        companion object {
+            private const val SEP = "\u0001"
+
+            fun decode(s: String?): Registration? = s?.split(SEP)?.takeIf { it.size == 5 }?.let { p ->
+                runCatching { Registration(p[0], p[1], p[2].toInt(), p[3].toInt(), p[4]) }.getOrNull()
+            }
+        }
+    }
+
+    /** Whether `r`'s text is still in the sheet as read now: in its cell, or
+     *  elsewhere on its tab (rows moved; a common name anywhere passes too).
+     *  Null: the tab isn't there any more. */
+    fun stillThere(grids: List<Documents.Grid>, r: Registration): Boolean? {
+        val g = grids.firstOrNull { it.title == r.tab } ?: return null
+        val text = r.text.trim()
+        if (g.rows[r.row]?.get(r.column)?.trim() == text) return true
+        return g.rows.values.any { row -> row.values.any { it.trim() == text } }
+    }
 
     /** 0 → "A", 26 → "AA". */
     internal fun letters(column: Int): String {

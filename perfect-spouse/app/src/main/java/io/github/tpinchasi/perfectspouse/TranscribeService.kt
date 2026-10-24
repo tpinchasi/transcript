@@ -623,6 +623,8 @@ class TranscribeService : Service() {
             Chats.updateMessage(this, name, m) { it.copy(media = note) }
             Jobs.changes.value++
         }
+        // The sign-up sheets linked lately, as they are now: "להירשם" comes and goes with them.
+        chats.forEach { c -> runCatching { Links.refreshSignUps(this, c.name) }.onFailure { Log.w(TAG, "couldn't read the sign-up sheets again", it) } }
     }
 
     /** Pictures and documents: their text, by Gemma's vision part; a video by
@@ -799,7 +801,9 @@ class TranscribeService : Service() {
             return
         }
         // A sign-up sheet in them (a turn, something to bring): there's something to do in it.
-        val sheets = those.filter { m -> m.media?.isLink == true && (m.media.free ?: 0) > 0 && GoogleSheets.id(m.media.source.orEmpty()) != null }
+        val sheets = those.filter { m ->
+            m.media?.isLink == true && (m.media.free ?: 0) > 0 && m.media.mine == null && !m.media.ignored && GoogleSheets.id(m.media.source.orEmpty()) != null
+        }
         val signUp = sheets.map { m ->
             "אפשר להירשם בגיליון ״${m.media?.name ?: "שנשלח"}״: " +
                 Dates.plural(m.media?.free ?: 0, "מקום פנוי אחד", "2 מקומות פנויים", "{n} מקומות פנויים") + (m.media?.mine?.let { ". כבר רשומים: $it" } ?: "")

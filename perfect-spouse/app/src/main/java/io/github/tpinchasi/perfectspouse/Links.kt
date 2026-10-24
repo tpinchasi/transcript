@@ -115,12 +115,66 @@ object Links {
     }
 
     /** A linked sheet's free rows to sign up in (SignUps), and what the
-     *  user's family is down for in it already: shown, and signing up
-     *  offered all the same (a group asking to sign up for more, 21.10.2026). */
+     *  user's family is down for in it already (shown; the offer is hidden
+     *  then, and the messages page's button signs up for more). */
     private fun signUps(context: Context, xlsx: File): Pair<Int, String?> = runCatching {
-        val found = SignUps.find(Documents.grids(xlsx), java.time.LocalDate.now(), names(context))
-        SignUps.rows(found).size to found.mine.takeIf { it.isNotEmpty() }?.joinToString("; ")
+        signUps(context, Documents.grids(xlsx))
     }.getOrDefault(0 to null)
+
+    private fun signUps(context: Context, grids: List<Documents.Grid>): Pair<Int, String?> {
+        val found = SignUps.find(grids, java.time.LocalDate.now(), names(context))
+        return SignUps.rows(found).size to found.mine.takeIf { it.isNotEmpty() }?.joinToString("; ")
+    }
+
+    /** How long a linked sign-up sheet is offered, and kept fresh. */
+    const val SIGN_UP_DAYS = 90L
+    private const val HOUR = 3600_000L
+
+    /**
+     * The sign-up sheets linked in `chat` lately, read again: their free
+     * rows and the family's rows as they are now (MediaNote.free, mine), so
+     * "להירשם" comes and goes with the sheet — signed up by hand, or here and
+     * then taken out, or the dates gone by (asked for, 24.10.2026); and a
+     * turn the app signed the user up for that's no longer in the sheet: its
+     * event goes, and the offer is back. At most once an hour, unless
+     * `force`. Over the network: off the main thread. True if read.
+     */
+    fun refreshSignUps(context: Context, chat: String, force: Boolean = false): Boolean {
+        val c = Chats.load(context, chat) ?: return false
+        val now = System.currentTimeMillis()
+        val registered = c.tasks.mapNotNull { SignUps.Registration.decode(it.signUp)?.sheetId }.toSet()
+        val due = c.messages.filter { m ->
+            val d = m.media
+            val id = d?.source?.let { GoogleSheets.id(it) }
+            d?.isLink == true && id != null && ((d.free ?: 0) > 0 || d.mine != null || id in registered) &&
+                now - m.time < SIGN_UP_DAYS * 24 * HOUR && (force || now - d.checked > HOUR)
+        }
+        if (due.isEmpty()) return false
+        var read = false
+        // One read per sheet, linked in however many messages.
+        for ((id, ms) in due.groupBy { GoogleSheets.id(it.media!!.source!!)!! }) {
+            val (f, _) = runCatching { fetchSheet(context, ms.last().media!!.source!!) }
+                .onFailure { Log.w(TAG, "couldn't read a sign-up sheet again: ${it.message}") }.getOrNull() ?: continue
+            try {
+                val grids = runCatching { Documents.grids(f) }.getOrNull() ?: continue
+                val (free, mine) = signUps(context, grids)
+                for (m in ms) Chats.updateMessage(context, chat, m) { it.copy(media = it.media?.copy(free = free, mine = mine, checked = now)) }
+                // Signed up here, and taken out of the sheet since (by hand): the event goes.
+                for (t in c.tasks) {
+                    val r = SignUps.Registration.decode(t.signUp) ?: continue
+                    if (r.sheetId == id && SignUps.stillThere(grids, r) == false) {
+                        Chats.setTask(context, chat, t, null)
+                        Log.i(TAG, "a sign-up gone from the sheet: ${t.what}")
+                    }
+                }
+                read = true
+            } finally {
+                f.delete()
+            }
+        }
+        if (read) Jobs.changes.value++
+        return read
+    }
 
     /** Whose rows in a sheet are the user's: their name's words, their family's names. */
     fun names(context: Context, family: List<FamilyMember> = Family.all(context)): List<String> =

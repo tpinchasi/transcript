@@ -130,7 +130,7 @@ fun OutlineButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 
 /** Something missing, as a question with its action: "שנתחיל לסכם שיחות? לאפשר". */
 @Composable
-fun QuietLine(text: String, action: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun QuietLine(text: String, action: String, onClick: () -> Unit, modifier: Modifier = Modifier, second: Pair<String, () -> Unit>? = null) {
     Row(
         modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(onClickLabel = action, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
@@ -139,6 +139,14 @@ fun QuietLine(text: String, action: String, onClick: () -> Unit, modifier: Modif
         Spacer(Modifier.width(8.dp))
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(action, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
+        // A quieter second way out ("להתעלם").
+        second?.let { (label, on) ->
+            Spacer(Modifier.width(14.dp))
+            Text(
+                label, Modifier.clickable(onClickLabel = label, onClick = on).padding(vertical = 8.dp),
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

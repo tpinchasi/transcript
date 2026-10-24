@@ -78,12 +78,15 @@ private val undoScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
  * day; what will be written, and where; then, on "לרשום", the user's Google
  * permission (asked the first time, on Google's screens) and the name
  * written, only into an empty cell (GoogleSheets). A turn on a date becomes
- * an event, reminded of the evening before; anything else, a task. Without
- * the permission, the sheet opens with the name copied, to paste.
+ * an event, reminded of the evening before; anything else, a task; either
+ * remembers its cell (ChatTask.signUp). Without the permission, the sheet
+ * opens with the name copied, to paste. With `replacing` (the event of a
+ * turn taken here: "לשנות את הרישום בגיליון"), once the new one is written
+ * the turn before is cleared from the sheet and its event goes.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SignUpSheet(chat: String, message: ChatMessage, onDone: () -> Unit) {
+fun SignUpSheet(chat: String, message: ChatMessage, replacing: ChatTask? = null, onDone: () -> Unit) {
     val context = LocalContext.current
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
@@ -116,36 +119,53 @@ fun SignUpSheet(chat: String, message: ChatMessage, onDone: () -> Unit) {
     val account = remember { GoogleAccess.account(context) }
 
     /** Written: a turn on a date as an event, anything else as a task; the card gone; and "לבטל" for a while. */
-    suspend fun signedUp(slot: SignUps.Slot, written: String) {
+    suspend fun signedUp(slot: SignUps.Slot, written: String, token: String) {
         val title = turns?.title ?: message.media?.name ?: "הגיליון"
         val now = System.currentTimeMillis()
+        val id = GoogleSheets.id(url)!!
+        // Where it went, kept on the event: to clear it from here, or when the sheet loses it (SignUps.Registration).
+        val registration = SignUps.Registration(id, slot.tab, slot.row, slot.column, written).encode()
         val event = slot.date?.atStartOfDay(ZoneId.systemDefault())?.let { at ->
             ChatTask(
                 "", "$title — $written", now, now, id = now * 100, source = Reminders.MANUAL,
                 at = at.toInstant().toEpochMilli(), timed = false,
                 // A turn's day starts early: the evening before.
                 due = at.minusDays(1).withHour(20).toInstant().toEpochMilli(),
+                signUp = registration,
             )
-        } ?: ChatTask("", "$title: ${slot.label}", now, now, id = now * 100, source = Reminders.MANUAL)
-        withContext(Dispatchers.IO) {
+        } ?: ChatTask("", "$title: ${slot.label}", now, now, id = now * 100, source = Reminders.MANUAL, signUp = registration)
+        // A change of turn: the one before goes, here and in the sheet.
+        val old = replacing?.let { SignUps.Registration.decode(it.signUp) }
+        val oldCleared = withContext(Dispatchers.IO) {
             Chats.restoreTask(context, chat, event)
+            // Signed up: not offered again, until the sheet says otherwise (Links.refreshSignUps).
             Chats.updateMessage(context, chat, message) { m ->
-                m.copy(media = m.media?.copy(free = 0, mine = listOfNotNull(m.media.mine, "${written.trim()} — ${slot.label}").joinToString("; ")))
+                m.copy(media = m.media?.copy(
+                    free = maxOf(0, (m.media.free ?: 1) - 1), checked = now,
+                    mine = listOfNotNull(m.media.mine, "${written.trim()} — ${slot.label}").joinToString("; "),
+                ))
             }
+            if (replacing != null) Chats.setTask(context, chat, replacing, null)
+            old?.let { o -> runCatching { GoogleSheets.undo(token, o.sheetId, o.range, o.text) }.getOrDefault(false) }
         }
         Jobs.changes.value++
         val range = SignUps.a1(slot)
-        nav.tell("נרשמת: ${slot.label}", undo = {
+        if (old != null && oldCleared != true) nav.tell("הרישום הועבר: ${slot.label}. התור הקודם לא נמחק מהגיליון: כדאי לפתוח אותו ולמחוק בעצמך")
+        else nav.tell(if (replacing != null) "הרישום הועבר: ${slot.label}" else "נרשמת: ${slot.label}", undo = {
             undoScope.launch {
                 val ok = withContext(Dispatchers.IO) {
                     runCatching {
-                        val token = GoogleAccess.authorize(context).accessToken ?: error("no token")
-                        GoogleSheets.undo(token, GoogleSheets.id(url)!!, range, written)
+                        val fresh = GoogleAccess.authorize(context).accessToken ?: error("no token")
+                        GoogleSheets.undo(fresh, id, range, written).also {
+                            // The turn before, back in the sheet too.
+                            if (old != null) GoogleSheets.signUp(fresh, old.sheetId, old.range, old.text)
+                        }
                     }.getOrDefault(false)
                 }
                 withContext(Dispatchers.IO) {
                     Chats.setTask(context, chat, event, null)
-                    Chats.updateMessage(context, chat, message) { it.copy(media = it.media?.copy(free = message.media?.free, mine = message.media?.mine)) }
+                    if (replacing != null) Chats.restoreTask(context, chat, replacing)
+                    Chats.updateMessage(context, chat, message) { it.copy(media = message.media) }
                 }
                 Jobs.changes.value++
                 if (!ok) nav.tell("לא הצלחנו למחוק מהגיליון: כדאי לפתוח אותו ולמחוק בעצמך")
@@ -166,7 +186,7 @@ fun SignUpSheet(chat: String, message: ChatMessage, onDone: () -> Unit) {
         val outcome = withContext(Dispatchers.IO) { runCatching { GoogleSheets.signUp(token, id, SignUps.a1(slot), written) } }
         outcome.onSuccess { o ->
             when (o) {
-                GoogleSheets.Outcome.Done -> signedUp(slot, written)
+                GoogleSheets.Outcome.Done -> signedUp(slot, written, token)
                 is GoogleSheets.Outcome.Taken -> {
                     problem = "מישהו כבר רשום שם (״${o.by}״). אפשר לבחור משהו אחר."
                     picked = null
@@ -256,7 +276,7 @@ fun SignUpSheet(chat: String, message: ChatMessage, onDone: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val t = turns
-            Text("להירשם בגיליון", style = MaterialTheme.typography.titleLarge)
+            Text(if (replacing != null) "לשנות את הרישום בגיליון" else "להירשם בגיליון", style = MaterialTheme.typography.titleLarge)
             (t?.title ?: message.media?.name)?.let { Text("״$it״", style = MaterialTheme.typography.bodyLarge) }
             when {
                 failed != null -> {

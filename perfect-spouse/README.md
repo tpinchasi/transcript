@@ -952,6 +952,17 @@ to a party, roles — can be signed up in from the app (`SignUps.kt`,
 - **Without the permission** (refused, a user Google doesn't allow yet, an
   account the sheet doesn't let edit), "לפתוח את הגיליון ולכתוב בעצמי"
   copies the name and opens the sheet.
+- **In step with the sheet** (24.10.2026: the offer was stale — shown after
+  signing up by hand or after the dates, and gone for good after signing up
+  here and taking it out of the sheet). The sheet is read again at most
+  hourly, on the person's page and after a summary (`Links.refreshSignUps`:
+  `MediaNote.free`, `mine`, `checked`), and the offer shows while there are
+  free rows the family isn't down for, for 90 days, one line per sheet;
+  "להתעלם" drops a sheet from the page (`MediaNote.ignored`; the messages
+  page's button stays). The event or task a sign-up makes remembers its
+  cell (`ChatTask.signUp`, `SignUps.Registration`): deleting it clears the
+  cell ("מחיקה, גם מהגיליון"), "לשנות את הרישום בגיליון" moves it to another
+  row, and a cell cleared by hand removes the event at the next read.
 - Settings → פרטיות shows the account, with "לנתק", which takes the
   permission back from Google too.
 

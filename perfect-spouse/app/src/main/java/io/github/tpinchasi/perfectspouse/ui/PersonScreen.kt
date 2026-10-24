@@ -82,6 +82,7 @@ import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.GoogleSheets
 import io.github.tpinchasi.perfectspouse.Health
 import io.github.tpinchasi.perfectspouse.Jobs
+import io.github.tpinchasi.perfectspouse.Links
 import io.github.tpinchasi.perfectspouse.Models
 import io.github.tpinchasi.perfectspouse.MyVoice
 import io.github.tpinchasi.perfectspouse.People
@@ -127,6 +128,10 @@ fun PersonScreen(name: String) {
     var addReminder by remember { mutableStateOf(false) }
     /** A linked sheet of turns, to sign up in (SignUpSheet). */
     var signUp by remember { mutableStateOf<ChatMessage?>(null) }
+    // The sign-up sheets linked lately, as they are now (at most hourly): the offer comes and goes with them.
+    androidx.compose.runtime.LaunchedEffect(name) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Links.refreshSignUps(context, name) } }
+    }
     val preparing = remember(refresh) { Models.summaryModelFile(context) == null }
     val tasks = d.chat?.tasks.orEmpty()
     // What's for an event is in the event's row.
@@ -201,16 +206,28 @@ fun PersonScreen(name: String) {
                     )
                 }
             }
-            // A sign-up sheet shared lately (turns, things to bring), with free rows; what the family's down for already, said.
-            val turns = d.chat?.messages?.lastOrNull { m ->
-                m.media?.isLink == true && (m.media.free ?: 0) > 0 && now - m.time < 21 * 24 * 3600_000L && GoogleSheets.id(m.media.source.orEmpty()) != null
-            }
-            if (turns != null) item {
-                QuietLine(
-                    "אפשר להירשם בגיליון ״${turns.media?.name ?: "שנשלח"}״: " + Dates.plural(turns.media?.free ?: 0, "מקום פנוי אחד", "2 מקומות פנויים", "{n} מקומות פנויים") +
-                        (turns.media?.mine?.let { ". כבר רשומים: $it" } ?: ""),
-                    "להירשם", { signUp = turns }, Modifier.padding(top = 10.dp),
-                )
+            // The sign-up sheets shared lately (turns, things to bring) with free rows the family isn't down for,
+            // as the sheet was read last (Links.refreshSignUps): one line each; "להתעלם" drops one from here.
+            val sheets = d.chat?.messages.orEmpty().filter { m ->
+                val md = m.media
+                md?.isLink == true && (md.free ?: 0) > 0 && md.mine == null && !md.ignored &&
+                    now - m.time < Links.SIGN_UP_DAYS * 24 * 3600_000L && GoogleSheets.id(md.source.orEmpty()) != null
+            }.associateBy { GoogleSheets.id(it.media?.source.orEmpty()) }.values
+            sheets.forEach { turns ->
+                item {
+                    QuietLine(
+                        "אפשר להירשם בגיליון ״${turns.media?.name ?: "שנשלח"}״: " + Dates.plural(turns.media?.free ?: 0, "מקום פנוי אחד", "2 מקומות פנויים", "{n} מקומות פנויים"),
+                        "להירשם", { signUp = turns }, Modifier.padding(top = 10.dp),
+                        second = "להתעלם" to {
+                            Chats.updateMessage(context, name, turns) { it.copy(media = it.media?.copy(ignored = true)) }
+                            Jobs.changes.value++
+                            nav.tell("לא נציע להירשם בגיליון הזה") {
+                                Chats.updateMessage(context, name, turns) { it.copy(media = it.media?.copy(ignored = false)) }
+                                Jobs.changes.value++
+                            }
+                        },
+                    )
+                }
             }
             if (!d.following && !service) item { Pending("לא עוקבים יותר אחרי ${Dates.bidi(name)}: שיחות והודעות חדשות לא נשמרות.") }
             if (service && ignored) item { Pending("הודעות חדשות מ-${Dates.bidi(name)} לא נקראות.") }

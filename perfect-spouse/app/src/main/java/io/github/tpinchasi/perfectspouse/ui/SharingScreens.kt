@@ -83,18 +83,18 @@ import kotlinx.coroutines.withContext
  * at it. `onFail` with why, in the user's words.
  */
 @Composable
-fun rememberGoogleAuth(scopes: List<String>, onFail: (String) -> Unit, pickFile: String? = null, onToken: (String) -> Unit): () -> Unit {
+fun rememberGoogleAuth(scopes: List<String>, onFail: (String) -> Unit, pickFile: String? = null, what: String = "לשתף", onToken: (String) -> Unit): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // Google's screen lets each permission be unticked: without Drive's, creating a group failed later, unexplained.
     fun missing(r: com.google.android.gms.auth.api.identity.AuthorizationResult) = scopes.any { it !in r.grantedScopes }
-    val partly = "Google אישר רק חלק. כדי לשתף צריך לאשר את Google Drive: לנסות שוב ולסמן את האישור."
-    val notPicked = "הגיליון של הקבוצה לא נבחר במסך של Google. אם הוא לא הופיע שם, החשבון הזה לא הוזמן אליו."
+    val partly = "Google אישר רק חלק. כדי $what צריך לאשר את Google Drive: לנסות שוב ולסמן את האישור."
+    val notPicked = "הגיליון לא נבחר במסך של Google. אם הוא לא הופיע שם, לחשבון הזה אין גישה אליו."
     var picking by remember { mutableStateOf(false) }
     val asked = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         val result = runCatching { GoogleAccess.fromIntent(context, r.data) }.getOrNull()
         val token = result?.accessToken
-        if (result == null || token == null) onFail("בלי אישור של Google אי אפשר לשתף.")
+        if (result == null || token == null) onFail("בלי אישור של Google אי אפשר $what.")
         else if (missing(result)) onFail(partly)
         else if (picking && pickFile != null && pickFile !in GoogleAccess.picked(result)) onFail(notPicked)
         else {

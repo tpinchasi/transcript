@@ -272,6 +272,30 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
         nav.tell("נזכיר לך $label") { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
         changed()
     }
+    // Signed up in a sheet by the app (SignUps.Registration): deleting it clears the cell too,
+    // and "לשנות את הרישום בגיליון" picks another row (SignUpSheet with `replacing`). Asked for, 24.10.2026.
+    val registration = remember(t.signUp) { io.github.tpinchasi.perfectspouse.SignUps.Registration.decode(t.signUp) }
+    var changingSignUp by remember { mutableStateOf<io.github.tpinchasi.perfectspouse.ChatMessage?>(null) }
+    val sheetScope = androidx.compose.runtime.rememberCoroutineScope()
+    val clearFromSheet = rememberGoogleAuth(
+        io.github.tpinchasi.perfectspouse.GoogleAccess.SHARING, onFail = { nav.tell(it) }, pickFile = registration?.sheetId, what = "למחוק מהגיליון",
+    ) { token ->
+        val r = registration ?: return@rememberGoogleAuth
+        sheetScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { io.github.tpinchasi.perfectspouse.GoogleSheets.undo(token, r.sheetId, r.range, r.text) }.getOrDefault(false)
+            }
+            Chats.setTask(context, item.person, t, null)
+            nav.tell(if (ok) "נמחק, גם מהגיליון" else "נמחק כאן. בגיליון לא מצאנו את הרישום, או שלא הצלחנו למחוק: כדאי לפתוח אותו") {
+                Chats.restoreTask(context, item.person, t)
+                if (ok) sheetScope.launch {
+                    withContext(Dispatchers.IO) { runCatching { io.github.tpinchasi.perfectspouse.GoogleSheets.signUp(token, r.sheetId, r.range, r.text) } }
+                }
+                Jobs.changes.value++
+            }
+            changed()
+        }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -446,10 +470,19 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                     markDone(context, nav, item.person, t, true)
                     changed()
                 }
-                Action(Icons.Default.Delete, if (rule != null && !t.event) "מחיקת כל הפעמים" else "מחיקה") {
-                    Chats.setTask(context, item.person, t, null)
-                    nav.tell("התזכורת נמחקה") { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
-                    changed()
+                if (registration != null) Action(Icons.Default.EditCalendar, "לשנות את הרישום בגיליון") {
+                    val m = Chats.load(context, item.person)?.messages?.lastOrNull {
+                        io.github.tpinchasi.perfectspouse.GoogleSheets.id(it.media?.source.orEmpty()) == registration.sheetId
+                    }
+                    if (m != null) changingSignUp = m else nav.tell("ההודעה עם הקישור לגיליון כבר לא כאן")
+                }
+                Action(Icons.Default.Delete, if (registration != null) "מחיקה, גם מהגיליון" else if (rule != null && !t.event) "מחיקת כל הפעמים" else "מחיקה") {
+                    if (registration != null) clearFromSheet()
+                    else {
+                        Chats.setTask(context, item.person, t, null)
+                        nav.tell("התזכורת נמחקה") { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
+                        changed()
+                    }
                 }
             } else {
                 val now = java.time.ZonedDateTime.now()
@@ -466,6 +499,7 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
         }
     }
     if (sharingTask) ShareWithSheet(io.github.tpinchasi.perfectspouse.Sharing.taskRef(item.person, t.id), t.what) { sharingTask = false; onDismiss() }
+    changingSignUp?.let { m -> SignUpSheet(item.person, m, replacing = t) { changingSignUp = null; changed() } }
     // A task with no time made an event: when?
     if (converting) {
         DueTimePicker(null, onDismiss = { converting = false }) { at ->
