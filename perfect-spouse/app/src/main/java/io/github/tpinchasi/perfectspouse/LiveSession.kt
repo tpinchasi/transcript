@@ -127,6 +127,7 @@ class LiveSession(
     fun run(callStartMs: Long, progress: (String, Float) -> Unit, onDone: (Result) -> Unit) {
         this.progress = progress
         cleanUpStale()
+        trail("a call began" + (if (limit > 0) "; up to ${settings.callMinutes} min of it" else "; all of it"))
         progress("שיחה פעילה — בודקים עם מי היא…", 0f)
         try {
             // During the call.
@@ -140,6 +141,7 @@ class LiveSession(
                 // waiting call starts a session of its own (CallReceiver).
                 if (!everTracked && sawRecording && SystemClock.elapsedRealtime() - began >= OTHERS_MS) {
                     Log.i(TAG, "a call with no one followed")
+                    trail("a call with no one followed")
                     return
                 }
                 if (tracks.isNotEmpty()) step(onDone)
@@ -152,6 +154,7 @@ class LiveSession(
 
             // After hang-up: let the recorder finish each file, then the rest.
             val endedAt = SystemClock.elapsedRealtime()
+            trail("the call is over, ${(endedAt - began) / 1000}s after it was noticed; ${tracks.size} recording(s) to finish")
             progress("השיחה הסתיימה — מסיימים לתמלל אותה…", 0f)
             if (!everTracked) {
                 if (!sawRecording) checkAccess(callStartMs)
@@ -183,6 +186,10 @@ class LiveSession(
 
         // A call that ended (e.g. the one that was waiting): finish it now.
         tracks.firstOrNull { finished.containsKey(it.name) }?.let { t ->
+            trail(
+                "${t.name}: listed by the media store while the call goes on (it says ${finished.getValue(t.name).durationMs} ms; " +
+                    "${Trail.s(t.pcm.seconds)} read, the file ${t.file.length()} bytes) — finishing it now",
+            )
             t.endedAt = SystemClock.elapsedRealtime()
             finishOrDrop(t, onDone) { finish(t, finished.getValue(t.name), LIVE_THREADS) }
             return
@@ -209,6 +216,7 @@ class LiveSession(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "couldn't finish ${t.name}", e)
+            trail("${t.name}: couldn't finish it: $e")
         }
         t.close(deleteState = true)
         tracks -= t
@@ -232,6 +240,7 @@ class LiveSession(
                 audioConfig(f)
             }
             Log.i(TAG, "live-transcribing ${f.name}")
+            trail("following ${f.name}: ${f.length()} bytes so far")
             tracks += Track(f)
             progress("השיחה מוקלטת — מתמללים אותה תוך כדי" + if (tracks.size > 1) " (${tracks.last().title})" else "", 0f)
         }
@@ -262,12 +271,14 @@ class LiveSession(
     private fun finish(t: Track, found: Recording, threads: Int): Result {
         progress("מסיימים לתמלל את השיחה: ${t.title}", 0f)
         t.decode(final = true)
+        trail("${t.name}: ${Trail.s(t.pcm.seconds)} read by the end (the file ${t.file.length()} bytes; the media store says ${found.durationMs} ms)")
         val recording = found.copy(durationMs = finishedDurationMs(found))
         // Less audio than the finished recording holds: reading it while it
         // grew lost its way (a call of 42s came out as its first 8s). It has
         // its index now, so it's decoded the normal way.
         val whole = (recording.durationMs * RATE / 1000).toInt().let { if (limit > 0) minOf(it, limit) else it }
         if (whole - t.pcm.size > 2 * RATE) t.decodeFinished(recording.uri)
+        else trail("${t.name}: the finished recording is ${recording.durationMs} ms; what was read is kept")
         // Only the call's start: the speakers and the length are of it too.
         val cut = limit > 0 && (t.pcm.size > limit + RATE || recording.durationMs > (limit / RATE + 1) * 1000L)
         if (cut && t.pcm.size > maxOf(limit, t.done)) t.pcm.truncate(maxOf(limit, t.done))
@@ -277,6 +288,7 @@ class LiveSession(
             afterCallMs = 1,  // placeholder, set below once speakers are done
         )
         val afterCall = SystemClock.elapsedRealtime() - t.endedAt
+        trail("${t.name}: transcribed ${Trail.s(transcript.duration)}" + (if (cut) " (the start, by the limit)" else ""))
         return Result(
             recording,
             transcript.copy(
@@ -306,22 +318,33 @@ class LiveSession(
             }.getOrNull()
             if (ms != null && ms > 0) {
                 if (ms > found.durationMs + 1000) Log.i(TAG, "${found.fileName}: ${ms}ms long, the media store said ${found.durationMs}ms")
+                trail("${found.fileName}: its index says $ms ms (${INDEX_WAIT_MS - (deadline - SystemClock.elapsedRealtime())} ms waited)")
                 return maxOf(ms, found.durationMs)
             }
-            if (SystemClock.elapsedRealtime() >= deadline) return found.durationMs
+            if (SystemClock.elapsedRealtime() >= deadline) {
+                trail("${found.fileName}: no length in its index after ${INDEX_WAIT_MS} ms; the media store's ${found.durationMs} ms it is")
+                return found.durationMs
+            }
             Thread.sleep(1_000)
         }
     }
 
+    /** A line in the call's trail (Trail): what was decided, and on what. */
+    private fun trail(text: String) = Trail.note(context, text)
+
     /** Nothing could be read during the call: say why, if it's a lack of access. */
     private fun checkAccess(callStartMs: Long) {
-        if (!sawFolder) throw NoAccessException("can't list the call-recordings folder")
+        if (!sawFolder) {
+            trail("can't list the call-recordings folder")
+            throw NoAccessException("can't list the call-recordings folder")
+        }
         // A recording of this call exists now, but wasn't visible while it
         // was being written: Android hid it from the app.
         Thread.sleep(5_000)
         if (Recordings.list(context).any {
                 it.addedSec * 1000 >= callStartMs - 10_000 && !Store.has(context, it) && settings.autoForContact(it.contact)
             }) {
+            trail("the recording wasn't visible during the call")
             throw NoAccessException("the recording wasn't visible during the call")
         }
         // Otherwise there was no recording: auto-record is probably off — if
@@ -331,11 +354,16 @@ class LiveSession(
 
     /** Waits until the recorder has finished the file and MediaStore lists it. */
     private fun waitForFinished(t: Track): Recording {
-        val deadline = SystemClock.elapsedRealtime() + 60_000
+        val start = SystemClock.elapsedRealtime()
+        val deadline = start + 60_000
         while (SystemClock.elapsedRealtime() < deadline) {
-            Recordings.list(context).firstOrNull { it.fileName == t.name }?.let { return it }
+            Recordings.list(context).firstOrNull { it.fileName == t.name }?.let {
+                trail("${t.name}: listed by the media store ${SystemClock.elapsedRealtime() - start} ms after the call")
+                return it
+            }
             Thread.sleep(1_000)
         }
+        trail("${t.name}: not listed by the media store a minute after the call")
         throw IllegalStateException("${t.name} didn't finish saving")
     }
 
@@ -387,6 +415,8 @@ class LiveSession(
         private var lastLength = -1L
         /** When its call ended, as far as is known. */
         var endedAt = 0L
+        /** Said once in the trail: the file grew, and nothing new could be read from it. */
+        private var stuckSaid = false
 
         /** Audio decoded and not transcribed yet, up to the limit. */
         val pending: Int get() = (if (limit > 0) minOf(pcm.size, limit) else pcm.size) - done
@@ -404,13 +434,21 @@ class LiveSession(
             // Past the call's start that's transcribed: nothing to decode for.
             if (limit > 0 && pcm.size >= limit) return
             val t = SystemClock.elapsedRealtime()
+            val before = pcm.size
             while (true) {  // a piece at a time
                 val audio = WhisperLib.nativeGrowingDecode(decoder, file.path, final)
-                    ?: throw NoAccessException("can't read $name while it's being recorded")
+                    ?: run {
+                        trail("$name: can't be read while it's being recorded")
+                        throw NoAccessException("can't read $name while it's being recorded")
+                    }
                 if (audio.isEmpty()) break
                 sink.write(audio)
             }
             if (final) sink.flush()
+            if (!final && pcm.size == before && pcm.size > 0 && !stuckSaid) {
+                stuckSaid = true
+                trail("$name: grew to $length bytes, and nothing new could be read (${Trail.s(pcm.seconds)} so far)")
+            }
             decodeMs += SystemClock.elapsedRealtime() - t
         }
 
@@ -424,6 +462,7 @@ class LiveSession(
             try {
                 PcmFile(file).use { whole ->
                     AudioDecoder.decode(context, uri, whole)
+                    trail("$name: ${Trail.s(pcm.seconds)} read during the call; the finished recording decodes to ${Trail.s(whole.seconds)}")
                     if (whole.size <= pcm.size) return
                     pcm.truncate(0)
                     var i = 0
@@ -435,6 +474,7 @@ class LiveSession(
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "couldn't decode the finished $name", e)
+                trail("$name: couldn't decode the finished recording: $e")
             } finally {
                 file.delete()
                 decodeMs += SystemClock.elapsedRealtime() - t

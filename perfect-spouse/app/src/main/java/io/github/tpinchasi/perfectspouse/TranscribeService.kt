@@ -32,6 +32,7 @@ class TranscribeService : Service() {
         private const val EXTRA_SUMMARY_ONLY = "summary_only"
         private const val EXTRA_NAMES_ONLY = "names_only"
         private const val EXTRA_WHOLE = "whole"
+        private const val EXTRA_REPAIR = "repair"
         private const val EXTRA_AUTO = "auto"
         private const val EXTRA_BACKGROUND = "background"
         private const val ACTION_CALL = "call"
@@ -56,15 +57,17 @@ class TranscribeService : Service() {
         private const val WAIT_POLL_MS = 5_000L
 
         /** `background`: brought in from before (CatchUp), done after the rest, gently.
-         *  `whole`: all of each call, not only its start (CutCalls). */
-        fun enqueue(context: Context, ids: List<Long>, auto: Boolean = false, background: Boolean = false, whole: Boolean = false) {
+         *  `whole`: all of each call, not only its start (CutCalls).
+         *  `repair`: the rest of a call that came out short by failure, up to the limit (CutCalls.repair). */
+        fun enqueue(context: Context, ids: List<Long>, auto: Boolean = false, background: Boolean = false, whole: Boolean = false, repair: Boolean = false) {
             context.startForegroundService(
                 Intent(context, TranscribeService::class.java)
                     .setAction(ACTION_ENQUEUE)
                     .putExtra(EXTRA_IDS, ids.toLongArray())
                     .putExtra(EXTRA_AUTO, auto)
                     .putExtra(EXTRA_BACKGROUND, background)
-                    .putExtra(EXTRA_WHOLE, whole),
+                    .putExtra(EXTRA_WHOLE, whole)
+                    .putExtra(EXTRA_REPAIR, repair),
             )
         }
 
@@ -216,6 +219,9 @@ class TranscribeService : Service() {
                     if (intent.getBooleanExtra(EXTRA_WHOLE, false)) {
                         Jobs.whole.value = Jobs.whole.value + ids
                     }
+                    if (intent.getBooleanExtra(EXTRA_REPAIR, false)) {
+                        Jobs.repair.value = Jobs.repair.value + ids
+                    }
                     if (intent.getBooleanExtra(EXTRA_AUTO, false)) {
                         Jobs.autoQueued.value = Jobs.autoQueued.value + ids
                     } else {
@@ -255,6 +261,7 @@ class TranscribeService : Service() {
                     Jobs.summaryOnly.value = emptySet()
                     Jobs.namesOnly.value = emptySet()
                     Jobs.whole.value = emptySet()
+                    Jobs.repair.value = emptySet()
                     Jobs.background.value = emptySet()
                     stopCurrent()
                     SummaryModel.freeWhenIdle()  // and free the summary model
@@ -270,6 +277,7 @@ class TranscribeService : Service() {
                     Jobs.summaryOnly.value = Jobs.summaryOnly.value - ids
                     Jobs.namesOnly.value = Jobs.namesOnly.value - ids
                     Jobs.whole.value = Jobs.whole.value - ids
+                    Jobs.repair.value = Jobs.repair.value - ids
                     Jobs.background.value = Jobs.background.value - ids
                     Jobs.autoQueued.value = Jobs.autoQueued.value - ids
                 }
@@ -401,12 +409,15 @@ class TranscribeService : Service() {
         val whole = synchronized(Jobs) {
             (recording.id in Jobs.whole.value).also { Jobs.whole.value = Jobs.whole.value - recording.id }
         }
+        val repair = synchronized(Jobs) {
+            (recording.id in Jobs.repair.value).also { Jobs.repair.value = Jobs.repair.value - recording.id }
+        }
         if (namesOnly) {
             nameSpeakers(recording)
         } else if (summaryOnly) {
             Store.load(this, recording)?.let { summarize(recording, it, Settings.load(this), force = true) }
         } else {
-            transcribe(recording, auto, whole)
+            transcribe(recording, auto, whole, repair)
         }
     }
 
@@ -415,7 +426,7 @@ class TranscribeService : Service() {
      *  of one already cut. Automatic runs give up on a recording after two
      *  runs that were cut short (see Store.startAttempt), so a call that
      *  crashes the app isn't retried again and again. */
-    private fun transcribe(recording: Recording, auto: Boolean, whole: Boolean = false) {
+    private fun transcribe(recording: Recording, auto: Boolean, whole: Boolean = false, repair: Boolean = false) {
         val settings = Settings.load(this)
         // Still downloading (Models): the call waits, and is transcribed once it's in (DownloadReceiver).
         val model = Models.speech(this) ?: run {
@@ -433,9 +444,12 @@ class TranscribeService : Service() {
         val p = Pipeline(this)
         pipeline = p
         try {
-            val resume = if (whole) Store.load(this, recording)?.let { CutCalls.withLength(it, recording.durationMs) }?.takeIf { it.cut } else null
+            // The rest of one cut (whole), or of one that came out short (repair, up to the limit): from where it ends.
+            val length = if (repair) CutCalls.trueLengthMs(this, recording) else recording.durationMs
+            val resume = if (whole || repair) Store.load(this, recording)?.let { CutCalls.withLength(it, length) }?.takeIf { it.cut } else null
             val limit = if (whole) 0 else settings.callSeconds
             val transcript = MyVoice.label(this, p.run(recording.uri, model, settings, progressFor(recording), limit, resume), recording)
+            if (repair) Trail.note(this, "${recording.fileName}: repaired: ${Trail.s(transcript.duration)}, from ${resume?.duration?.let { Trail.s(it) } ?: "the start"}")
             // Save (and show) the transcript first; the summary follows.
             Store.save(this, recording, transcript)
             Jobs.changes.value++
@@ -491,9 +505,20 @@ class TranscribeService : Service() {
             Jobs.changes.value++
         }
         for (r in done) {
+            // Shorter than the call, and not by the limit: reading it as it was made failed. Its rest first;
+            // that run summarizes it (asked for, 24.10.2026: "i still see calls that are not fully transcribed").
+            // (Repaired already by a look meanwhile, e.g. the app opened: that run summarizes it too.)
+            val length = CutCalls.trueLengthMs(this, r.recording, waitMs = 15_000)
+            if (CutCalls.needsRepair(r.transcript, length, settings.callSeconds)) {
+                CutCalls.repair(this, r.recording, "transcribed ${Trail.s(r.transcript.duration)} of $length ms, right after the call")
+                continue
+            }
+            Trail.note(this, "${r.recording.fileName}: whole (${Trail.s(r.transcript.duration)} of $length ms)")
             val changes = summarize(r.recording, r.transcript, settings, force = false)
             notifyDone(r.recording, changes)
         }
+        // And any other recent one that came out short and wasn't repaired yet.
+        runCatching { CutCalls.repairRecent(this) }.onFailure { Log.w(TAG, "couldn't look for calls to repair", it) }
     }
 
     /** Names the speakers of a transcribed call by the owner's voice. */

@@ -30,7 +30,8 @@ object CutCalls {
      *  about four times faster than the call (S25, whole calls). */
     private const val DEFAULT_MS_PER_SECOND = 250.0
 
-    data class Call(val person: String, val recording: Recording, val transcript: Transcript) {
+    /** `failed`: shorter than its recording without being cut at the limit (it's repaired by itself, [repair]). */
+    data class Call(val person: String, val recording: Recording, val transcript: Transcript, val failed: Boolean = false) {
         val rest: Double get() = rest(transcript)
         val long: Boolean get() = long(transcript)
     }
@@ -57,14 +58,87 @@ object CutCalls {
     /** The calls cut in the last 48 hours, newest first. */
     fun recent(context: Context, settings: Settings = Settings.load(context), now: Long = System.currentTimeMillis()): List<Call> =
         People.calls(context, settings, null, since = now - WINDOW_MS).mapNotNull { e ->
-            e.transcript?.let { withLength(it, e.recording.durationMs) }?.takeIf { it.cut }?.let { Call(e.person, e.recording, it) }
+            val t = e.transcript ?: return@mapNotNull null
+            withLength(t, e.recording.durationMs).takeIf { it.cut }?.let { Call(e.person, e.recording, it, failed = !t.cut) }
         }
 
-    /** The ones to offer on בקרוב: not set aside, not on their way already. */
+    /** The ones to offer on בקרוב: not set aside, not on their way already;
+     *  one that came out short by failure only once repairing it didn't help
+     *  (until then it's being repaired, [repairRecent]). */
     fun offered(context: Context): List<Call> {
         val aside = prefs(context).getStringSet(ASIDE, emptySet())!!
         val waiting = waiting(context) + Jobs.queue.value + listOfNotNull(Jobs.running.value?.recordingId)
-        return recent(context).filter { it.recording.fileName !in aside && it.recording.id !in waiting }
+        return recent(context).filter {
+            it.recording.fileName !in aside && it.recording.id !in waiting && (!it.failed || repaired(context, it.recording.fileName))
+        }
+    }
+
+    /**
+     * Whether `t` came out shorter than its call (`recordingMs` long) by more
+     * than [SHORT_SECONDS] without being cut at the limit (`limitSeconds`, 0
+     * for none) on purpose: reading the recording as it was made failed (a
+     * 16-second call came out as its first 4 seconds, 24.10.2026). Such a
+     * call isn't offered for the user to finish; it's finished by itself.
+     */
+    fun needsRepair(t: Transcript, recordingMs: Long, limitSeconds: Int): Boolean {
+        if (t.cut || recordingMs <= 0) return false
+        val target = (recordingMs / 1000.0).let { if (limitSeconds > 0) minOf(it, limitSeconds.toDouble()) else it }
+        return target - t.duration > SHORT_SECONDS
+    }
+
+    /** A recording's true length: the media store's, or its own index's if
+     *  that says more (right after a call the store can still be behind),
+     *  waited for up to `waitMs` while the index isn't readable. */
+    fun trueLengthMs(context: Context, recording: Recording, waitMs: Long = 0): Long {
+        val store = runCatching { Recordings.get(context, recording.id)?.durationMs }.getOrNull() ?: recording.durationMs
+        val deadline = android.os.SystemClock.elapsedRealtime() + waitMs
+        while (true) {
+            val index = runCatching {
+                android.media.MediaMetadataRetriever().run {
+                    try {
+                        setDataSource(context, recording.uri)
+                        extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                    } finally {
+                        release()
+                    }
+                }
+            }.getOrNull()
+            if (index != null && index > 0) return maxOf(index, store)
+            if (android.os.SystemClock.elapsedRealtime() >= deadline) return store
+            Thread.sleep(1_000)
+        }
+    }
+
+    /** Whether `fileName` was repaired once already (so it isn't again, whatever came of it). */
+    fun repaired(context: Context, fileName: String): Boolean =
+        fileName in prefs(context).getStringSet(REPAIRED, emptySet())!!
+
+    /**
+     * The rest of a call that came out short ([needsRepair]), transcribed up
+     * to the limit and summarized again, by itself — once per call, so one
+     * that keeps failing is offered instead. False if it was repaired before.
+     */
+    @Synchronized
+    fun repair(context: Context, recording: Recording, why: String): Boolean {
+        val done = prefs(context).getStringSet(REPAIRED, emptySet())!!
+        if (recording.fileName in done) return false
+        prefs(context).edit().putStringSet(REPAIRED, done + recording.fileName).apply()
+        Trail.note(context, "${recording.fileName}: repairing it — $why")
+        TranscribeService.enqueue(context, listOf(recording.id), repair = true)
+        return true
+    }
+
+    /** The calls of the last 48 hours that came out short and weren't repaired yet: repaired now. */
+    fun repairRecent(context: Context, now: Long = System.currentTimeMillis()) {
+        val settings = Settings.load(context)
+        val busy = waiting(context) + Jobs.queue.value + listOfNotNull(Jobs.running.value?.recordingId)
+        for (e in People.calls(context, settings, null, since = now - WINDOW_MS)) {
+            val t = e.transcript ?: continue
+            if (e.recording.id in busy || repaired(context, e.recording.fileName)) continue
+            if (needsRepair(t, e.recording.durationMs, settings.callSeconds)) {
+                repair(context, e.recording, "transcribed ${Trail.s(t.duration)} of ${e.recording.durationMs} ms (found later)")
+            }
+        }
     }
 
     /** About how long the rest takes, by how fast this call's start went. */
@@ -107,6 +181,7 @@ object CutCalls {
     private fun prefs(context: Context) = context.getSharedPreferences("cutCalls", Context.MODE_PRIVATE)
     private const val ASIDE = "aside"
     private const val WAITING = "whenCharging"
+    private const val REPAIRED = "repaired"
     internal const val JOB_ID = 4
 }
 

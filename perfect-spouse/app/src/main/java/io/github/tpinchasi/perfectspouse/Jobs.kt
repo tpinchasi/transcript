@@ -60,6 +60,8 @@ object Jobs {
     /** Recordings whose whole call is asked for: the rest of one cut at
      *  Settings.callMinutes (CutCalls). */
     val whole = MutableStateFlow<Set<Long>>(emptySet())
+    /** Recordings that came out short by failure: the rest, up to the limit (CutCalls.repair). */
+    val repair = MutableStateFlow<Set<Long>>(emptySet())
     val running = MutableStateFlow<Running?>(null)
     /** The job being done now, as [next] gave it (a recording id, [LIVE_CALL]
      *  or a [ChatJob]), and since when (SystemClock.elapsedRealtime). */

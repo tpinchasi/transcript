@@ -151,6 +151,9 @@ class MainActivity : ComponentActivity() {
         // What's shared with groups, fresh when the app is opened; a rule not yet checked against what's there, checked.
         Sharing.later(this)
         Sharing.checkRules(this)
+        // A call that came out shorter than it was, and wasn't repaired yet (before 0.9.23, or missed): repaired now.
+        val app = applicationContext
+        Thread({ runCatching { CutCalls.repairRecent(app) } }, "repair").start()
     }
 
     private fun handle(intent: Intent?) {

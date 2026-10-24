@@ -1553,6 +1553,27 @@ nothing seemed missing. It's now read from the recording's own index
 (`LiveSession.finishedDurationMs`), which Samsung writes at hang-up,
 waited for up to 10 seconds.
 
+On 24.10.2026 a 16-second call on the S25 still came out as its first 4
+seconds (on 0.9.18, which had both fixes above), and why couldn't be told:
+the phone keeps none of the app's own log. Two things since (0.9.23):
+- **It's repaired by itself.** A transcript more than 2 seconds shorter than
+  its call, and not cut at the limit on purpose (`CutCalls.needsRepair`),
+  is a failure, not a choice: its rest is transcribed up to the limit and
+  the call summarized again, without asking (`CutCalls.repair`, the queue's
+  `repair` runs). Right after a live call (its length read from the
+  recording's own index, waited for up to 15 seconds; the short one isn't
+  summarized first), and on every opening of the app for the last 48 hours'
+  calls (`CutCalls.repairRecent`). Once per call: one that still comes out
+  short is offered on אירועים, as a call cut at the limit is; until then it
+  isn't.
+- **A trail** (`Trail`): what each live call decided — when it began, the
+  recording followed, a file that grew with nothing new read from it, the
+  media store listing it while the call went on, how long the index took,
+  what was read against the finished length, the finished file decoded or
+  not, what was transcribed, and the repairs — one file a day in
+  Android/data/io.github.tpinchasi.perfectspouse/files/trail/, readable
+  over USB (`adb pull`), kept two weeks. Names and lengths only.
+
 ## What's being done now ("מה קורה עכשיו")
 
 From the progress notification, בקרוב's work line, and, on every tab, the
