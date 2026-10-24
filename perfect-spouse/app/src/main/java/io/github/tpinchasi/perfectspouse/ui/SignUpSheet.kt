@@ -103,7 +103,7 @@ fun SignUpSheet(chat: String, message: ChatMessage, replacing: ChatTask? = null,
                 val (f, title) = Links.fetchSheet(context, url)
                 try {
                     val today = LocalDate.now()
-                    val found = SignUps.find(Documents.grids(f), today, Links.names(context, family))
+                    val found = SignUps.find(Documents.grids(f), today, Links.names(context, family), Links.lastName(context))
                     Turns(title ?: message.media?.name, found, busyDays(context, found.free.mapNotNull { it.date }.toSet()))
                 } finally {
                     f.delete()

@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,6 +48,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.tpinchasi.perfectspouse.Links
+import io.github.tpinchasi.perfectspouse.ChatMessage
+import io.github.tpinchasi.perfectspouse.Chats
 import io.github.tpinchasi.perfectspouse.CutCalls
 import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.Health
@@ -90,6 +94,8 @@ private data class SoonData(
     val closedGroups: List<io.github.tpinchasi.perfectspouse.Sharing.Group> = emptyList(),
     /** What sharing groups' rules suggest, waiting for a yes: (group, how many). */
     val suggested: List<Pair<String, Int>> = emptyList(),
+    /** Sheets to sign up in, linked in chats lately (Links.offered): chat → the message with the link. */
+    val signUps: List<Pair<String, ChatMessage>> = emptyList(),
     val tourSeen: Boolean = true,
     val loaded: Boolean = false,
 )
@@ -139,6 +145,7 @@ private fun load(context: android.content.Context): SoonData {
         suggested = runCatching {
             io.github.tpinchasi.perfectspouse.Sharing.groups(context).map { it.name to io.github.tpinchasi.perfectspouse.Sharing.suggestions(context, it.id).size }.filter { it.second > 0 }
         }.getOrDefault(emptyList()),
+        signUps = runCatching { Chats.all(context).flatMap { c -> Links.offered(c, now).map { c.name to it } } }.getOrDefault(emptyList()),
         loaded = true,
     )
 }
@@ -190,6 +197,12 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
     var joining by remember { mutableStateOf<io.github.tpinchasi.perfectspouse.Sharing.Invite?>(null) }
     var suggesting by remember { mutableStateOf(false) }
     var settling by remember { mutableStateOf<io.github.tpinchasi.perfectspouse.Sharing.Group?>(null) }
+    /** A linked sheet of turns, to sign up in (SignUpSheet): its chat and the message. */
+    var signingUp by remember { mutableStateOf<Pair<String, ChatMessage>?>(null) }
+    // The sign-up sheets linked lately, as they are now (read again if older than two minutes): the offer comes and goes with them.
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { runCatching { Links.refreshAllSignUps(context, Links.OPENED) } }
+    }
     // On their way already: not offered.
     val cutCalls = data.cutCalls.filter { it.recording.id !in queue && running?.recordingId != it.recording.id }
     val first = data.loaded && data.people == 0
@@ -248,6 +261,23 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
                 QuietLine(
                     Dates.bidi(chat) + " הזמין/ה אותך לרשימה המשותפת ״${invite.name.ifBlank { "שיתוף" }}״",
                     "להצטרף", { joining = invite }, Modifier.padding(horizontal = 20.dp),
+                )
+            }
+        }
+        // A sheet to sign up in, linked in a chat lately (Links.offered; the same line on the chat's page). Asked
+        // for, 24.10.2026: it was only there. "להתעלם" drops it from both.
+        data.signUps.forEach { (chat, m) ->
+            item {
+                QuietLine(
+                    Links.offer(m, chat), "להירשם", { signingUp = chat to m }, Modifier.padding(horizontal = 20.dp),
+                    second = "להתעלם" to {
+                        Chats.updateMessage(context, chat, m) { it.copy(media = it.media?.copy(ignored = true)) }
+                        Jobs.changes.value++
+                        nav.tell("לא נציע להירשם בגיליון הזה") {
+                            Chats.updateMessage(context, chat, m) { it.copy(media = it.media?.copy(ignored = false)) }
+                            Jobs.changes.value++
+                        }
+                    },
                 )
             }
         }
@@ -347,6 +377,7 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
     joining?.let { JoinSheet(it) { joining = null; Jobs.changes.value++ } }
     if (suggesting) SuggestionsSheet(null) { suggesting = false; Jobs.changes.value++ }
     settling?.let { ClosedGroupDialog(it) { settling = null; Jobs.changes.value++ } }
+    signingUp?.let { (chat, m) -> SignUpSheet(chat, m) { signingUp = null; Jobs.changes.value++ } }
     if (cutOpen) WholeCallsDialog(cutCalls, onDismiss = { cutOpen = false })
     if (askTour) androidx.compose.material3.AlertDialog(
         onDismissRequest = { askTour = false },

@@ -122,33 +122,46 @@ object Links {
     }.getOrDefault(0 to null)
 
     private fun signUps(context: Context, grids: List<Documents.Grid>): Pair<Int, String?> {
-        val found = SignUps.find(grids, java.time.LocalDate.now(), names(context))
+        val found = SignUps.find(grids, java.time.LocalDate.now(), names(context), lastName(context))
         return SignUps.rows(found).size to found.mine.takeIf { it.isNotEmpty() }?.joinToString("; ")
     }
 
     /** How long a linked sign-up sheet is offered, and kept fresh. */
     const val SIGN_UP_DAYS = 90L
     private const val HOUR = 3600_000L
+    private const val DAY = 24 * HOUR
+
+    /** When a page that offers signing up opens: the sheets are read again if older than this. */
+    const val OPENED = 2 * 60_000L
 
     /**
      * The sign-up sheets linked in `chat` lately, read again: their free
      * rows and the family's rows as they are now (MediaNote.free, mine), so
-     * "להירשם" comes and goes with the sheet — signed up by hand, or here and
-     * then taken out, or the dates gone by (asked for, 24.10.2026); and a
-     * turn the app signed the user up for, changed in the sheet by hand: the
-     * name moved to another row, its event moves; taken out, its event goes
-     * and the offer is back. At most once an hour, unless `force`. Over the
-     * network: off the main thread. True if read.
+     * the offer comes and goes with the sheet — the dates gone by, or a turn
+     * taken here and then taken out (asked for, 24.10.2026); and a turn the
+     * app signed the user up for, changed in the sheet by hand: the name
+     * moved to another row, its event moves; taken out, its event goes and
+     * the offer is back. A sheet read last as one to sign up in, or signed
+     * up in here, when its last read is older than `after` (an hour after a
+     * summary, OPENED when a page opens); any other sheet daily, in case it
+     * changed; an ignored one only with a turn taken here to follow. Over
+     * the network: off the main thread. True if read.
      */
-    fun refreshSignUps(context: Context, chat: String, force: Boolean = false): Boolean {
+    fun refreshSignUps(context: Context, chat: String, after: Long = HOUR): Boolean {
         val c = Chats.load(context, chat) ?: return false
         val now = System.currentTimeMillis()
         val registered = c.tasks.mapNotNull { SignUps.Registration.decode(it.signUp)?.sheetId }.toSet()
         val due = c.messages.filter { m ->
             val d = m.media
             val id = d?.source?.let { GoogleSheets.id(it) }
-            d?.isLink == true && id != null && ((d.free ?: 0) > 0 || d.mine != null || id in registered) &&
-                now - m.time < SIGN_UP_DAYS * 24 * HOUR && (force || now - d.checked > HOUR)
+            if (d?.isLink != true || id == null || now - m.time >= SIGN_UP_DAYS * DAY) return@filter false
+            val age = now - d.checked
+            when {
+                id in registered -> age > after
+                d.ignored -> false
+                (d.free ?: 0) > 0 || d.mine != null -> age > after
+                else -> age > maxOf(after, DAY)
+            }
         }
         if (due.isEmpty()) return false
         var read = false
@@ -186,9 +199,42 @@ object Links {
         return read
     }
 
+    /** Every chat's sign-up sheets read again (the home page), as refreshSignUps. */
+    fun refreshAllSignUps(context: Context, after: Long = HOUR) {
+        for (c in Chats.all(context)) {
+            if (c.messages.none { m -> m.media?.isLink == true && m.media.source?.let { GoogleSheets.id(it) } != null }) continue
+            runCatching { refreshSignUps(context, c.name, after) }.onFailure { Log.w(TAG, "couldn't read ${c.name}'s sign-up sheets again", it) }
+        }
+    }
+
+    /**
+     * The sheets `chat` offers signing up in (the person's page, home):
+     * linked within SIGN_UP_DAYS, with free rows as read last, not ignored,
+     * and no turn taken here yet (ChatTask.signUp). Signed up by hand, the
+     * family's rows are said on the line (`offer`) and it still offers,
+     * since another turn may be wanted. One message per sheet, the last.
+     */
+    fun offered(chat: Chat, now: Long = System.currentTimeMillis()): List<ChatMessage> {
+        val registered = chat.tasks.mapNotNull { SignUps.Registration.decode(it.signUp)?.sheetId }.toSet()
+        return chat.messages.filter { m ->
+            val d = m.media
+            val id = d?.source?.let { GoogleSheets.id(it) }
+            d?.isLink == true && id != null && (d.free ?: 0) > 0 && !d.ignored && id !in registered && now - m.time < SIGN_UP_DAYS * DAY
+        }.associateBy { GoogleSheets.id(it.media!!.source!!) }.values.toList()
+    }
+
+    /** The line that offers `m`'s sheet: its name (and `chat`, away from its page), what's free, who's down already. */
+    fun offer(m: ChatMessage, chat: String? = null): String =
+        "אפשר להירשם בגיליון ״${m.media?.name ?: "שנשלח"}״" + (chat?.let { " (${Dates.bidi(it)})" } ?: "") + ": " +
+            Dates.plural(m.media?.free ?: 0, "מקום פנוי אחד", "2 מקומות פנויים", "{n} מקומות פנויים") +
+            (m.media?.mine?.let { " · כבר רשומים: $it" } ?: "")
+
     /** Whose rows in a sheet are the user's: their name's words, their family's names. */
     fun names(context: Context, family: List<FamilyMember> = Family.all(context)): List<String> =
         MyVoice.load(context).name.split(' ').filter { it.isNotBlank() } + family.flatMap { it.names }
+
+    /** The user's last name: a family member's cell may carry it ("נועה פינחסי", SignUps.ours). */
+    fun lastName(context: Context): String = MyVoice.load(context).name.trim().split(Regex("\\s+")).drop(1).joinToString(" ")
 
     /** A linked sheet as it is now, as an Excel file in the cache (the caller deletes it), and its name. Throws NotOpened or IOException. */
     fun fetchSheet(context: Context, url: String): Pair<File, String?> {

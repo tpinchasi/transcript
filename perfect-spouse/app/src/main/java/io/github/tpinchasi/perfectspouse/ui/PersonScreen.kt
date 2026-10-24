@@ -128,9 +128,9 @@ fun PersonScreen(name: String) {
     var addReminder by remember { mutableStateOf(false) }
     /** A linked sheet of turns, to sign up in (SignUpSheet). */
     var signUp by remember { mutableStateOf<ChatMessage?>(null) }
-    // The sign-up sheets linked lately, as they are now (at most hourly): the offer comes and goes with them.
+    // The sign-up sheets linked lately, as they are now (read again if older than two minutes): the offer comes and goes with them.
     androidx.compose.runtime.LaunchedEffect(name) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Links.refreshSignUps(context, name) } }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Links.refreshSignUps(context, name, Links.OPENED) } }
     }
     val preparing = remember(refresh) { Models.summaryModelFile(context) == null }
     val tasks = d.chat?.tasks.orEmpty()
@@ -206,17 +206,14 @@ fun PersonScreen(name: String) {
                     )
                 }
             }
-            // The sign-up sheets shared lately (turns, things to bring) with free rows the family isn't down for,
-            // as the sheet was read last (Links.refreshSignUps): one line each; "להתעלם" drops one from here.
-            val sheets = d.chat?.messages.orEmpty().filter { m ->
-                val md = m.media
-                md?.isLink == true && (md.free ?: 0) > 0 && md.mine == null && !md.ignored &&
-                    now - m.time < Links.SIGN_UP_DAYS * 24 * 3600_000L && GoogleSheets.id(md.source.orEmpty()) != null
-            }.associateBy { GoogleSheets.id(it.media?.source.orEmpty()) }.values
+            // The sign-up sheets shared lately (turns, things to bring) with free rows, as read last (Links.offered;
+            // on home too): one line each, with the family's rows if down in it by hand; gone once a turn is taken
+            // here, or on "להתעלם".
+            val sheets = d.chat?.let { Links.offered(it, now) }.orEmpty()
             sheets.forEach { turns ->
                 item {
                     QuietLine(
-                        "אפשר להירשם בגיליון ״${turns.media?.name ?: "שנשלח"}״: " + Dates.plural(turns.media?.free ?: 0, "מקום פנוי אחד", "2 מקומות פנויים", "{n} מקומות פנויים"),
+                        Links.offer(turns),
                         "להירשם", { signUp = turns }, Modifier.padding(top = 10.dp),
                         second = "להתעלם" to {
                             Chats.updateMessage(context, name, turns) { it.copy(media = it.media?.copy(ignored = true)) }

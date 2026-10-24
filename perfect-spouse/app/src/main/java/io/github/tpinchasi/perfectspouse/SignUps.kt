@@ -98,7 +98,8 @@ object SignUps {
         return Layout(nameColumns, rows)
     }
 
-    fun find(grids: List<Documents.Grid>, today: LocalDate, names: List<String>): Found {
+    /** The family's rows and the free cells in `grids`: `names` are the family's (Links.names), `last` the user's last name. */
+    fun find(grids: List<Documents.Grid>, today: LocalDate, names: List<String>, last: String = ""): Found {
         val wanted = names.map { it.trim() }.filter { it.length >= 2 }.distinct()
         val free = mutableListOf<Slot>()
         val mine = mutableListOf<String>()
@@ -106,8 +107,8 @@ object SignUps {
             val l = layout(g, today) ?: continue
             for (row in l.rows) {
                 val r = row.cells
-                if (r.values.any { cell -> wanted.any { Family.named(cell, it) } }) {
-                    val who = l.nameColumns.keys.mapNotNull { r[it] }.firstOrNull { cell -> wanted.any { Family.named(cell, it) } }
+                if (r.values.any { cell -> ours(cell, wanted, last) }) {
+                    val who = l.nameColumns.keys.mapNotNull { r[it] }.firstOrNull { ours(it, wanted, last) }
                     mine += if (who != null) "${who.trim()} — ${row.label}" else row.label
                     continue
                 }
@@ -120,6 +121,37 @@ object SignUps {
         }
         val ordered = if (free.all { it.date != null }) free.sortedWith(compareBy({ it.date }, { it.tab }, { it.row }, { it.column })) else free
         return Found(ordered.take(MAX_FREE), mine.distinct())
+    }
+
+    private val SPLIT = Regex("""[\s,.()\-–/:;"״]+""")
+    private const val PREFIXES = "והלבמשכ"
+
+    private fun words(s: String) = s.replace(Regex("""[׳’`]"""), "'").lowercase().split(SPLIT).filter { it.isNotEmpty() }
+
+    /** `w` is `name`, or it with a prefix letter or two ("ונועה", "לנועה"). */
+    private fun isWord(w: String, name: String) =
+        w == name || (w.length > name.length && w.length - name.length <= 2 && w.endsWith(name) && w.dropLast(name.length).all { it in PREFIXES })
+
+    /**
+     * Whether a cell is the family's: one of `names` (the family's names and
+     * nicknames, the user's own; Links.names) as the whole cell ("נועה"), or
+     * with the user's last name ("נועה פינחסי"), an initial ("נועה פ."), or
+     * "של" ("אבא של נועה"). Not a first name in other company ("נועה כהן":
+     * another child), which until 0.9.21 made the sheet "signed up in" for
+     * anyone with a namesake in it, and hid the offer.
+     */
+    fun ours(cell: String, names: List<String>, last: String = ""): Boolean {
+        val ws = words(cell)
+        if (ws.isEmpty()) return false
+        val lastWords = words(last)
+        for (n in names) {
+            val nw = words(n)
+            if (nw.isEmpty() || nw.size > ws.size) continue
+            val at = (0..ws.size - nw.size).firstOrNull { i -> nw.indices.all { j -> isWord(ws[i + j], nw[j]) } } ?: continue
+            val rest = ws.subList(0, at) + ws.subList(at + nw.size, ws.size)
+            if (rest.isEmpty() || "של" in rest || rest.all { it.length == 1 } || rest.any { w -> lastWords.any { isWord(w, it) } }) return true
+        }
+        return false
     }
 
     /** One per row: a row with two empty name cells is one place to sign up. */

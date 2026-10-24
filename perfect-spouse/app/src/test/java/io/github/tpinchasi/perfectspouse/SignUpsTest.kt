@@ -36,7 +36,7 @@ class SignUpsTest {
             listOf("5.11.2026", "ה׳", "", ""),
             merged = listOf((7..7) to (2..3)),
         )
-        val found = SignUps.find(listOf(g), today, listOf("נועה"))
+        val found = SignUps.find(listOf(g), today, listOf("נועה"), "פינחסי")
         assertEquals(listOf("נועה פינחסי — יום ד׳ 4.11"), found.mine)
         assertEquals(listOf(4 to 3, 5 to 2, 5 to 3), found.free.map { it.row to it.column })
         assertEquals(listOf("יום ב׳ 2.11", "יום ג׳ 3.11"), SignUps.rows(found).map { it.label })
@@ -83,6 +83,29 @@ class SignUpsTest {
         assertFalse(task.event)
         assertEquals("מסיבת כיתה: כיבוד · עוגה", task.what)
         assertEquals("מסיבת כיתה: שתייה", SignUps.moved(task, r, words.copy(row = 7, label = "שתייה"), zone).what)
+    }
+
+    /** Whose cell: the name alone, with the family's last name, an initial, or "של"; not another child with the same first name. */
+    @Test
+    fun whoseCell() {
+        val names = listOf("נועה", "נועי", "Tomer")
+        for (cell in listOf("נועה", " נועה ", "נועה פינחסי", "פינחסי נועה", "נועה פ.", "אבא של נועה", "ההורים של נועי", "ונועה", "tomer", "נועה (3)"))
+            assertTrue(cell, SignUps.ours(cell, names, "פינחסי"))
+        for (cell in listOf("נועה כהן", "נועה פינחסי", "תומר", "", "אבא של נועם", "Tom", "הנועה שלנו"))
+            assertFalse(cell, SignUps.ours(cell, names, ""))
+        assertFalse(SignUps.ours("נועה כהן", names, "פינחסי"))
+        assertTrue(SignUps.ours("Tomer Pinchassi", names, "Pinchassi"))
+        assertFalse(SignUps.ours("Tomer Pinchassi", names, "פינחסי"))
+        // A namesake in the sheet no longer makes it signed up in: her row is someone else's, its free cell is free.
+        val g = grid(
+            listOf("תאריך", "הורה מלווה 1", "הורה מלווה 2"),
+            listOf("2.11.2026", "נועה כהן", ""),
+            listOf("3.11.2026", "", "נועה פינחסי"),
+            listOf("4.11.2026", "רון", "דנה"),
+        )
+        val found = SignUps.find(listOf(g), today, listOf("נועה"), "פינחסי")
+        assertEquals(listOf("נועה פינחסי — יום ג׳ 3.11"), found.mine)
+        assertEquals(listOf(2 to 2), found.free.map { it.row to it.column })
     }
 
     /** Things to bring: the column for names by its heading, a row by its words (with its amount, not its notes). */

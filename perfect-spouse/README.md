@@ -954,12 +954,17 @@ to a party, roles — can be signed up in from the app (`SignUps.kt`,
   copies the name and opens the sheet.
 - **In step with the sheet** (24.10.2026: the offer was stale — shown after
   signing up by hand or after the dates, and gone for good after signing up
-  here and taking it out of the sheet). The sheet is read again at most
-  hourly, on the person's page and after a summary (`Links.refreshSignUps`:
-  `MediaNote.free`, `mine`, `checked`), and the offer shows while there are
-  free rows the family isn't down for, for 90 days, one line per sheet;
-  "להתעלם" drops a sheet from the page (`MediaNote.ignored`; the messages
-  page's button stays). The event or task a sign-up makes remembers its
+  here and taking it out of the sheet). The sheet is read again when the
+  home page or the person's page opens (if older than two minutes) and
+  after a summary (hourly) (`Links.refreshSignUps`: `MediaNote.free`,
+  `mine`, `checked`; a sheet read last as not one to sign up in, daily).
+  The offer (`Links.offered`, `offer`) shows on home and on the chat's
+  page while the sheet has free rows, for 90 days, one line per sheet,
+  until a turn is taken here (`ChatTask.signUp`) or "להתעלם"
+  (`MediaNote.ignored`; the messages page's button stays); the family's
+  rows, if down in it by hand, are said on the line (`SignUps.ours`: a
+  name as the whole cell, with the user's last name, an initial or "של" —
+  not "נועה כהן"). The event or task a sign-up makes remembers its
   cell (`ChatTask.signUp`, `SignUps.Registration`), and the turn is one
   thing here and in the sheet: "שינוי מועד האירוע" offers the sheet's free
   rows and moves the registration (the same event, `SignUps.moved`),
