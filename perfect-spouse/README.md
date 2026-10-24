@@ -964,7 +964,11 @@ to a party, roles — can be signed up in from the app (`SignUps.kt`,
   (`MediaNote.ignored`; the messages page's button stays); the family's
   rows, if down in it by hand, are said on the line (`SignUps.ours`: a
   name as the whole cell, with the user's last name, an initial or "של" —
-  not "נועה כהן"). The event or task a sign-up makes remembers its
+  not "נועה כהן"). A sheet to sign up in is told of once, in a
+  notification of its own when the summary created nothing, else as a line
+  in the summary's (`MediaNote.notified`; "להירשם" opens the sheet,
+  `MainActivity.EXTRA_SIGN_UP`): the one exception to "created tasks and
+  events only". The event or task a sign-up makes remembers its
   cell (`ChatTask.signUp`, `SignUps.Registration`), and the turn is one
   thing here and in the sheet: "שינוי מועד האירוע" offers the sheet's free
   rows and moves the registration (the same event, `SignUps.moved`),

@@ -128,6 +128,13 @@ fun PersonScreen(name: String) {
     var addReminder by remember { mutableStateOf(false) }
     /** A linked sheet of turns, to sign up in (SignUpSheet). */
     var signUp by remember { mutableStateOf<ChatMessage?>(null) }
+    // From a sheet's notification ("להירשם", MainActivity.EXTRA_SIGN_UP): that sheet, straight away.
+    androidx.compose.runtime.LaunchedEffect(nav.signUp.value) {
+        nav.signUp.value?.let { t ->
+            nav.signUp.value = null
+            Chats.load(context, name)?.messages?.lastOrNull { it.time == t && it.media?.isLink == true }?.let { signUp = it }
+        }
+    }
     // The sign-up sheets linked lately, as they are now (read again if older than two minutes): the offer comes and goes with them.
     androidx.compose.runtime.LaunchedEffect(name) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Links.refreshSignUps(context, name, Links.OPENED) } }

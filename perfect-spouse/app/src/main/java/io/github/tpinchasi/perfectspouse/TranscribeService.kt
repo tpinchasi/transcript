@@ -800,14 +800,9 @@ class TranscribeService : Service() {
             notifyServiceDone(chat, fromThis, c.tasks, open, changedLines(changes), email)
             return
         }
-        // A sign-up sheet in them (a turn, something to bring): there's something to do in it.
-        val sheets = those.filter { m ->
-            m.media?.isLink == true && (m.media.free ?: 0) > 0 && m.media.mine == null && !m.media.ignored && GoogleSheets.id(m.media.source.orEmpty()) != null
-        }
-        val signUp = sheets.map { m ->
-            "אפשר להירשם בגיליון ״${m.media?.name ?: "שנשלח"}״: " +
-                Dates.plural(m.media?.free ?: 0, "מקום פנוי אחד", "2 מקומות פנויים", "{n} מקומות פנויים") + (m.media?.mine?.let { ". כבר רשומים: $it" } ?: "")
-        }
+        // A sign-up sheet to sign up in (Links.offered: free rows, no turn taken here, not ignored), not told of yet.
+        val sheets = Links.offered(c).filter { it.media?.notified == false }
+        val signUp = sheets.map { Links.offer(it) }
         val changed = changedLines(changes) + listOfNotNull(Shopping.line(Shopping.addedFrom(this, chat, summary.from, summary.to))) +
             Lists.lines(Lists.addedFrom(this, chat, summary.from, summary.to)) + signUp
         val profile = Profiles.load(this, chat)
@@ -815,10 +810,15 @@ class TranscribeService : Service() {
         if (profile.show == ContactProfile.Show.ALERT || Watch.saysNoNotifications(profile.remind)) return
         // Only a task or an event created, whatever was chosen: a summary with
         // nothing to do was "simply annoying" (18.10.2026); and only that, not
-        // a change or a sheet by itself (22.10.2026: "only notifications about
-        // created events, and about events and tasks scheduled to now"). The
-        // rest is on their page and in "מה חדש".
-        if (fromThis.isEmpty()) return
+        // a change (22.10.2026: "only notifications about created events, and
+        // about events and tasks scheduled to now"). The rest is on their page
+        // and in "מה חדש". The one exception, asked for on 24.10.2026: a sheet
+        // to sign up in, told of once, on its own when nothing was created.
+        if (fromThis.isEmpty()) {
+            sheets.forEach { notifySignUp(chat, it) }
+            told(chat, sheets)
+            return
+        }
         val sms = those.all { it.sms }
         val id = 2_000_000 + (chat.hashCode() and 0xFFFF)
         val fromSummary = c.tasks.filter { it.source.isEmpty() && it.from >= summary.from && it.to <= summary.to }
@@ -834,6 +834,42 @@ class TranscribeService : Service() {
             Dates.bidi(chat) + if (email) " · מייל" else if (sms) " · SMS" else " · וואטסאפ",
             fromThis, c.tasks, open, id, changed, listOfNotNull(remindAction(fromThis), signUpAction) + shareActions(chat, fromSummary, id),
         )
+        told(chat, sheets)
+    }
+
+    /** `sheets` told of (in a notification of their own, or a summary's): not again (MediaNote.notified). */
+    private fun told(chat: String, sheets: List<ChatMessage>) {
+        sheets.forEach { m -> Chats.updateMessage(this, chat, m) { it.copy(media = it.media?.copy(notified = true)) } }
+    }
+
+    /**
+     * A sheet to sign up in, linked in `chat`'s messages (Links.offered), on
+     * its own: its name, what's free, who's down already; "להירשם" opens it
+     * (MainActivity.EXTRA_SIGN_UP). Once per sheet (`told`). Asked for,
+     * 24.10.2026: until then it was only a line in a summary's notification.
+     */
+    private fun notifySignUp(chat: String, m: ChatMessage) {
+        if (!Settings.load(this).notifySummaries) return
+        val id = 7_000_000 + (GoogleSheets.id(m.media?.source.orEmpty()).hashCode() and 0xFFFF)
+        val open = PendingIntent.getActivity(
+            this, id,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(MainActivity.EXTRA_CHAT, chat).putExtra(MainActivity.EXTRA_SIGN_UP, m.time),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val free = Dates.plural(m.media?.free ?: 0, "מקום פנוי אחד", "2 מקומות פנויים", "{n} מקומות פנויים")
+        val lines = listOfNotNull(free, m.media?.mine?.let { "כבר רשומים: $it" }, Dates.bidi(chat))
+        val n = Notification.Builder(this, CHANNEL_DONE)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(getColor(R.color.launcher_bg))
+            .setContentTitle("אפשר להירשם בגיליון ״${m.media?.name ?: "שנשלח"}״")
+            .setContentText(free + " · " + Dates.bidi(chat))
+            .setStyle(Notification.BigTextStyle().bigText(lines.joinToString("\n")))
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, "להירשם", open).build())
+            .build()
+        getSystemService(NotificationManager::class.java).notify(id, n)
     }
 
     /** What changed, for a notification: "לא מתקיים: …", "זז: … · יום ראשון 18.10". */

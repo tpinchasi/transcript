@@ -66,6 +66,8 @@ data class MediaNote(
     val ignored: Boolean = false,
     /** When `free` and `mine` were last read from the sheet (Links.refreshSignUps); 0: when it was opened. */
     val checked: Long = 0,
+    /** A sign-up sheet told of in a notification already: once per sheet (TranscribeService.notifySignUp). */
+    val notified: Boolean = false,
 ) {
     val isImage: Boolean get() = kind == "image"
     val isVideo: Boolean get() = kind == "video"
@@ -234,6 +236,7 @@ data class Chat(
                             d.mine?.let { put("mine", it) }
                             if (d.ignored) put("ignored", true)
                             if (d.checked > 0) put("checked", d.checked)
+                            if (d.notified) put("notified", true)
                         })
                     }
                 })
@@ -316,6 +319,7 @@ data class Chat(
                                 d.str("mine"),
                                 d.optBoolean("ignored"),
                                 d.optLong("checked"),
+                                d.optBoolean("notified"),
                             )
                         },
                         m.optBoolean("sms"),

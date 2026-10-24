@@ -77,6 +77,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CHAT = "chat"
         /** …at their newest WhatsApp summary… */
         const val EXTRA_SUMMARY = "summary"
+        /** With EXTRA_CHAT: the sign-up sheet linked in the message at this time opens (a notification's "להירשם"). */
+        const val EXTRA_SIGN_UP = "sign_up"
         /** …or summarize their new messages now ("tap to summarize"). */
         const val EXTRA_SUMMARIZE = "summarize"
         /** Show this reminder in the list (its notification). */
@@ -231,6 +233,7 @@ private fun App(pending: MutableState<Intent?>) {
                 nav.home(Tab.PEOPLE)
                 nav.person(chat)
                 if (intent.getBooleanExtra(MainActivity.EXTRA_SUMMARY, false)) nav.messages(chat, Chats.load(context, chat)?.summary?.to ?: 0)
+                intent.getLongExtra(MainActivity.EXTRA_SIGN_UP, -1).takeIf { it > 0 }?.let { nav.signUp.value = it }
             }
             fix != null -> runCatching { nav.fix(SetupStep.of(Health.Item.valueOf(fix))) }
         }

@@ -31,6 +31,8 @@ class Nav(
     /** A task to ask when to remind of, as RemindersScreen shows it (from
      *  "להזכיר לי" on the notification that told of it). */
     val ask: MutableState<Long?> = androidx.compose.runtime.mutableStateOf(null)
+    /** A sign-up sheet's message (its time) whose sheet the person's page opens on arrival (a notification's "להירשם"). */
+    val signUp: MutableState<Long?> = androidx.compose.runtime.mutableStateOf(null)
 
     /** The short tour, at its step (Tour); null when it's not on. */
     val tour: MutableState<Int?> = androidx.compose.runtime.mutableStateOf(null)
