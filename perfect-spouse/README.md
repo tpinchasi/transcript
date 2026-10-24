@@ -960,9 +960,12 @@ to a party, roles — can be signed up in from the app (`SignUps.kt`,
   free rows the family isn't down for, for 90 days, one line per sheet;
   "להתעלם" drops a sheet from the page (`MediaNote.ignored`; the messages
   page's button stays). The event or task a sign-up makes remembers its
-  cell (`ChatTask.signUp`, `SignUps.Registration`): deleting it clears the
-  cell ("מחיקה, גם מהגיליון"), "לשנות את הרישום בגיליון" moves it to another
-  row, and a cell cleared by hand removes the event at the next read.
+  cell (`ChatTask.signUp`, `SignUps.Registration`), and the turn is one
+  thing here and in the sheet: "שינוי מועד האירוע" offers the sheet's free
+  rows and moves the registration (the same event, `SignUps.moved`),
+  "מחיקה" clears the cell too, and the name moved to another row or
+  cleared by hand in the sheet moves or removes the event at the next read
+  (`SignUps.trace`).
 - Settings → פרטיות shows the account, with "לנתק", which takes the
   permission back from Google too.
 

@@ -55,50 +55,66 @@ object SignUps {
     internal fun forNames(heading: String): Boolean =
         heading.lowercase().split(Regex("""[^\p{L}]+""")).filter { it.isNotEmpty() }.any { w -> w in WHO || (w.length > 2 && w.first() in "הו" && w.drop(1) in WHO) }
 
+    /** A tab as a sign-up sheet: its columns for names, and the rows below
+     *  its headings with what each one is. Null: it isn't one. */
+    private class Layout(val nameColumns: Map<Int, String>, val rows: List<Row>)
+
+    /** A row to sign up in: its number, its cells, and what it is: its date, or its words. */
+    private class Row(val n: Int, val cells: Map<Int, String>, val label: String, val date: LocalDate?)
+
+    private fun layout(g: Documents.Grid, today: LocalDate): Layout? {
+        // Its headings: the first row with two cells or more.
+        val (headingRow, headings) = g.rows.entries.firstOrNull { it.value.values.count { c -> c.isNotBlank() } >= 2 }?.toPair() ?: return null
+        val below = g.rows.filterKeys { it > headingRow }
+        if (below.isEmpty()) return null
+        val columns = g.rows.values.flatMap { it.keys }.toSortedSet()
+        val headed = headings.filterValues { it.isNotBlank() }
+        val who = headed.filterValues(::forNames)
+        // Dates: the column with the most of them, if there are a few.
+        val dateColumn = columns.maxByOrNull { c -> below.values.count { r -> r[c]?.let { date(it, today) } != null } }
+            ?.takeIf { c -> below.values.count { r -> r[c]?.let { date(it, today) } != null } >= 3 }
+        val nameColumns = when {
+            who.isNotEmpty() -> who
+            // A sheet of dates: any other heading, unless its cells are weekdays or numbers.
+            dateColumn != null -> headed.filter { (c, h) ->
+                c != dateColumn && !NOT_NAMES.containsMatchIn(h.trim()) && below.values.mapNotNull { it[c] }.let { v ->
+                    v.count { WEEKDAY.matches(it.trim()) || NUMBER.matches(it.trim()) } * 2 <= v.size
+                }
+            }
+            else -> emptyMap()
+        }.filterKeys { it != dateColumn }
+        if (nameColumns.isEmpty() || nameColumns.size > MAX_NAME_COLUMNS) return null
+        // What a row is: its date; or, without dates, the first column that isn't for names, with the rest of what's in it.
+        val keyColumn = dateColumn ?: columns.filter { it !in nameColumns }
+            .maxByOrNull { c -> below.values.count { !it[c].isNullOrBlank() } * 100 - c } ?: return null
+        val rows = below.mapNotNull { (n, r) ->
+            val key = r[keyColumn]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val date = if (dateColumn != null) date(key, today) ?: return@mapNotNull null else null
+            val label = if (date != null) longDate(date)
+            else (listOf(key) + r.filterKeys { it != keyColumn && it !in nameColumns && !NOTES.containsMatchIn(headings[it].orEmpty()) }.values)
+                .map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
+            Row(n, r, label, date)
+        }
+        return Layout(nameColumns, rows)
+    }
+
     fun find(grids: List<Documents.Grid>, today: LocalDate, names: List<String>): Found {
         val wanted = names.map { it.trim() }.filter { it.length >= 2 }.distinct()
         val free = mutableListOf<Slot>()
         val mine = mutableListOf<String>()
         for (g in grids) {
-            // Its headings: the first row with two cells or more.
-            val (headingRow, headings) = g.rows.entries.firstOrNull { it.value.values.count { c -> c.isNotBlank() } >= 2 }?.toPair() ?: continue
-            val below = g.rows.filterKeys { it > headingRow }
-            if (below.isEmpty()) continue
-            val columns = g.rows.values.flatMap { it.keys }.toSortedSet()
-            val headed = headings.filterValues { it.isNotBlank() }
-            val who = headed.filterValues(::forNames)
-            // Dates: the column with the most of them, if there are a few.
-            val dateColumn = columns.maxByOrNull { c -> below.values.count { r -> r[c]?.let { date(it, today) } != null } }
-                ?.takeIf { c -> below.values.count { r -> r[c]?.let { date(it, today) } != null } >= 3 }
-            val nameColumns = when {
-                who.isNotEmpty() -> who
-                // A sheet of dates: any other heading, unless its cells are weekdays or numbers.
-                dateColumn != null -> headed.filter { (c, h) ->
-                    c != dateColumn && !NOT_NAMES.containsMatchIn(h.trim()) && below.values.mapNotNull { it[c] }.let { v ->
-                        v.count { WEEKDAY.matches(it.trim()) || NUMBER.matches(it.trim()) } * 2 <= v.size
-                    }
-                }
-                else -> emptyMap()
-            }.filterKeys { it != dateColumn }
-            if (nameColumns.isEmpty() || nameColumns.size > MAX_NAME_COLUMNS) continue
-            // What a row is: its date; or, without dates, the first column that isn't for names, with the rest of what's in it.
-            val keyColumn = dateColumn ?: columns.filter { it !in nameColumns }
-                .maxByOrNull { c -> below.values.count { !it[c].isNullOrBlank() } * 100 - c } ?: continue
-            for ((n, r) in below) {
-                val key = r[keyColumn]?.takeIf { it.isNotBlank() } ?: continue
-                val date = if (dateColumn != null) date(key, today) ?: continue else null
-                val label = if (date != null) longDate(date)
-                else (listOf(key) + r.filterKeys { it != keyColumn && it !in nameColumns && !NOTES.containsMatchIn(headings[it].orEmpty()) }.values)
-                    .map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
+            val l = layout(g, today) ?: continue
+            for (row in l.rows) {
+                val r = row.cells
                 if (r.values.any { cell -> wanted.any { Family.named(cell, it) } }) {
-                    val who = nameColumns.keys.mapNotNull { r[it] }.firstOrNull { cell -> wanted.any { Family.named(cell, it) } }
-                    mine += if (who != null) "${who.trim()} — $label" else label
+                    val who = l.nameColumns.keys.mapNotNull { r[it] }.firstOrNull { cell -> wanted.any { Family.named(cell, it) } }
+                    mine += if (who != null) "${who.trim()} — ${row.label}" else row.label
                     continue
                 }
-                if (date != null && date < today) continue
-                val others = nameColumns.keys.mapNotNull { r[it]?.takeIf { v -> v.isNotBlank() } }
-                for ((c, heading) in nameColumns) {
-                    if (r[c].isNullOrBlank() && !g.isMerged(n, c)) free += Slot(g.title, n, c, label, date, heading.trim(), others)
+                if (row.date != null && row.date < today) continue
+                val others = l.nameColumns.keys.mapNotNull { r[it]?.takeIf { v -> v.isNotBlank() } }
+                for ((c, heading) in l.nameColumns) {
+                    if (r[c].isNullOrBlank() && !g.isMerged(row.n, c)) free += Slot(g.title, row.n, c, row.label, row.date, heading.trim(), others)
                 }
             }
         }
@@ -148,9 +164,11 @@ object SignUps {
 
     /**
      * Where the app signed the user up (ChatTask.signUp, SignUpSheet): the
-     * sheet, the cell and the text, to find it again. Taken out of the sheet
-     * by hand, the event goes (Links.refreshSignUps); deleting the event, or
-     * changing the turn, clears the cell (ReminderSheet). (24.10.2026)
+     * sheet, the cell and the text, to find it again. The turn is one thing,
+     * here and in the sheet (asked for, 24.10.2026): the event's date changed
+     * or the event deleted here, the sheet follows (ReminderSheet); the name
+     * moved to another row or taken out there by hand, the event follows
+     * (Links.refreshSignUps, `trace`).
      */
     data class Registration(val sheetId: String, val tab: String, val row: Int, val column: Int, val text: String) {
         val range: String get() = a1(tab, row, column)
@@ -166,14 +184,65 @@ object SignUps {
         }
     }
 
-    /** Whether `r`'s text is still in the sheet as read now: in its cell, or
-     *  elsewhere on its tab (rows moved; a common name anywhere passes too).
-     *  Null: the tab isn't there any more. */
-    fun stillThere(grids: List<Documents.Grid>, r: Registration): Boolean? {
+    /** A registration in the sheet as read now (`trace`). */
+    sealed interface Trace {
+        /** In its cell. */
+        object Kept : Trace
+
+        /** Its text is in another row, moved by hand: where it is now. */
+        class Moved(val slot: Slot) : Trace
+
+        /** Not on its tab any more. */
+        object Gone : Trace
+    }
+
+    /** `r` in the sheet as read now: in its cell; moved to another row to
+     *  sign up in, by hand (the event follows it); or gone. Its text in a
+     *  row that isn't one to sign up in counts as kept (a common name, a
+     *  note). Null: the tab isn't there any more, so there's no telling. */
+    fun trace(grids: List<Documents.Grid>, r: Registration, today: LocalDate): Trace? {
         val g = grids.firstOrNull { it.title == r.tab } ?: return null
         val text = r.text.trim()
-        if (g.rows[r.row]?.get(r.column)?.trim() == text) return true
-        return g.rows.values.any { row -> row.values.any { it.trim() == text } }
+        if (g.rows[r.row]?.get(r.column)?.trim() == text) return Trace.Kept
+        val l = layout(g, today)
+        val hit = l?.rows?.firstNotNullOfOrNull { row -> row.cells.entries.firstOrNull { it.value.trim() == text }?.let { row to it.key } }
+        if (l != null && hit != null) {
+            val (row, c) = hit
+            val others = l.nameColumns.keys.filter { it != c }.mapNotNull { row.cells[it]?.takeIf { v -> v.isNotBlank() } }
+            return Trace.Moved(Slot(g.title, row.n, c, row.label, row.date, l.nameColumns[c]?.trim().orEmpty(), others))
+        }
+        return if (g.rows.values.any { row -> row.values.any { it.trim() == text } }) Trace.Kept else Trace.Gone
+    }
+
+    /** When a day's turn is reminded of: the evening before, at 20:00. */
+    private fun eve(day: java.time.ZonedDateTime): Long = day.minusDays(1).withHour(20).toInstant().toEpochMilli()
+
+    /** The event of a turn taken in `slot` (one on a date), or the task of
+     *  any other row, with `r` on it; `title` is the sheet's. */
+    fun made(title: String, r: Registration, slot: Slot, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): ChatTask {
+        val day = slot.date?.atStartOfDay(zone)
+        return if (day != null) ChatTask(
+            "", "$title — ${r.text}", now, now, id = now * 100, source = Reminders.MANUAL,
+            at = day.toInstant().toEpochMilli(), timed = false, due = eve(day), signUp = r.encode(),
+        ) else ChatTask("", "$title: ${slot.label}", now, now, id = now * 100, source = Reminders.MANUAL, signUp = r.encode())
+    }
+
+    /** `task`, a turn's event or task, once the turn is `slot`'s instead, with
+     *  `r`'s text there: the same one (its id, its heads-up), on the new date
+     *  or with the new row's words. Moved here ("שינוי מועד האירוע") or in the
+     *  sheet by hand. */
+    fun moved(task: ChatTask, r: Registration, slot: Slot, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): ChatTask {
+        val here = r.copy(tab = slot.tab, row = slot.row, column = slot.column).encode()
+        val day = slot.date?.atStartOfDay(zone)
+        val title = task.what.substringBeforeLast(if (task.event) " — " else ": ")
+        return when {
+            day != null -> task.copy(
+                at = day.toInstant().toEpochMilli(), timed = false, due = eve(day), signUp = here,
+                what = if (task.event) task.what else "$title — ${r.text}",
+            )
+            task.event -> task.copy(at = null, timed = false, due = null, lead = null, quiet = false, signUp = here, what = "$title: ${slot.label}")
+            else -> task.copy(what = "$title: ${slot.label}", signUp = here)
+        }
     }
 
     /** 0 → "A", 26 → "AA". */

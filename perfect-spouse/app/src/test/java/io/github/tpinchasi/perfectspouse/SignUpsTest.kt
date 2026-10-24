@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -44,6 +45,44 @@ class SignUpsTest {
         assertEquals("הורה מלווה 2", first.heading)
         assertEquals(listOf("תמר"), first.others)
         assertEquals("'גיליון1'!D4", SignUps.a1(first))
+    }
+
+    /** A registration as the sheet is now: in its cell; moved by hand to another date, and the event follows; gone; no telling. */
+    @Test
+    fun registrationTraced() {
+        fun sheet(second: String, fourth: String) = grid(
+            listOf("תאריך", "יום", "הורה מלווה 1", "הורה מלווה 2"),
+            listOf("2.11.2026", "ב׳", "תמר", second),
+            listOf("3.11.2026", "ג׳", "", ""),
+            listOf("4.11.2026", "ד׳", fourth, "רון"),
+        )
+        val r = SignUps.Registration("sheet", "גיליון1", 2, 3, "נועה")
+        assertEquals(SignUps.Trace.Kept, SignUps.trace(listOf(sheet("נועה", "")), r, today))
+        assertEquals(SignUps.Trace.Gone, SignUps.trace(listOf(sheet("", "")), r, today))
+        assertNull(SignUps.trace(listOf(sheet("", "")), r.copy(tab = "אחר"), today))
+        val moved = SignUps.trace(listOf(sheet("", "נועה")), r, today) as SignUps.Trace.Moved
+        assertEquals(4 to 2, moved.slot.row to moved.slot.column)
+        assertEquals(LocalDate.of(2026, 11, 4), moved.slot.date)
+        assertEquals("הורה מלווה 1", moved.slot.heading)
+        assertEquals(listOf("רון"), moved.slot.others)
+        // The event made for the turn, then moved with it: the same event, on the new date, reminded of the evening before.
+        val zone = ZoneId.of("Asia/Jerusalem")
+        val event = SignUps.made("הסעות", r, SignUps.Slot("גיליון1", 2, 3, "יום ב׳ 2.11", LocalDate.of(2026, 11, 2), "הורה מלווה 2", listOf("תמר")), 1000, zone)
+        assertTrue(event.event)
+        assertEquals("הסעות — נועה", event.what)
+        assertEquals(LocalDate.of(2026, 11, 1).atStartOfDay(zone).withHour(20).toInstant().toEpochMilli(), event.due)
+        val after = SignUps.moved(event, r, moved.slot, zone)
+        assertEquals(event.id, after.id)
+        assertEquals("הסעות — נועה", after.what)
+        assertEquals(LocalDate.of(2026, 11, 4).atStartOfDay(zone).toInstant().toEpochMilli(), after.at)
+        assertEquals(LocalDate.of(2026, 11, 3).atStartOfDay(zone).withHour(20).toInstant().toEpochMilli(), after.due)
+        assertEquals(SignUps.Registration("sheet", "גיליון1", 4, 2, "נועה"), SignUps.Registration.decode(after.signUp))
+        // A row of words instead: a task, named after the row.
+        val words = SignUps.Slot("גיליון1", 6, 2, "כיבוד · עוגה", null, "מי מביא", emptyList())
+        val task = SignUps.made("מסיבת כיתה", r, words, 1000, zone)
+        assertFalse(task.event)
+        assertEquals("מסיבת כיתה: כיבוד · עוגה", task.what)
+        assertEquals("מסיבת כיתה: שתייה", SignUps.moved(task, r, words.copy(row = 7, label = "שתייה"), zone).what)
     }
 
     /** Things to bring: the column for names by its heading, a row by its words (with its amount, not its notes). */

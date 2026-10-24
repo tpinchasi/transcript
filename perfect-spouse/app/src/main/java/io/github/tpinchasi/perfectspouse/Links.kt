@@ -135,9 +135,10 @@ object Links {
      * rows and the family's rows as they are now (MediaNote.free, mine), so
      * "להירשם" comes and goes with the sheet — signed up by hand, or here and
      * then taken out, or the dates gone by (asked for, 24.10.2026); and a
-     * turn the app signed the user up for that's no longer in the sheet: its
-     * event goes, and the offer is back. At most once an hour, unless
-     * `force`. Over the network: off the main thread. True if read.
+     * turn the app signed the user up for, changed in the sheet by hand: the
+     * name moved to another row, its event moves; taken out, its event goes
+     * and the offer is back. At most once an hour, unless `force`. Over the
+     * network: off the main thread. True if read.
      */
     fun refreshSignUps(context: Context, chat: String, force: Boolean = false): Boolean {
         val c = Chats.load(context, chat) ?: return false
@@ -159,12 +160,21 @@ object Links {
                 val grids = runCatching { Documents.grids(f) }.getOrNull() ?: continue
                 val (free, mine) = signUps(context, grids)
                 for (m in ms) Chats.updateMessage(context, chat, m) { it.copy(media = it.media?.copy(free = free, mine = mine, checked = now)) }
-                // Signed up here, and taken out of the sheet since (by hand): the event goes.
+                // Signed up here, and changed in the sheet since, by hand: the name moved to another row,
+                // the event moves with it; taken out, the event goes (one thing, here and there).
+                val today = java.time.LocalDate.now()
                 for (t in c.tasks) {
-                    val r = SignUps.Registration.decode(t.signUp) ?: continue
-                    if (r.sheetId == id && SignUps.stillThere(grids, r) == false) {
-                        Chats.setTask(context, chat, t, null)
-                        Log.i(TAG, "a sign-up gone from the sheet: ${t.what}")
+                    val r = SignUps.Registration.decode(t.signUp)?.takeIf { it.sheetId == id } ?: continue
+                    when (val where = SignUps.trace(grids, r, today)) {
+                        SignUps.Trace.Gone -> {
+                            Chats.setTask(context, chat, t, null)
+                            Log.i(TAG, "a sign-up gone from the sheet: ${t.what}")
+                        }
+                        is SignUps.Trace.Moved -> {
+                            Chats.editTask(context, chat, t) { SignUps.moved(it, r, where.slot) }
+                            Log.i(TAG, "a sign-up moved in the sheet: ${t.what} → ${where.slot.label}")
+                        }
+                        else -> {}
                     }
                 }
                 read = true

@@ -1888,7 +1888,7 @@ object Chats {
         editTask(context, name, task) { it.copy(due = it.at ?: it.due, timed = it.timed, at = null, lead = null, quiet = false) }
 
     /** One task changed by `edit`, its alarms following. */
-    private fun editTask(context: Context, name: String, task: ChatTask, edit: (ChatTask) -> ChatTask) {
+    fun editTask(context: Context, name: String, task: ChatTask, edit: (ChatTask) -> ChatTask) {
         var before = emptyList<ChatTask>()
         val after = update(context, name) { chat ->
             before = chat.tasks

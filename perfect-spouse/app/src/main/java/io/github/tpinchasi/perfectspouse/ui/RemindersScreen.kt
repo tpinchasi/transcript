@@ -65,6 +65,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.tpinchasi.perfectspouse.ChatMessage
+import io.github.tpinchasi.perfectspouse.SignUps
+import io.github.tpinchasi.perfectspouse.GoogleSheets
+import io.github.tpinchasi.perfectspouse.GoogleAccess
 import io.github.tpinchasi.perfectspouse.CalendarSync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -272,28 +276,43 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
         nav.tell("נזכיר לך $label") { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
         changed()
     }
-    // Signed up in a sheet by the app (SignUps.Registration): deleting it clears the cell too,
-    // and "לשנות את הרישום בגיליון" picks another row (SignUpSheet with `replacing`). Asked for, 24.10.2026.
-    val registration = remember(t.signUp) { io.github.tpinchasi.perfectspouse.SignUps.Registration.decode(t.signUp) }
-    var changingSignUp by remember { mutableStateOf<io.github.tpinchasi.perfectspouse.ChatMessage?>(null) }
+    // Signed up in a sheet by the app (SignUps.Registration): one thing, here and in the sheet (asked for,
+    // 24.10.2026). "מחיקה" clears its cell too; "שינוי מועד האירוע" offers the sheet's free rows instead of
+    // a date (SignUpSheet with `replacing`: the new cell written, the old one cleared); changed in the sheet
+    // by hand, the event follows (Links.refreshSignUps).
+    val registration = remember(t.signUp) { SignUps.Registration.decode(t.signUp) }
+    var changingSignUp by remember { mutableStateOf<ChatMessage?>(null) }
     val sheetScope = androidx.compose.runtime.rememberCoroutineScope()
+    fun changeSignUp() {
+        val r = registration ?: return
+        val m = Chats.load(context, item.person)?.messages?.lastOrNull { GoogleSheets.id(it.media?.source.orEmpty()) == r.sheetId }
+        if (m != null) changingSignUp = m else nav.tell("ההודעה עם הקישור לגיליון כבר לא כאן")
+    }
+    /** Deleted here; from the sheet too if `cleared` (by `token`). `why`: Google didn't let us try. */
+    fun deleted(r: SignUps.Registration, token: String?, cleared: Boolean, why: String? = null) {
+        Chats.setTask(context, item.person, t, null)
+        nav.tell(
+            when {
+                cleared -> "נמחק, גם מהגיליון"
+                why != null -> "נמחק כאן, לא מהגיליון: " + why.trimEnd('.') + ". כדאי לפתוח את הגיליון ולמחוק בעצמך"
+                else -> "נמחק כאן. בגיליון לא מצאנו את הרישום, או שלא הצלחנו למחוק: כדאי לפתוח אותו"
+            },
+        ) {
+            Chats.restoreTask(context, item.person, t)
+            if (cleared && token != null) sheetScope.launch {
+                withContext(Dispatchers.IO) { runCatching { GoogleSheets.signUp(token, r.sheetId, r.range, r.text) } }
+            }
+            Jobs.changes.value++
+        }
+        changed()
+    }
     val clearFromSheet = rememberGoogleAuth(
-        io.github.tpinchasi.perfectspouse.GoogleAccess.SHARING, onFail = { nav.tell(it) }, pickFile = registration?.sheetId, what = "למחוק מהגיליון",
+        GoogleAccess.SHARING, onFail = { why -> registration?.let { deleted(it, null, false, why) } }, pickFile = registration?.sheetId, what = "למחוק מהגיליון",
     ) { token ->
         val r = registration ?: return@rememberGoogleAuth
         sheetScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching { io.github.tpinchasi.perfectspouse.GoogleSheets.undo(token, r.sheetId, r.range, r.text) }.getOrDefault(false)
-            }
-            Chats.setTask(context, item.person, t, null)
-            nav.tell(if (ok) "נמחק, גם מהגיליון" else "נמחק כאן. בגיליון לא מצאנו את הרישום, או שלא הצלחנו למחוק: כדאי לפתוח אותו") {
-                Chats.restoreTask(context, item.person, t)
-                if (ok) sheetScope.launch {
-                    withContext(Dispatchers.IO) { runCatching { io.github.tpinchasi.perfectspouse.GoogleSheets.signUp(token, r.sheetId, r.range, r.text) } }
-                }
-                Jobs.changes.value++
-            }
-            changed()
+            val ok = withContext(Dispatchers.IO) { runCatching { GoogleSheets.undo(token, r.sheetId, r.range, r.text) }.getOrDefault(false) }
+            deleted(r, token, ok)
         }
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -303,6 +322,12 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                 if (t.cancelled) Text("לא מתקיים", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
                 Text(Reminders.origin(item.person, t, item.via), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 (t.at ?: t.due)?.let { Text(if (t.at != null && !t.timed) Dates.day(it) else Dates.dayAndTime(it), style = MaterialTheme.typography.bodyMedium) }
+                registration?.let {
+                    Text(
+                        "רשום בגיליון בשם ״${Dates.bidi(it.text)}״ · שינוי מועד או מחיקה כאן יתעדכנו גם בגיליון",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 rule?.takeIf { !t.event }?.let { Text(it.text, style = MaterialTheme.typography.bodyMedium) }
             }
             if (leadPicking) {
@@ -418,7 +443,9 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                     Action(Icons.Default.Group, if (with.isEmpty()) "שיתוף" else "משותף עם " + with.joinToString(", ") { "״${it.name}״" } + " · לשנות") { sharingTask = true }
                 }
                 // A task's time is its reminder's ("שינוי מועד לתזכורת", above).
-                if (t.event) Action(Icons.Default.EditCalendar, "שינוי מועד האירוע") { picking = true }
+                // A turn in a sheet: its free rows, not a date (changeSignUp).
+                if (t.event) Action(Icons.Default.EditCalendar, "שינוי מועד האירוע") { if (registration != null) changeSignUp() else picking = true }
+                if (registration != null && !t.event) Action(Icons.Default.EditCalendar, "לעבור לשורה אחרת בגיליון") { changeSignUp() }
                 // What the model made it, the user changes (20.10.2026): an event rung as a task at its
                 // time; a task an event at its time, or at one picked when it has none.
                 if (!t.done && !t.cancelled) Action(
@@ -470,13 +497,7 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                     markDone(context, nav, item.person, t, true)
                     changed()
                 }
-                if (registration != null) Action(Icons.Default.EditCalendar, "לשנות את הרישום בגיליון") {
-                    val m = Chats.load(context, item.person)?.messages?.lastOrNull {
-                        io.github.tpinchasi.perfectspouse.GoogleSheets.id(it.media?.source.orEmpty()) == registration.sheetId
-                    }
-                    if (m != null) changingSignUp = m else nav.tell("ההודעה עם הקישור לגיליון כבר לא כאן")
-                }
-                Action(Icons.Default.Delete, if (registration != null) "מחיקה, גם מהגיליון" else if (rule != null && !t.event) "מחיקת כל הפעמים" else "מחיקה") {
+                Action(Icons.Default.Delete, if (rule != null && !t.event) "מחיקת כל הפעמים" else "מחיקה") {
                     if (registration != null) clearFromSheet()
                     else {
                         Chats.setTask(context, item.person, t, null)
