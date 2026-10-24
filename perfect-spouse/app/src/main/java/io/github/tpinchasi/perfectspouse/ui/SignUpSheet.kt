@@ -112,7 +112,10 @@ fun SignUpSheet(chat: String, message: ChatMessage, replacing: ChatTask? = null,
         }.onSuccess { turns = it }.onFailure { failed = (it as? Links.NotOpened)?.message ?: "לא הצלחנו לפתוח את הגיליון (אין אינטרנט?)" }
     }
     var picked by remember { mutableStateOf<SignUps.Slot?>(null) }
-    var text by rememberSaveable { mutableStateOf(SignUps.nameToWrite(MyVoice.load(context).name, family)) }
+    // The name to write: as it was written for the turn being moved, or the family's.
+    var text by rememberSaveable {
+        mutableStateOf(replacing?.let { SignUps.Registration.decode(it.signUp)?.text } ?: SignUps.nameToWrite(MyVoice.load(context).name, family))
+    }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     /** All the free rows, not only the first: "עוד". */
