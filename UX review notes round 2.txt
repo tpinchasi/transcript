@@ -1,0 +1,223 @@
+IFocus 0.9.12 — UX review round 2 notes — 10/24/2026
+Severity counts: Must fix 8, Nice to have 62, Question 0
+Marks are in % of the screen, from its top-left corner; #n is the number shown on the screen.
+
+== A · First start ==
+[A5] Step 1, "לא עכשיו" (a-onboarding-notnow) #1
+  NICE TO HAVE: לתת לנו
+    marks: area x 68.6–77.5%, y 71.8–75.3%
+[A6] Step 2 of 3: calls (a-onboarding-4) #1
+  NICE TO HAVE: ...שבחרת, נצטרך גישה להקלטות של שיחות עם אנשי הקשר שחברת.
+    marks: area x 0.1–94.3%, y 22–30.4%
+[A6] Step 2 of 3: calls (a-onboarding-4) #2
+  NICE TO HAVE: סיכומי השיחות נשארים בטלפון שלך, ולא יישלחו לאף גורם חיצוני
+    marks: area x 53.5–81.4%, y 76.5–79.9%
+[A11] Who to add (a-choose-people) #1
+  NICE TO HAVE: אפשר להוסיף ולהסיר אנשי קשר ללא הגבלה
+    marks: area x 42.4–93.7%, y 19.2–22.1%
+[A11] Who to add (a-choose-people) #2
+  NICE TO HAVE: להעיף
+    marks: area x 9.8–94.2%, y 32.4–36.8%
+[A15] Summarize earlier calls and messages? (a-choose-catchup) #1
+  NICE TO HAVE: מאיזו תקופה לסכם שיחות והודעות קודמות?
+    marks: area x 56.2–95.2%, y 39.3–41.4%
+== B · Home: the three tabs ==
+[B1] Events, while work is running (b-soon) #1
+  NICE TO HAVE: להסיר את זה, כל ההדרכות על השימוש באפליקציה ייכנסו בתוך האייקון של סימן השאלה
+    marks: area x 45.8–64.9%, y 6–12.6%
+[B5] Contacts (b-people) #1
+  NICE TO HAVE: שמופיעים כאן
+    marks: area x 23.6–44.3%, y 11.9–16.4%
+[B6] Contacts, further down (b-people-2) #1
+  MUST FIX: קופת חולים, בנק, עירייה וחברת האשראי. אנחנו מנטרים הודעות sms שמגיעות אליך ויוצרים מהן משימות ואירועים. אפשר להפסיק לעקוב אחרי נותני שירות לפי הצורך
+    marks: area x 1.9–95%, y 55.4–61.7%
+[B6] Contacts, further down (b-people-2) #2
+  MUST FIX: ארגונים ונותני שירותים
+    marks: area x 78.3–96.7%, y 53.4–55.1%
+[B7] Tasks (b-tasks) #1
+  MUST FIX: את רשימת קניון תעביר למשימות מועדפות. תבטל את קבוצות משימות. תשאיר את כפתור קבוצת משימות חדשה עם עיצוב של כפתור.
+    כשאני מוסיפה קבוצת משימות, היא תתווסף לי לרשימת המשימות, עם כותרת משלה, למשל - משימות לשבת.  אם יש לי יותר מ-5 קבוצות משימות, הן יופיעו במסך המשימות בצורה סגורה (כמו רכיב אקודריון), וכשאני אלחץ על הקבוצה היא תפתח במסך כך שאראה את כל המשימות שהיא מכילה.
+    marks: area x 0–97.1%, y 25.3–50.7%
+== C · Short tour ==
+[C1] "מי ומה" asks first (c-tour-ask)
+  NICE TO HAVE: לבטל
+[C2] 1/5 Events (c-tour-1) #1
+  NICE TO HAVE: אירועים לימים הקרובים יופיעו כאן
+    marks: area x 15.9–93.5%, y 9–12.4%
+[C3] 2/5 Open tasks (c-tour-2)
+  NICE TO HAVE: שים לב שהמסך ברקע הוא לא המסך הרלוונטי, צריך להיות במסך המשימות
+[C3] 2/5 Open tasks (c-tour-2) #2
+  NICE TO HAVE: עם או בלי
+    marks: area x 72.8–79.9%, y 43.2–45.7%
+[C4] 3/5 Task or event by voice (c-tour-3) #1
+  NICE TO HAVE: יצירת משימה או אירוע
+    marks: area x 45.1–91.5%, y 52–55.2%
+[C4] 3/5 Task or event by voice (c-tour-3) #2
+  NICE TO HAVE: ״צור לי משימה לקנות חלב ביום חמישי״, או ״צור אירוע - חתונה של מירב וירון ב-24.10, ותזכיר לי  באותו יום בשעה 17:00״.
+    פשוט מקליטים מה שצריך ואנחנו כבר נדאג להכניס לאפליקציה.
+    marks: area x 11.9–92.8%, y 55.6–61.6%
+[C5] 4/5 Contacts (c-tour-4) #1
+  NICE TO HAVE: שהגדרת
+    marks: area x 7.4–44.2%, y 54.3–57.4%
+[C5] 4/5 Contacts (c-tour-4) #2
+  NICE TO HAVE: אפשר להוסיף או להסיר אנשי קשר לפי הצורך
+    marks: area x 15.3–75.3%, y 58.2–60.6%; area x 59.7–91.5%, y 60.6–63.1%
+== D · Voice button ==
+[D1] Listening (from אירועים) (d-voice-recording) #1
+  NICE TO HAVE: להסיר
+    marks: area x 45.1–62.2%, y 73.4–75.4%
+[D5] Before the speech model is in (d-voice-no-model)
+  MUST FIX: עדיין עובדים על התקנת רכיבי האפליקציה. כשנסיים אפשר יהיה להקליט
+[D6] Saved (snackbar) (q-snack-task-added) #1
+  NICE TO HAVE: להוסיף עוד אפשרות - לערוך
+    marks: area x 16.6–24.1%, y 71.4–75%
+[D7] Saved with a time (snackbar) (q-snack-task-timed) #1
+  NICE TO HAVE: תוסיף - תזכורת מחר ב- 8:0
+    marks: area x 38.8–46.6%, y 71–74.6%
+[D9] Listening (from משימות) (d-voice-tasks-recording) #1
+  NICE TO HAVE: איזו משימה ליצור?
+    marks: area x 40.2–97.2%, y 66.3–73.3%
+[D14] Microphone refused (d-voice-no-mic) #1
+  NICE TO HAVE: נצטרך
+    marks: area x 66.9–76.1%, y 67.8–71.2%
+[D14] Microphone refused (d-voice-no-mic) #2
+  NICE TO HAVE: להסיר
+    marks: area x 29.7–83.8%, y 72.2–75.6%
+== E · Contacts ==
+[E1] Contact page (e-person) #1
+  NICE TO HAVE: על מה דיברתם?
+    marks: area x 83.2–96.7%, y 58.7–61.4%
+[E2] Contact settings: who (e-person-settings) #1
+  NICE TO HAVE: להסיר. זה צריך להופיע בהגדרה של קבוצת וואטספ, לא לאיש קשר
+    marks: area x 2.7–97.2%, y 65.6–86.4%
+[E3] Contact settings: middle (e-person-settings-2) #1
+  MUST FIX: איך קוראים לאיש הקשר?
+    בתוך השדה לכתוב: רלוונטי רק אם איש הקשר שמור אצלך בכינוי (ולא בשם שלו)
+    marks: area x 2.2–97%, y 46.6–57%
+[E3] Contact settings: middle (e-person-settings-2) #2
+  MUST FIX: להעיף
+    marks: area x 0.8–94.9%, y 56.3–61.7%
+[E3] Contact settings: middle (e-person-settings-2) #3
+  NICE TO HAVE: להעיף
+    marks: area x 3.1–97.9%, y 63.2–92.2%
+[E4] "רק מה שביקשתי לדעת" chosen (e-person-settings-alert) #1
+  NICE TO HAVE: כנל להסיר
+    marks: area x 2.1–95.4%, y 72.4–90.6%
+[E6] Contact settings: bottom (e-person-settings-3) #1
+  NICE TO HAVE: איש קשר רלוונטי לרשימת קניות
+    marks: area x 53.1–96%, y 26.4–29.6%
+[E6] Contact settings: bottom (e-person-settings-3) #2
+  NICE TO HAVE: לסנכרן עם יומן google
+    marks: area x 58.3–96.8%, y 34–37.2%
+[E6] Contact settings: bottom (e-person-settings-3) #3
+  NICE TO HAVE: אירועים ומשימות שיגיעו מאיש הקשר הזה יסונכרנו גם עם ה- calender שלך
+    marks: area x 18.6–95.6%, y 37.8–42%
+[E6] Contact settings: bottom (e-person-settings-3) #4
+  NICE TO HAVE: כתובת Gmail של איש הקשר
+    marks: area x 38.6–92%, y 46–51.2%
+[E6] Contact settings: bottom (e-person-settings-3) #6
+  NICE TO HAVE: להוסיף כאן כותרת-
+    הגדרות מתקדמות
+    marks: area x 18.3–95.6%, y 5–9.1%
+[E6] Contact settings: bottom (e-person-settings-3) #7
+  NICE TO HAVE: להעיף
+    marks: area x 23–96.8%, y 21–25.1%
+[E6] Contact settings: bottom (e-person-settings-3) #8
+  NICE TO HAVE: נושאים שחשוב שנשים לב אליהם בתקשורת שלך עם איש הקשר
+    marks: area x 8–91.3%, y 11.9–16.6%
+[E6] Contact settings: bottom (e-person-settings-3) #10
+  NICE TO HAVE: למחוק את היסטוריית השיחות וההתכתבויות עם איש הקשר
+    marks: area x 44.8–98.3%, y 88.4–92.8%
+[E6] Contact settings: bottom (e-person-settings-3) #5
+  NICE TO HAVE: להעיף
+    marks: area x 2.4–92.8%, y 53.6–58.9%
+[E6] Contact settings: bottom (e-person-settings-3) #11
+  NICE TO HAVE: לסכם מחדש הודעות
+    marks: area x 68.2–96.2%, y 73.3–78.6%
+[E6] Contact settings: bottom (e-person-settings-3) #9
+  NICE TO HAVE: להפסיק את ניטור התקשורת עם איש הקשר
+    marks: area x 46.6–98.2%, y 82.2–86.6%
+[E6] Contact settings: bottom (e-person-settings-3) #12
+  NICE TO HAVE: להעיף
+    marks: area x 53.7–96.6%, y 59.5–65%
+[E7] A family contact's settings (e-person-settings-family) #1
+  NICE TO HAVE: להסיר
+    marks: area x 0–98.9%, y 65.8–80.4%
+[E8] A family contact's groups (e-person-settings-family-groups) #1
+  NICE TO HAVE: נשים לב למשימות ואירועים שנוגעים למיכל בקבוצות האלו
+    marks: area x 5.9–97.1%, y 64.4–70.9%
+[E9] A group's settings: who it's about (e-group-family) #1
+  NICE TO HAVE: להעיף
+    marks: area x 0–95.8%, y 67.7–73.3%
+[E9] A group's settings: who it's about (e-group-family) #2
+  NICE TO HAVE: אנשי קשר רלוונטיים לקבוצה
+    marks: area x 60–98.1%, y 74.8–79.4%
+[E9] A group's settings: who it's about (e-group-family) #3
+  NICE TO HAVE: להעיף
+    marks: area x 0–96.3%, y 85.9–92.9%
+[E15] Add a contact (e-add-person) #1
+  NICE TO HAVE: מספר טלפון
+    marks: area x 36.2–53%, y 71.4–75.8%
+[E15] Add a contact (e-add-person) #2
+  NICE TO HAVE: נוכל לנטר משימות ואירועים בקבוצות שרלוונטיות לאיש הקשר
+    marks: area x 4.5–86.7%, y 75.8–80.1%
+[E17] A family member without a phone (e-add-phoneless) #1
+  NICE TO HAVE: ילד, ילדה או בן משפחה אחר?
+    marks: area x 54.8–81.2%, y 38.2–41.6%
+[E17] A family member without a phone (e-add-phoneless) #2
+  NICE TO HAVE: לאיש הקשר
+    marks: area x 21.1–56%, y 61.6–64.9%
+[E19] Offered right after adding (e-add-person-catchup)
+  NICE TO HAVE: אפשר לייצא לכאן הודעות וואטסאפ קודמות
+[E19] Offered right after adding (e-add-person-catchup) #1
+  NICE TO HAVE: אנחנו לא מחוברים לוואטסאפ שלך ולא יכולים לקרוא התכתבויות קודמות עם איש הקשר. כדי שנוכל לסכם את ההתכתבות שלך עם רונית, צריך לייצא את ההתכתבות לכאן, או לחבר את וואטספ.
+    במקום המשפט הקיים, לכתוב את זה כטקסט בגודל רגיל ולא קטן
+    marks: area x 13.8–96.3%, y 60.6–64.6%; area x 3.7–85.7%, y 54–60.2%
+[E19] Offered right after adding (e-add-person-catchup) #3
+  NICE TO HAVE: לחבר את וואטסאפ
+    marks: area x 56.5–89.3%, y 71.5–74.2%
+[E21] New contact, nothing yet (e-person-new) #1
+  NICE TO HAVE: להעיף את החיווי הזה מאנשי קשר כי הסרנו את ההגדרה הזו
+    marks: area x 10.8–80%, y 17.9–20%
+== F · Family without a phone ==
+[F3] Edit (m-family-edit) #1
+  NICE TO HAVE: לאיש הקשר
+    marks: area x 27.6–55.1%, y 58–61.2%
+== G · Calls ==
+[G6] Transcribe again? (f-retranscribe-confirm) #1
+  NICE TO HAVE: האירועים והמשימות שנוצרו משיחה זו עשויים להשתנות.
+    marks: area x 16.3–62.4%, y 47.7–52.7%; area x 55.6–82.3%, y 50–52.5%
+== L · Settings ==
+[L1] Permissions (j-settings-1) #1
+  NICE TO HAVE: אין גישה
+    marks: area x 38.2–94.7%, y 54–57.3%
+[L1] Permissions (j-settings-1) #2
+  NICE TO HAVE: בזמן שהגדרת
+    marks: area x 41.8–76.8%, y 70.7–73.8%
+[L2] About me, calls (j-settings-2) #1
+  NICE TO HAVE: שמי
+    marks: area x 78.6–94%, y 38.5–41.7%
+[L3] WhatsApp (j-settings-4) #1
+  NICE TO HAVE: גישה להודעות וואטסאפ
+    marks: area x 50.9–97.9%, y 10.4–14.9%
+[L3] WhatsApp (j-settings-4) #2
+  NICE TO HAVE: התראות בלבד
+    marks: area x 54.6–88.2%, y 14.8–18.4%
+[L3] WhatsApp (j-settings-4) #3
+  NICE TO HAVE: חיבור לוואטסאפ
+    marks: area x 44.9–87.9%, y 28.4–32.2%
+[L3] WhatsApp (j-settings-4) #4
+  NICE TO HAVE: נקרא רק התראות שיגיעו אליך משיחות וקבוצות בוואטסאפ. שיחות מושתקות לא ייקראו
+    marks: area x 0.3–88.9%, y 18.8–26.8%
+[L3] WhatsApp (j-settings-4) #5
+  NICE TO HAVE: כשהאפליקציה מחוברת לוואטסאפ, יש לנו גישה לכל ההתכתבויות שלך עם אנשי קשר ובקבוצות שונות, כולל הודעות קוליות וקבצי תמונה.
+    marks: area x 3.5–87.2%, y 32.1–43.6%
+[L4] SMS and email, sharing (j-settings-5) #1
+  NICE TO HAVE: אפשר ליצור עד ארבע קבוצות עם אנשי קשר לבחירתך, ולשתף את אנשי הקשר בקבוצה במשימות ובאירועים
+    marks: area x 2.1–97.3%, y 50–57.4%
+== Messages catalog ==
+[S1] Snackbar: Voice button: after saving a task or an event
+  MUST FIX: למשל: רופא שיניים
+    מתחת לשדה לכתוב: אפשר גם להקליט את הנושא, או איש הקשר, ואנחנו נאתר משימות ואירועים קשורים
+[S2] Snackbar: Voice button: after adding list items
+  MUST FIX: להסיר את השורה שמתחת לשדה
