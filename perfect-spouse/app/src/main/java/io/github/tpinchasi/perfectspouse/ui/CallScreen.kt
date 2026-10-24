@@ -331,11 +331,11 @@ fun CallScreen(fileName: String) {
     }
 
     if (confirmRetranscribe) ConfirmDialog(
-        "לתמלל מחדש?", "נתמלל את כל השיחה שוב, נזהה מי אמר מה ונסכם מחדש. התזכורות הפתוחות מהשיחה הזו יוחלפו.", "לתמלל מחדש",
+        "לתמלל מחדש?", "נתמלל את כל השיחה שוב, נזהה מי אמר מה ונסכם מחדש. האירועים והמשימות שנוצרו משיחה זו עשויים להשתנות.", "לתמלל מחדש",
         onDismiss = { confirmRetranscribe = false },
     ) { TranscribeService.enqueue(context, listOf(id), whole = true) }
     if (confirmResummarize) ConfirmDialog(
-        "לסכם מחדש?", "התזכורות הפתוחות מהשיחה הזו יוחלפו.", "לסכם מחדש", onDismiss = { confirmResummarize = false },
+        "לסכם מחדש?", "האירועים והמשימות שנוצרו משיחה זו עשויים להשתנות.", "לסכם מחדש", onDismiss = { confirmResummarize = false },
     ) { TranscribeService.summarize(context, listOf(id)) }
     sheet?.let { ReminderSheet(it) { sheet = null } }
     renaming?.let { i -> if (t != null && r != null) SpeakerDialog(t, r, i, d.person) { renaming = null } }

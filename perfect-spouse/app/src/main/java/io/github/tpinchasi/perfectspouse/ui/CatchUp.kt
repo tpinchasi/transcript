@@ -117,6 +117,12 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
                 ", ונאסוף מתוכן אירועים ומשימות.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        // Asked above the choice (UX review round 2, 24.10.2026: A15).
+        Text(
+            if (service || people.isNotEmpty() && people.none { !it.group && !it.service }) "מאיזו תקופה לסכם הודעות קודמות?"
+            else "מאיזו תקופה לסכם שיחות והודעות קודמות?",
+            style = MaterialTheme.typography.titleSmall,
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CatchUp.Period.entries.forEach { p ->
                 FilterChip(selected = p == period, onClick = { period = p }, label = { Text(p.label) })
@@ -146,19 +152,24 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
                         f.whatsApp > 0 -> "הודעות וואטסאפ מהתקופה הזו — נבקש אותן מוואטסאפ"
                         f.whatsAppLater > 0 -> "הודעות וואטסאפ מהתקופה הזו — נבקש אותן מוואטסאפ כשהצ׳אט יגיע"
                         direct -> "לא מצאנו את הצ׳אט בוואטסאפ"
-                        else -> "הודעות וואטסאפ קודמות אפשר להביא בייצוא של הצ׳אט"
+                        else -> "אפשר לייצא לכאן הודעות וואטסאפ קודמות"
                     },
                     note = when {
                         f.whatsApp > 0 -> null
                         f.whatsAppLater > 0 -> "וואטסאפ שולח את הצ׳אטים כמה דקות אחרי החיבור, או כשמגיעה מהם הודעה. אם זה לא קורה, אפשר לייצא את הצ׳אט."
                         direct -> "אפשר להביא אותן בייצוא של הצ׳אט."
-                        else -> "או לחבר את וואטסאפ, ואז נבקש אותן מוואטסאפ."
+                        // The designer's words, in the text's own size (UX review round 2, 24.10.2026: E19).
+                        else -> "אנחנו לא מחוברים לוואטסאפ שלך ולא יכולים לקרוא התכתבויות קודמות " +
+                            (if (one != null && people.singleOrNull()?.group == true) "עם הקבוצה" else "עם איש הקשר") +
+                            ". כדי שנוכל לסכם את ההתכתבות שלך" + (one?.let { " עם ${Dates.bidi(it)}" } ?: "") +
+                            ", צריך לייצא את ההתכתבות לכאן, או לחבר את וואטסאפ."
                     },
+                    bigNote = f.whatsApp == 0 && f.whatsAppLater == 0 && !direct,
                 ) {
                     if (f.whatsApp == 0) Column {
                         TextButton(onClick = { exportHelp = !exportHelp }) { Text(if (exportHelp) "להסתיר" else "איך מייצאים?") }
                         // Linking, right here: it was "בהגדרות" (17.10.2026).
-                        if (!direct) TextButton(onClick = { onSkip(); nav.fix(SetupStep.WHATSAPP_LINK) }) { Text("לחבר") }
+                        if (!direct) TextButton(onClick = { onSkip(); nav.fix(SetupStep.WHATSAPP_LINK) }) { Text("לחבר את וואטסאפ") }
                     }
                 }
                 if (exportHelp) ExportHelp(one)
@@ -202,13 +213,13 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
 }
 
 @Composable
-private fun FoundRow(icon: ImageVector, text: String, note: String? = null, action: (@Composable () -> Unit)? = null) {
+private fun FoundRow(icon: ImageVector, text: String, note: String? = null, bigNote: Boolean = false, action: (@Composable () -> Unit)? = null) {
     Row(verticalAlignment = Alignment.Top) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 2.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(text, style = MaterialTheme.typography.bodyLarge)
-            note?.let { SmallNote(it) }
+            note?.let { if (bigNote) Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp)) else SmallNote(it) }
             action?.invoke()
         }
     }

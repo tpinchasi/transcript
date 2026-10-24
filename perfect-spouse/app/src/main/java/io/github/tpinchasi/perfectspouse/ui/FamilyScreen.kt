@@ -77,7 +77,7 @@ fun FamilyGroupsRow(name: String) {
                 }, label = { Text(Dates.bidi(g)) })
             }
         }
-        if (all.isNotEmpty()) SmallNote("מה שנוגע ל${Dates.bidi(name)} בקבוצות שבחרת — בשם או בכינוי — יגיע אליך כתזכורת.")
+        if (all.isNotEmpty()) SmallNote("נשים לב למשימות ואירועים שנוגעים ל${Dates.bidi(name)} בקבוצות האלו")
     }
 }
 
@@ -91,7 +91,7 @@ fun GroupFamilyRow(group: String) {
     val linked by loaded(refresh to group, emptyList<String>()) { Family.of(context, group).map { it.name } }
     var adding by remember { mutableStateOf(false) }
     Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("הקבוצה קשורה ל…", style = MaterialTheme.typography.titleSmall)
+        Text("אנשי קשר רלוונטיים לקבוצה", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             members.forEach { m ->
                 FilterChip(selected = m.name in linked, onClick = {
@@ -102,10 +102,7 @@ fun GroupFamilyRow(group: String) {
             AssistChip(onClick = { adding = true }, label = { Text("ילד בלי טלפון") }, leadingIcon = { Icon(Icons.Default.Add, null) })
         }
         if (members.isEmpty()) SmallNote("בני המשפחה הם אנשי הקשר שהגדרת כ׳הבת שלי׳, ׳אשתי׳ וכו׳ — וילדים בלי טלפון, שאפשר להוסיף כאן.")
-        SmallNote(
-            if (linked.isEmpty()) "למשל קבוצת ההורים בכיתה של הבת שלך: מה שנוגע לה בקבוצה — בשם או בכינוי — יגיע אליך כתזכורת."
-            else "מה שנוגע ל" + linked.joinToString(" ול") { Dates.bidi(it) } + " בקבוצה — בשם או בכינוי — יגיע אליך כתזכורת. בקשות לכל הכיתה נשארות של ״כולם״.",
-        )
+        // What it does went unsaid (UX review round 2, 24.10.2026: E9).
     }
     if (adding) FamilyDialog(null, group = group) { adding = false }
 }
@@ -132,7 +129,7 @@ fun FamilyDialog(member: FamilyMember?, group: String? = null, onDone: () -> Uni
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("שם") }, placeholder = { Text("נועה") })
-                OutlinedTextField(about, { about = it }, Modifier.fillMaxWidth(), label = { Text("מי זה?") }, placeholder = { Text("הבת שלי, כיתה ג׳2") })
+                OutlinedTextField(about, { about = it }, Modifier.fillMaxWidth(), label = { Text("ילד, ילדה או בן משפחה אחר?") }, placeholder = { Text("הבת שלי, כיתה ג׳2") })
                 OutlinedTextField(
                     nicknames, { nicknames = it }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("כינויים (לא חובה)") }, placeholder = { Text("נועל׳ה, נוני") },
@@ -140,7 +137,7 @@ fun FamilyDialog(member: FamilyMember?, group: String? = null, onDone: () -> Uni
                 if (name.trim() in taken) SmallNote("כבר יש בן משפחה בשם הזה.")
                 if (member == null) SmallNote("יש לו או לה טלפון? אפשר להוסיף אותם כאיש קשר ולבחור ׳הבת שלי׳ או ׳הבן שלי׳.")
                 if (all.isNotEmpty()) {
-                    Text("קבוצות שקשורות אליו או אליה", style = MaterialTheme.typography.titleSmall)
+                    Text("קבוצות שקשורות לאיש הקשר", style = MaterialTheme.typography.titleSmall)
                     all.forEach { g ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickableRow { chosen = if (g in chosen) chosen - g else chosen + g }) {
                             Checkbox(checked = g in chosen, onCheckedChange = { on -> chosen = if (on) chosen + g else chosen - g })

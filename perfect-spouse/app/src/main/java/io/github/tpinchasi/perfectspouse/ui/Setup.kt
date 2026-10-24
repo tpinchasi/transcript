@@ -269,7 +269,7 @@ internal fun copyFor(step: SetupStep, names: String, recorder: Recorders.Kind = 
         denied = "בלי התראות לא נוכל להזכיר לך כלום. אפשר לאפשר בכל רגע.",
     )
     SetupStep.ALARMS -> StepCopy(
-        Icons.Default.AlarmOn, "תזכורות בדקה המדויקת",
+        Icons.Default.AlarmOn, "תזכורות בזמן שהגדרת",
         "בלי זה תזכורות עלולות להגיע באיחור של כמה דקות. במסך שייפתח: להפעיל את המתג ולחזור לכאן.",
         denied = "התזכורות עלולות להגיע באיחור של כמה דקות.",
     )

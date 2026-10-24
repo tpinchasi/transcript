@@ -133,7 +133,7 @@ fun SharingSection() {
     var creating by remember { mutableStateOf(false) }
     var invite by remember { mutableStateOf<Sharing.Invite?>(null) }
     Text(
-        "אפשר ליצור עד ארבע קבוצות עם אנשי קשר לבחירתך, ולשתף את הקבוצה במשימות ובאירועים",
+        "אפשר ליצור עד ארבע קבוצות עם אנשי קשר לבחירתך, ולשתף את אנשי הקשר בקבוצה במשימות ובאירועים",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
     )

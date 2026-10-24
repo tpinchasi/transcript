@@ -121,6 +121,16 @@ fun HelpScreen() {
                 }
                 items(found, key = { "found:" + it.id }) { t -> TopicRow(t, expanded = true) {} }
             }
+            // Every guide behind "?" (UX review round 2, 24.10.2026: B1, C1): the tours, first.
+            item(key = "tours") {
+                val (app, settings, person) = rememberTours()
+                Column {
+                    SectionTitle("סיורים באפליקציה")
+                    TextButton(onClick = app) { Text("סיור קצר באפליקציה") }
+                    TextButton(onClick = settings) { Text("סיור בהגדרות") }
+                    person?.let { TextButton(onClick = it) { Text("סיור בהגדרות של איש קשר") } }
+                }
+            }
             for (section in Help.SECTIONS) {
                 item(key = "section:$section") { SectionTitle(section) }
                 items(Help.TOPICS.filter { it.section == section }, key = { "topic:" + it.id }) { t ->

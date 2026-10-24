@@ -169,7 +169,7 @@ private val ASKS = mapOf(
     Health.Item.BATTERY to "שהסיכומים יקרו לבד, גם ברקע?",
     Health.Item.FILES to "שנקרא גם הודעות קוליות ותמונות?",
     Health.Item.CALL_START to "שנדע מתי שיחה מתחילה?",
-    Health.Item.ALARMS to "שתזכורות יגיעו בדקה המדויקת?",
+    Health.Item.ALARMS to "שתזכורות יגיעו בזמן שהגדרת?",
     Health.Item.SMS to "שנביא גם הודעות SMS קודמות?",
 )
 
@@ -181,7 +181,7 @@ private val ASKS = mapOf(
  * end: the one next step, the download, which permissions are on.
  */
 @Composable
-fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
+fun SoonScreen(padding: PaddingValues) {
     val context = LocalContext.current
     val nav = LocalNav.current
     val refresh = rememberRefresh()
@@ -207,12 +207,6 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
     val cutCalls = data.cutCalls.filter { it.recording.id !in queue && running?.recordingId != it.recording.id }
     val first = data.loaded && data.people == 0
     fun fix(item: Health.Item) = nav.fix(SetupStep.of(item))
-    fun tour() {
-        context.getSharedPreferences("onboarding", 0).edit().putBoolean("tourSeen", true).apply()
-        onTour()
-    }
-    // "מי ומה" asks first (UX review, 21.10.2026).
-    var askTour by remember { mutableStateOf(false) }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
@@ -222,9 +216,8 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
         item {
             TabHeader(
                 if (first) (if (data.owner.isBlank()) "הי, טוב שבאת!" else "הי ${Dates.bidi(data.owner)}, טוב שבאת!") else greeting(data.owner),
+                // No "מי ומה": the tours are in the help, behind "?" (UX review round 2, 24.10.2026: B1).
                 onSettings = { nav.settings() }, date = true, search = true,
-                // Always there (UX review, 21.10.2026: it had gone once the tour was seen).
-                extra = { Pill("מי ומה", { askTour = true }) },
             )
         }
         if (!data.loaded) return@LazyColumn
@@ -379,12 +372,6 @@ fun SoonScreen(padding: PaddingValues, onTour: () -> Unit) {
     settling?.let { ClosedGroupDialog(it) { settling = null; Jobs.changes.value++ } }
     signingUp?.let { (chat, m) -> SignUpSheet(chat, m) { signingUp = null; Jobs.changes.value++ } }
     if (cutOpen) WholeCallsDialog(cutCalls, onDismiss = { cutOpen = false })
-    if (askTour) androidx.compose.material3.AlertDialog(
-        onDismissRequest = { askTour = false },
-        text = { Text("רוצה שנראה לך מה אפשר לעשות כאן ואיפה נמצא כל דבר?", style = MaterialTheme.typography.bodyLarge) },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { askTour = false; tour() }) { Text("תראו לי") } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = { askTour = false }) { Text("לא עכשיו") } },
-    )
 }
 
 /**

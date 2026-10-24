@@ -115,6 +115,8 @@ fun SettingsScreen() {
                         item == Health.Item.AUTO_RECORD && ok -> null
                         item == Health.Item.AUTO_RECORD && !Health.ok(context, item) -> ({ Text(Health.problem(context, item)) })
                         item == Health.Item.AUTO_RECORD -> ({ Text("אי אפשר לבדוק אוטומטית") })
+                        // "אין גישה" (UX review round 2, 24.10.2026).
+                        !ok && item == Health.Item.FILES -> ({ Text("אין גישה") })
                         !ok -> ({ Text(Health.problem(context, item)) })
                         else -> null
                     },
@@ -126,7 +128,7 @@ fun SettingsScreen() {
             }
 
             SectionTitle("עליי", Modifier.spot("settings:me"))
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("השם שלי") })
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("שמי") })
             ListItem(
                 headlineContent = { Text("הקול שלי") },
                 supportingContent = { Text(if (voice.hasVoice) "שמור — כך מופיע השם שלך בשיחות ולא ״דובר 1״" else "עוד לא הוקלט") },
@@ -157,7 +159,7 @@ fun SettingsScreen() {
             }
 
             SectionTitle("וואטסאפ", Modifier.spot("settings:whatsapp"))
-            Text("מאיפה לקרוא את ההודעות", style = MaterialTheme.typography.titleSmall)
+            Text("גישה להודעות וואטסאפ", style = MaterialTheme.typography.titleSmall)
             // Directly needs the link: the first time, through linking.
             WhatsAppModeOptions(direct) { on ->
                 if (on && !linked) nav.fix(SetupStep.WHATSAPP_LINK) else if (on != direct) WhatsAppLink.setDirect(context, on)
@@ -333,7 +335,7 @@ fun SettingsScreen() {
                 supportingContent = { Text("איך עושים משהו, ומה כל הגדרה עושה.") },
                 modifier = Modifier.clickableRow { nav.help() },
             )
-            // The tours, here and on "מי ומה"; not in the help (UX review, 21.10.2026).
+            // The tours, here and in the help ("?", UX review round 2, 24.10.2026).
             TextButton(onClick = { nav.startTour() }) { Text("סיור קצר באפליקציה") }
             TextButton(onClick = { nav.guide.value = Guide(SETTINGS_TOUR) }) { Text("סיור בהגדרות") }
             Text("איך זה עובד", style = MaterialTheme.typography.titleSmall)

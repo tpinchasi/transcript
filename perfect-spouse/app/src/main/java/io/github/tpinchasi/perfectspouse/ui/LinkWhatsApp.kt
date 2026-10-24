@@ -248,17 +248,16 @@ private fun openWhatsApp(context: Context): Boolean {
     return runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
 }
 
-private const val NOTIFICATIONS = "בלי חיבור לוואטסאפ. נשמר מה שמופיע כהתראה בטלפון — חסרים מה שענית, צ׳אטים מושתקים " +
-    "והודעות שהגיעו כשהצ׳אט היה פתוח."
-private const val DIRECT = "מחברים את וואטסאפ כמו ״וואטסאפ ווב״, ונשמרות כל ההודעות מהאנשים שבחרת — גם מה שענית — " +
-    "עם הודעות קוליות ותמונות. כשמוסיפים מישהו, אפשר לבקש מוואטסאפ גם את ההודעות הקודמות שלו."
+// The designer's words (UX review round 2, 24.10.2026).
+private const val NOTIFICATIONS = "נקרא רק התראות שיגיעו אליך משיחות וקבוצות בוואטסאפ. שיחות מושתקות לא ייקראו."
+private const val DIRECT = "כשהאפליקציה מחוברת לוואטסאפ, יש לנו גישה לכל ההתכתבויות שלך עם אנשי קשר ובקבוצות שונות, כולל הודעות קוליות וקבצי תמונה."
 
 /** The two ways to read WhatsApp (WhatsAppLink.setDirect): first-run setup and Settings. */
 @Composable
 fun WhatsAppModeOptions(direct: Boolean, onChoose: (Boolean) -> Unit) {
     Column(Modifier.selectableGroup()) {
-        ChoiceRow(!direct, "מההתראות", NOTIFICATIONS) { onChoose(false) }
-        ChoiceRow(direct, "ישירות מוואטסאפ", DIRECT) { onChoose(true) }
+        ChoiceRow(!direct, "התראות בלבד", NOTIFICATIONS) { onChoose(false) }
+        ChoiceRow(direct, "חיבור לוואטסאפ", DIRECT) { onChoose(true) }
     }
 }
 

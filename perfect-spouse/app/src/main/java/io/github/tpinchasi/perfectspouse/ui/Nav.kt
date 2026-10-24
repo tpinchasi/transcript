@@ -1,8 +1,21 @@
 package io.github.tpinchasi.perfectspouse.ui
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarVisuals
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import io.github.tpinchasi.perfectspouse.People
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -31,6 +44,8 @@ class Nav(
     /** A task to ask when to remind of, as RemindersScreen shows it (from
      *  "להזכיר לי" on the notification that told of it). */
     val ask: MutableState<Long?> = androidx.compose.runtime.mutableStateOf(null)
+    /** A task or an event whose sheet opens over whatever is shown: "לערוך" on the message that it was saved. */
+    val editing: MutableState<People.Item?> = androidx.compose.runtime.mutableStateOf(null)
     /** A sign-up sheet's message (its time) whose sheet the person's page opens on arrival (a notification's "להירשם"). */
     val signUp: MutableState<Long?> = androidx.compose.runtime.mutableStateOf(null)
 
@@ -108,9 +123,44 @@ class Nav(
         }
     }
 
+    /** As `tell`, with "לערוך" beside "לבטל" (the designer's, UX review round 2, 24.10.2026): `edit` opens what was saved. */
+    fun tellWithEdit(message: String, edit: () -> Unit, undo: () -> Unit) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar(EditableSnack(message, edit))
+            if (r == SnackbarResult.ActionPerformed) undo()
+        }
+    }
+
     companion object {
         const val SEP = "\u0001"
     }
 }
 
 val LocalNav = staticCompositionLocalOf<Nav> { error("no Nav") }
+
+/** A message with "לערוך" too (Nav.tellWithEdit); its action, "לבטל". */
+class EditableSnack(override val message: String, val onEdit: () -> Unit) : SnackbarVisuals {
+    override val actionLabel: String = "לבטל"
+    override val withDismissAction: Boolean = false
+    override val duration: SnackbarDuration = SnackbarDuration.Short
+}
+
+/** The messages at the bottom of the screen: Material's, and those with "לערוך" (EditableSnack). */
+@Composable
+fun Snacks(state: SnackbarHostState, modifier: Modifier = Modifier) {
+    SnackbarHost(state, modifier) { data ->
+        val v = data.visuals
+        if (v is EditableSnack) Snackbar(
+            Modifier.padding(12.dp),
+            action = {
+                Row {
+                    val colors = ButtonDefaults.textButtonColors(contentColor = SnackbarDefaults.actionColor)
+                    TextButton(onClick = { data.dismiss(); v.onEdit() }, colors = colors) { Text("לערוך") }
+                    TextButton(onClick = { data.performAction() }, colors = colors) { Text(v.actionLabel) }
+                }
+            },
+        ) { Text(v.message) }
+        else Snackbar(data)
+    }
+}

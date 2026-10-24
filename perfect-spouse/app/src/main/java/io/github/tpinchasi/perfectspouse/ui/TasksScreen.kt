@@ -1,5 +1,11 @@
 package io.github.tpinchasi.perfectspouse.ui
 
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -93,11 +99,13 @@ private fun load(context: android.content.Context): TasksData {
 }
 
 /**
- * משימות (was קניות; the designer's, 17.10.2026): the favourite tasks, then
- * the task groups — the shopping list, and the user's own lists — then what
- * there is to do without a day and a time, newest first. Done ones are one
- * line away. Favourites, and "קבוצות משימות" for the fixed lists: the UX
- * review, 21.10.2026.
+ * משימות (was קניות; the designer's, 17.10.2026): the favourites — the
+ * shopping list first, then the tasks marked so — then each task group the
+ * user made, under its own heading with what's open in it, then "+ קבוצת
+ * משימות חדשה", then what there is to do without a day and a time, newest
+ * first. Done ones are one line away. UX review round 2, 24.10.2026 (B7):
+ * the shopping list among the favourites, no "קבוצות משימות" of cards; more
+ * than five groups, each closed until tapped.
  */
 @Composable
 fun TasksScreen(padding: PaddingValues) {
@@ -107,6 +115,9 @@ fun TasksScreen(padding: PaddingValues) {
     val data by loaded(refresh, TasksData(), cache = "tasks") { load(context) }
     var sheet by remember { mutableStateOf<People.Item?>(null) }
     var newList by remember { mutableStateOf(false) }
+    // More than five groups: closed, and opened one by one (the designer's accordion).
+    val folded = data.lists.size > FOLD_AFTER
+    var opened by remember { mutableStateOf(emptySet<Long>()) }
 
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 96.dp)) {
         item { TabHeader("משימות", onSettings = null, search = true) }
@@ -114,6 +125,11 @@ fun TasksScreen(padding: PaddingValues) {
         item {
             Column(Modifier.padding(horizontal = 20.dp).tourTarget(TourSpot.TASKS_LIST)) {
                 Caption("משימות מועדפות")
+                val shopping = data.shopping.filter { it.bought == null }
+                WhiteCard(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), onClick = { nav.shopping() }) {
+                    Text("רשימת קניות", style = MaterialTheme.typography.titleSmall)
+                    Text(summary(shopping.map { it.text.replace("*", "") }), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
+                }
                 if (data.favorites.isEmpty()) Text(
                     "משימה שסימנת כמועדפת תופיע כאן.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp),
@@ -123,28 +139,42 @@ fun TasksScreen(padding: PaddingValues) {
         items(data.favorites, key = { "fav\u0001${it.person}\u0001${it.task.id}" }) { item ->
             TaskRow(item, data.owner, Modifier.padding(horizontal = 20.dp), onDone = { on -> markDone(context, nav, item.person, item.task, on) }) { sheet = item }
         }
-        item {
-            Column(Modifier.padding(horizontal = 20.dp)) {
-                Caption("קבוצות משימות")
-                val shopping = data.shopping.filter { it.bought == null }
-                val cards = listOf<Triple<String, String, () -> Unit>>(
-                    Triple("רשימת קניות", summary(shopping.map { it.text.replace("*", "") }), { nav.shopping() }),
-                ) + data.lists.map { l -> Triple(l.name, summary(l.open.map { it.text }), { nav.list(l.id) }) }
-                cards.chunked(2).forEach { row ->
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        row.forEach { (title, sub, open) ->
-                            WhiteCard(Modifier.weight(1f).heightIn(min = 72.dp), onClick = open) {
-                                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
-                            }
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
+        // Each task group: its heading (opens it, to add and change), and what's open in it, to tick off here.
+        data.lists.forEach { l ->
+            val open = !folded || l.id in opened
+            item(key = "list\u0001${l.id}") {
+                GroupHeading(
+                    l, folded, open,
+                    onToggle = { opened = if (l.id in opened) opened - l.id else opened + l.id },
+                    onOpen = { nav.list(l.id) },
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
+            if (open) {
+                items(l.open, key = { "item\u0001${l.id}\u0001${it.id}" }) { li ->
+                    GroupItemRow(li.text, li.from, Modifier.padding(horizontal = 20.dp)) {
+                        val before = Lists.get(context, l.id)
+                        Lists.setDone(context, l.id, li.id, true)
+                        Jobs.changes.value++
+                        nav.tell("סומן: " + li.text) { before?.let { Lists.restore(context, it) }; Jobs.changes.value++ }
                     }
                 }
-                Text(
-                    "+ קבוצת משימות חדשה", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.clickable { newList = true }.padding(vertical = 12.dp),
-                )
+                if (l.open.isEmpty()) item(key = "empty\u0001${l.id}") {
+                    Text(
+                        "אין כאן משימות פתוחות.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+        item {
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                // A button, as the designer has it (it was a line of text).
+                OutlinedButton(onClick = { newList = true }, Modifier.padding(top = 16.dp)) {
+                    Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("קבוצת משימות חדשה")
+                }
                 Caption("משימות")
             }
         }
@@ -168,9 +198,60 @@ fun TasksScreen(padding: PaddingValues) {
     sheet?.let { ReminderSheet(it, onDismiss = { sheet = null }) }
     if (newList) ListDialog("יצירת קבוצת משימות חדשה", "", "", "ליצור", create = true, onDismiss = { newList = false }) { name, about ->
         newList = false
-        val l = Lists.create(context, name, about)
+        Lists.create(context, name, about)
         Jobs.changes.value++
-        nav.list(l.id)
+        // On this screen now, under its own heading; what goes in it is added there.
+        nav.tell("נוספה קבוצת משימות: $name")
+    }
+}
+
+/** More than this many task groups: each closed until tapped. */
+private const val FOLD_AFTER = 5
+
+/** A task group's heading: its name and how much is open; closed (`folded`), tapping opens it here, else opens its screen. */
+@Composable
+private fun GroupHeading(l: FixedList, folded: Boolean, open: Boolean, onToggle: () -> Unit, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(onClickLabel = if (!folded) "לפתוח" else if (open) "לסגור" else "להציג") { if (folded) onToggle() else onOpen() }
+                .padding(top = 16.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                l.name, Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (l.open.isEmpty()) "ריקה" else Dates.plural(l.open.size, "אחת פתוחה", "2 פתוחות", "{n} פתוחות"),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (folded) {
+                Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, Modifier.padding(start = 4.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Open, the way to its screen too (to add, rename, share).
+                if (open) IconButton(onClick = onOpen) { Icon(Icons.Default.MoreVert, "לפתוח את ״${l.name}״", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            } else Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, Modifier.padding(start = 4.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (folded && !open) Hairline()
+    }
+}
+
+/** A task group's item on משימות: its tick box (ticked, it's done there) and what. */
+@Composable
+private fun GroupItemRow(text: String, from: String, modifier: Modifier = Modifier, onDone: () -> Unit) {
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClickLabel = "סימון כבוצע", onClick = onDone).padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TickBox(false)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
+                if (from.isNotEmpty()) Text("מ-${Dates.bidi(from)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Hairline()
     }
 }
 

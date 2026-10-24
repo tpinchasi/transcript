@@ -1575,6 +1575,29 @@ notification showed work the app had no way to):
 Asked for (16.10.2026): long work left people not knowing what the app was
 doing, and the only way out was stopping everything.
 
+## The designer's second review (24.10.2026)
+
+Seventy notes on 0.9.12–0.9.19's screens, all done (0.9.22); the notes are
+in the workspace's "UX review notes round 2.txt". Besides the wording:
+- **משימות:** the shopping list is the first of the favourites; the task
+  groups the user makes are no longer cards but sections of their own, a
+  heading each with what's open in it to tick off there, and closed until
+  tapped when there are more than five; "קבוצת משימות חדשה" is a button.
+- **Tours behind "?":** "מי ומה" and its question are gone from home; the
+  help lists the tours first. The tour's open-tasks step is over the Tasks
+  screen, its tab lit.
+- **A contact's settings:** "מה להראות לך" and "מה יגיע אליך" are a group's
+  only (a contact goes by its kind; one set to "רק מה שביקשתי לדעת" before
+  can go back), and so is the mode line on the person's page; the rest is
+  under "הגדרות מתקדמות"; the Google address is only typed. A group's
+  "להסתיר את ההתראות" shows only where it's on, to turn it off.
+- **Saved by voice:** "לערוך" beside "לבטל" opens what was saved
+  (`Nav.tellWithEdit`, `Nav.editing`); a task's time is said as
+  "תזכורת …".
+- **Kept as it was, on purpose:** calendar sync says "אירועים", not
+  "אירועים ומשימות" as written, since tasks aren't synced; the family
+  field the review both renamed and removed is renamed, with its note gone.
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

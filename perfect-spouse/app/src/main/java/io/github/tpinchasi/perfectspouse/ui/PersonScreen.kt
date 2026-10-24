@@ -189,7 +189,8 @@ fun PersonScreen(name: String) {
                             }
                             else -> io.github.tpinchasi.perfectspouse.Kinds.outcome(d.profile, d.group, true).first { it.first == io.github.tpinchasi.perfectspouse.Kinds.Line.NOTIFY }.second
                         }
-                        if (!service && mode != null) Text(
+                        // A group's only: a contact's choice went (UX review round 2, 24.10.2026: E21).
+                        if (!service && d.group && mode != null) Text(
                             mode, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(top = 2.dp).clickable(onClickLabel = "לשנות") { settings = true },
                         )
@@ -269,7 +270,7 @@ fun PersonScreen(name: String) {
                 }
             }
 
-            item { SectionTitle("מה היה") }
+            item { SectionTitle("על מה דיברתם?") }
             if (d.feed.isEmpty()) item { Pending("עוד אין סיכומים. אחרי השיחה או ההודעה הבאה עם ${Dates.bidi(name)}, הם יופיעו כאן.") }
             items(d.feed, key = { it.key }) { e ->
                 Box(Modifier.padding(bottom = 8.dp)) { FeedCard(e, showPerson = false, preparing = preparing) { openEntry(nav, e) } }
@@ -474,11 +475,13 @@ private fun PersonSettingsContent(
     val preparing = remember { Models.summaryModelFile(context) == null }
     if (!service) {
         Box(Modifier.padding(top = 16.dp)) { ProfileFields(name, d.group, edit, onEdit) }
-        if (d.group) Box(Modifier.spot("person:quiet")) {
-            SettingSwitch(
-                "להסתיר את ההתראות של הקבוצה", "ההודעות עדיין יישמרו ויסוכמו כאן",
-                remember { mutableStateOf(name in Settings.load(context).quietChats) },
-            ) { on -> Settings.update(context) { it.copy(quietChats = if (on) it.quietChats + name else it.quietChats - name) } }
+        // Gone (UX review round 2, 24.10.2026: E9); a group whose notifications are hidden already can still show them again.
+        val quiet = remember { mutableStateOf(name in Settings.load(context).quietChats) }
+        val wasQuiet = remember { quiet.value }
+        if (d.group && wasQuiet) Box(Modifier.spot("person:quiet")) {
+            SettingSwitch("להסתיר את ההתראות של הקבוצה", "ההודעות עדיין יישמרו ויסוכמו כאן", quiet) { on ->
+                Settings.update(context) { it.copy(quietChats = if (on) it.quietChats + name else it.quietChats - name) }
+            }
         }
         if (d.group) Box(Modifier.padding(top = 8.dp).spot("person:family")) { GroupFamilyRow(name) }
         // Family (a kind of theirs): the groups about them, as a group's page links them (GroupFamilyRow).
@@ -497,19 +500,19 @@ private fun PersonSettingsContent(
     Box(Modifier.spot("person:catchup")) {
         SettingLink(if (service || d.group) "לסכם הודעות קודמות" else "לסכם שיחות והודעות קודמות", null) { catchUp = true }
     }
-    if (d.chat?.summaries?.isNotEmpty() == true && !preparing) Box(Modifier.spot("person:redo")) { SettingLink("לסכם מחדש", null) { redo = true } }
+    if (d.chat?.summaries?.isNotEmpty() == true && !preparing) Box(Modifier.spot("person:redo")) { SettingLink("לסכם מחדש הודעות", null) { redo = true } }
     Spacer(Modifier.height(10.dp))
     Column(Modifier.spot("person:stop")) {
         when {
             service -> if (!ignored) DangerLink("להפסיק לקרוא ולמחוק") { confirm = "stopReading" }
-            d.following -> DangerLink("להפסיק לעקוב אחרי ${Dates.bidi(name)}") { confirm = "unfollow" }
+            d.following -> DangerLink(if (d.group) "להפסיק את ניטור התקשורת עם הקבוצה" else "להפסיק את ניטור התקשורת עם איש הקשר") { confirm = "unfollow" }
             else -> DangerLink("לעקוב שוב") {
                 follow(context, name)
                 Jobs.changes.value++
                 onClose()
             }
         }
-        if (!service) DangerLink("למחוק את כל המידע על ${Dates.bidi(name)}") { confirm = "delete" }
+        if (!service) DangerLink(if (d.group) "למחוק את היסטוריית ההתכתבויות עם הקבוצה" else "למחוק את היסטוריית השיחות וההתכתבויות עם איש הקשר") { confirm = "delete" }
     }
     if (catchUp) CatchUpSheet(name) { catchUp = false }
     if (redo) RedoDialog(name) { redo = false }

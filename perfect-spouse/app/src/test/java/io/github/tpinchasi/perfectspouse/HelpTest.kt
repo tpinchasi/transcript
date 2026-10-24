@@ -24,7 +24,8 @@ class HelpTest {
     fun prefixesDontHideAWord() {
         // "ולחסום", "בקבוצה": the word without ו, ב, ל…
         assertTrue(Help.search("ולחסום").any { it.id == "block" })
-        assertTrue(Help.search("להסתיר התראות בקבוצה").any { it.id == "quietGroup" })
+        // "quietGroup" went with its switch (UX review round 2): a prefixed word of another.
+        assertTrue(Help.search("ולבטל תזכורות לאירוע").any { it.id == "quietEvent" })
     }
 
     @Test

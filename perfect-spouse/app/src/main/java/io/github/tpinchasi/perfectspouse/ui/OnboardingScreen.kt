@@ -313,7 +313,7 @@ private fun NotNowSheet(lost: String, onAllow: () -> Unit, onSkip: () -> Unit, o
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
             Text(lost, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(14.dp))
-            LaterNote("אפשר לאפשר גישה גם בהמשך, דרך: הגדרות ← הרשאות.")
+            LaterNote("אפשר לתת לנו גישה גם בהמשך, דרך: הגדרות ← הרשאות.")
             Spacer(Modifier.height(20.dp))
             PrimaryButton("לאפשר גישה", onAllow)
             QuietButton("להמשיך בלי", onSkip)
@@ -381,8 +381,8 @@ internal fun CallsAccess(status: Models.Status?, onDone: () -> Unit, onSkip: () 
     PermissionPage(
         status, 2, "הקלטת השיחות", "להפיק את המקסימום משיחות",
         // Google's Phone app keeps its recordings to itself: they're sent to the app, and only the calls' times are asked for.
-        if (google) "כדי שנוכל ליצור משימות ואירועים מתוך שיחות עם אנשי הקשר שבחרת, נצטרך לדעת מתי שיחות מתחילות ונגמרות. " +
-            "את ההקלטות שולחים לנו מאפליקציית הטלפון של Google בכמה לחיצות."
+        // The designer's words (UX review round 2, 24.10.2026); the recordings are still sent from Google's Phone app.
+        if (google) "כדי שנוכל ליצור משימות ואירועים מתוך שיחות עם אנשי הקשר שבחרת, נצטרך גישה להקלטות של שיחות עם אנשי הקשר שבחרת."
         else "כדי שנוכל ליצור משימות ואירועים מתוך שיחות עם אנשי הקשר שבחרת, נצטרך גישה להקלטות השיחות איתם.",
         example = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -399,7 +399,7 @@ internal fun CallsAccess(status: Models.Status?, onDone: () -> Unit, onSkip: () 
             Hairline()
             ExampleTask("להתקשר לדודה מלכה", "")
         },
-        promise = if (google) "נסכם רק שיחות ששולחים לנו. הכול נשאר בטלפון." else "נתמלל רק שיחות עם אנשי הקשר שבחרת. ההקלטות נשמרות רק על המכשיר שלך",
+        promise = if (google) "סיכומי השיחות נשארים בטלפון שלך, ולא יישלחו לאף גורם חיצוני." else "נתמלל רק שיחות עם אנשי הקשר שבחרת. ההקלטות נשמרות רק על המכשיר שלך",
         inFlow = inFlow, onAllow = ::allow, onLater = { later = true },
     )
     if (later) NotNowSheet(
@@ -579,7 +579,7 @@ fun ChoosePeopleScreen() {
         Column(Modifier.fillMaxSize().padding(padding)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
                 Text(
-                    "נקרא רק את השיחות וההודעות עם אנשי הקשר שיוגדרו כאן. אפשר להוסיף ולהסיר מתי שרוצים.",
+                    "נקרא רק את השיחות וההודעות עם אנשי הקשר שיוגדרו כאן. אפשר להוסיף ולהסיר אנשי קשר ללא הגבלה.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
                 )
                 people.forEach { p ->
@@ -604,10 +604,6 @@ fun ChoosePeopleScreen() {
                     modifier = Modifier.padding(top = 14.dp).fillMaxWidth()
                         .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
                         .clickable { adding = true }.padding(13.dp),
-                )
-                Text(
-                    "אנשי הקשר עצמם נשארים סגורים בפנינו: רואים רק את מי שבחרת.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp),
                 )
                 OutlinedTextField(
                     name, { name = it }, Modifier.fillMaxWidth().padding(top = 24.dp), singleLine = true,

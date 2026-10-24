@@ -1,5 +1,10 @@
 package io.github.tpinchasi.perfectspouse.ui
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -49,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 /** What the tour points at. */
-enum class TourSpot { NONE, SOON_LIST, OPEN_TASKS, VOICE, PEOPLE_LIST, TASKS_LIST }
+enum class TourSpot { NONE, SOON_LIST, OPEN_TASKS, VOICE, PEOPLE_LIST, TASKS_LIST, TASKS_TAB }
 
 /** Where each spot is on screen, as last laid out. */
 private val spots = mutableStateMapOf<TourSpot, Rect>()
@@ -62,10 +67,12 @@ class TourStep(val spot: TourSpot, val tab: Tab, val title: String, val body: St
 
 /** The designer's five steps (Tour1–5). */
 val TOUR = listOf(
-    TourStep(TourSpot.SOON_LIST, Tab.SOON, "אירועים", "אירועים, ומשימות עם תזכורת, יופיעו כאן לפי ימים."),
-    TourStep(TourSpot.OPEN_TASKS, Tab.SOON, "משימות פתוחות", "משימות בלי תזכורת מחכות לך בטאב משימות. לוחצים כאן כדי לראות את כולן."),
-    TourStep(TourSpot.VOICE, Tab.SOON, "משימה או אירוע בקול", "פשוט מדברים: משימה או אירוע. אם תגידו יום ושעה, נגדיר גם תזכורת."),
-    TourStep(TourSpot.PEOPLE_LIST, Tab.PEOPLE, "אנשי קשר", "אנשים, קבוצות וואטסאפ ומיילים שבחרת לעקוב אחריהם יופיעו כאן. להגדרת אנשי קשר נוספים, לוחצים על ׳להוסיף׳ ומגדירים."),
+    TourStep(TourSpot.SOON_LIST, Tab.SOON, "אירועים", "אירועים לימים הקרובים יופיעו כאן."),
+    // Over the tasks screen, its tab lit (UX review round 2, 24.10.2026: C3); it was home's line about them.
+    TourStep(TourSpot.TASKS_TAB, Tab.TASKS, "משימות פתוחות", "משימות עם או בלי תזכורת מחכות לך בטאב משימות. לוחצים כאן כדי לראות את כולן."),
+    TourStep(TourSpot.VOICE, Tab.SOON, "יצירת משימה או אירוע", "״צור לי משימה לקנות חלב ביום חמישי״, או ״צור אירוע - חתונה של מירב וירון ב-24.10, ותזכיר לי באותו יום בשעה 17:00״. " +
+        "פשוט מקליטים מה שצריך ואנחנו כבר נדאג להכניס לאפליקציה."),
+    TourStep(TourSpot.PEOPLE_LIST, Tab.PEOPLE, "אנשי קשר", "אנשים, קבוצות וואטסאפ ומיילים שהגדרת יופיעו כאן. אפשר להוסיף או להסיר אנשי קשר לפי הצורך."),
     TourStep(TourSpot.TASKS_LIST, Tab.TASKS, "משימות", "כאן נכנסות המשימות שהגדרת. משימות מועדפות יופיעו בראש המסך, ואפשר גם להגדיר קבוצת משימות לפי נושא (למשל משימות לשיפוץ)"),
 )
 
@@ -100,15 +107,18 @@ fun Tour(step: Int, onStep: (Int?) -> Unit) {
         // The card below what's lit, or above it if that's low on the screen.
         val heightPx = with(density) { maxHeight.toPx() }
         val below = rect == null || rect.bottom < heightPx * 0.55f
+        // Above: by the card's own height (a longer text made it overlap what's lit).
+        var cardHeight by remember { mutableStateOf(with(density) { 212.dp.toPx() }) }
         val y = when {
             rect == null -> heightPx * 0.3f
             below -> rect.bottom + with(density) { 18.dp.toPx() }
-            else -> rect.top - with(density) { 230.dp.toPx() }
+            else -> rect.top - cardHeight - with(density) { 18.dp.toPx() }
         }
         Surface(
             shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest, shadowElevation = 8.dp,
             modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth()
                 .offset { IntOffset(0, y.roundToInt().coerceAtLeast(0)) }
+                .onSizeChanged { cardHeight = it.height.toFloat() }
                 .semantics { liveRegion = LiveRegionMode.Polite },
         ) {
             Column(Modifier.padding(18.dp)) {

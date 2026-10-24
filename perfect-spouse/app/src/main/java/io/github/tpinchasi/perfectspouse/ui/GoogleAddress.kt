@@ -45,9 +45,9 @@ fun rememberEmailPicker(onPicked: (String) -> Unit): () -> Unit {
 @Composable
 fun GoogleAddressField(
     value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier,
-    label: String = "כתובת Google (לא חובה)", note: String? = null, required: Boolean = false,
+    label: String = "כתובת Google (לא חובה)", note: String? = null, required: Boolean = false, pick: Boolean = true,
 ) {
-    val pick = rememberEmailPicker(onChange)
+    val picker = rememberEmailPicker(onChange)
     val wrong = value.isNotBlank() && !Sharing.isEmail(value)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         OutlinedTextField(
@@ -64,6 +64,6 @@ fun GoogleAddressField(
                 else -> null
             },
         )
-        TextButton(onClick = pick) { Text("בחירה מאנשי הקשר") }
+        if (pick) TextButton(onClick = picker) { Text("בחירה מאנשי הקשר") }
     }
 }

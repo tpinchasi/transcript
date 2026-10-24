@@ -111,7 +111,7 @@ fun PeopleScreen(padding: PaddingValues) {
         item { TabHeader("אנשי קשר", onSettings = null, extra = { Box(Modifier.spot("people:add")) { Pill("להוסיף", { adding = true }, Icons.Default.Add) } }) }
         item {
             Text(
-                "נסכם את התקשורת שלך עם אנשי הקשר שהגדרת כאן", style = MaterialTheme.typography.bodySmall,
+                "נסכם את התקשורת שלך עם אנשי הקשר שמופיעים כאן", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp),
             )
         }
@@ -136,11 +136,11 @@ fun PeopleScreen(padding: PaddingValues) {
             }
             if (showUnfollowed) items(rows.second, key = { "u:" + it.name }) { p -> PersonListRow(p) { nav.person(p.name) } }
         }
-        item { Caption("שירותים", Modifier.padding(horizontal = 20.dp)) }
+        item { Caption("ארגונים ונותני שירותים", Modifier.padding(horizontal = 20.dp)) }
         item {
             Box(Modifier.padding(horizontal = 20.dp)) {
                 SmallNote(
-                    if (rows.third.isNotEmpty()) "קופת חולים, בנק, עירייה: תורים, תשלומים ומשלוחים מהודעות ה-SMS שלהם. שירות שלא רוצים — בדף שלו: ״להפסיק לקרוא ולמחוק״."
+                    if (rows.third.isNotEmpty()) "קופת חולים, בנק, עירייה וחברת האשראי. אנחנו מנטרים הודעות SMS שמגיעות אליך ויוצרים מהן משימות ואירועים. אפשר להפסיק לעקוב אחרי נותני שירות לפי הצורך."
                     else if (!remember(refresh) { Settings.load(context).smsReminders }) "תזכורות מהודעות SMS כבויות (בהגדרות)."
                     else "כשתגיע הודעת SMS עם תור, תשלום או משלוח (מקופת החולים, מהבנק, מהעירייה), היא תופיע כאן ותהפוך לתזכורת.",
                 )

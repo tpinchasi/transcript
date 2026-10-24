@@ -117,13 +117,19 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             OutlinedTextField(
                 names, { text -> names = text; onChange(p.copy(nicknames = text.split(',', '،').map { it.trim() }.filter { it.isNotEmpty() })) },
                 Modifier.fillMaxWidth().spot("person:nicknames"), singleLine = true,
-                label = { Text("איך קוראים ל${Dates.bidi(name)} בהודעות") }, placeholder = { Text("נועה, נועל׳ה") },
-                supportingText = { Text("בן או בת משפחה: מה שנאמר עליהם בקבוצות, ושורה עם השם הזה בגיליון, נוגעים אליך.") },
+                // The designer's words (UX review round 2, 24.10.2026: E3); what it's for (groups, sheets) went unsaid.
+                label = { Text("איך קוראים לאיש הקשר?") }, placeholder = { Text("רלוונטי רק אם איש הקשר שמור אצלך בכינוי (ולא בשם שלו)") },
             )
         }
 
-        Column(Modifier.spot("person:show"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(if (group) "מה להראות לך מהקבוצה" else "מה להראות לך מאיש הקשר", style = MaterialTheme.typography.titleSmall)
+        // What to show, and what will come of it: a WhatsApp group's choice, not a contact's (UX review round 2,
+        // 24.10.2026: E2–E4). A contact goes by its kind; one set to "רק מה שביקשתי לדעת" before can go back.
+        if (!group && p.show == Show.ALERT) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("מוגדר: רק מה שביקשת לדעת", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { onChange(p.copy(show = kind?.let { Kinds.apply(p, it).show } ?: Show.ALL)) }) { Text("להראות הכול") }
+        }
+        if (group) Column(Modifier.spot("person:show"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("מה להראות לך מהקבוצה", style = MaterialTheme.typography.titleSmall)
         listOf(
             Show.ALL to "הכול", Show.MINE to "רק מה שקשור אליי",
             Show.SUMMARIES to "רק סיכומים", Show.ALERT to "רק מה שביקשתי לדעת",
@@ -145,17 +151,24 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             }
         }
         }
-        Outcome(Kinds.outcome(p, group, notifySummaries))
+        if (group) Outcome(Kinds.outcome(p, group, notifySummaries))
 
+        // The rest (UX review round 2, 24.10.2026: E6).
+        Text("הגדרות מתקדמות", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
         val alert = p.show == Show.ALERT
         OutlinedTextField(
             p.focus, { onChange(p.copy(focus = it)) }, Modifier.fillMaxWidth().spot("person:focus"), minLines = 2,
-            label = { Text(if (alert) "מה חשוב לך לדעת?" else if (group) "למה לשים לב בתקשורת שלך עם הקבוצה" else "למה לשים לב בתקשורת שלך עם איש הקשר") },
+            label = {
+                Text(
+                    if (alert) "מה חשוב לך לדעת?" else if (group) "נושאים שחשוב שנשים לב אליהם בתקשורת שלך עם הקבוצה"
+                    else "נושאים שחשוב שנשים לב אליהם בתקשורת שלך עם איש הקשר",
+                )
+            },
             placeholder = { Text(if (alert) "למשל: שיח אלים, מי מוכר אופניים" else "למשל: הבית, הילדים וקניות") },
             isError = alert && p.focus.isBlank(),
-            supportingText = { Text(if (alert) "רק מה שנאמר על זה יישמר כאן, בלי משימות ואירועים ובלי התראות." else "הסיכום יתמקד בזה.") },
+            supportingText = if (alert) { { Text("רק מה שנאמר על זה יישמר כאן, בלי משימות ואירועים ובלי התראות.") } } else null,
         )
-        if (!alert && Watch.asksForAlert(p.focus)) Row(verticalAlignment = Alignment.CenterVertically) {
+        if (group && !alert && Watch.asksForAlert(p.focus)) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("רצית רק את מה שנאמר על זה?", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = { onChange(p.copy(show = Show.ALERT)) }) { Text("לבחור ׳רק מה שביקשתי לדעת׳") }
         }
@@ -167,17 +180,17 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("רלוונטי לרשימת קניות", style = MaterialTheme.typography.bodyLarge)
+                Text("איש קשר רלוונטי לרשימת קניות", style = MaterialTheme.typography.bodyLarge)
                 Text("מה שאיש הקשר הזה יבקש ממך לקנות ייכנס לרשימת הקניות", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = p.shopping, onCheckedChange = null)
         }
 
-        Box(Modifier.spot("person:calendar")) { CalendarRow(p.calendar) { onChange(p.copy(calendar = it)) } }
+        Box(Modifier.spot("person:calendar")) { CalendarRow(p.calendar, group) { onChange(p.copy(calendar = it)) } }
 
+        // Just the address (UX review round 2, 24.10.2026: E6 — no note, no "בחירה מאנשי הקשר").
         if (!group) GoogleAddressField(
-            p.email, { onChange(p.copy(email = it)) }, Modifier.spot("person:email"),
-            note = "כדי להזמין ${Dates.bidi(name)} לקבוצת שיתוף. אפשר לבחור מכרטיס איש הקשר או להקליד.",
+            p.email, { onChange(p.copy(email = it)) }, Modifier.spot("person:email"), label = "כתובת Gmail של איש הקשר", pick = false,
         )
     }
 }
@@ -188,7 +201,7 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
  * first, the first time.
  */
 @Composable
-private fun CalendarRow(selected: Long?, onChange: (Long?) -> Unit) {
+private fun CalendarRow(selected: Long?, group: Boolean, onChange: (Long?) -> Unit) {
     val context = LocalContext.current
     val nav = LocalNav.current
     var picking by remember { mutableStateOf(false) }
@@ -207,10 +220,11 @@ private fun CalendarRow(selected: Long?, onChange: (Long?) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("להוסיף אירועים ליומן", style = MaterialTheme.typography.bodyLarge)
+            Text("לסנכרן עם יומן Google", style = MaterialTheme.typography.bodyLarge)
             Text(
                 when {
-                    selected == null -> "אירועים שעולים כאן ייכנסו גם ליומן שלך, ויתעדכנו או יימחקו שם כשהם משתנים כאן."
+                    // The designer's words, but events only: tasks don't go to the calendar (UX review round 2, 24.10.2026).
+                    selected == null -> if (group) "אירועים שיגיעו מהקבוצה הזו יסונכרנו גם עם היומן שלך" else "אירועים שיגיעו מאיש הקשר הזה יסונכרנו גם עם היומן שלך"
                     cal == null -> "היומן שנבחר לא נמצא בטלפון."
                     else -> "ליומן " + calendarName(cal) + ". מתעדכן ונמחק שם כשמשתנה כאן."
                 },

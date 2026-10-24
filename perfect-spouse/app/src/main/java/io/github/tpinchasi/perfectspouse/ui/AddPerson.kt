@@ -208,8 +208,8 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (name: String, person: Boolea
             )
             // A child without a phone: a family member of their own, for the groups about them (Family).
             ListItem(
-                headlineContent = { Text("בן או בת משפחה בלי טלפון") },
-                supportingContent = { Text("למשל ילד בלי טלפון: מה שנוגע לו בקבוצות יגיע אליך") },
+                headlineContent = { Text("בן או בת משפחה בלי מספר טלפון") },
+                supportingContent = { Text("נוכל לנטר משימות ואירועים בקבוצות שרלוונטיות לאיש הקשר") },
                 leadingContent = { Icon(Icons.Default.ChildCare, null) },
                 modifier = Modifier.clickableRow { phoneless = true },
                 colors = SHEET_ROW,

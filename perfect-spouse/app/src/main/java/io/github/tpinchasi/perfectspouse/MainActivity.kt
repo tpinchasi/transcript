@@ -250,6 +250,8 @@ private fun App(pending: MutableState<Intent?>) {
         sharedCall?.let { SharedCallSheet(it) { sharedCall = null } }
         joining?.let { JoinSheet(it) { joining = null } }
         if (voice) VoiceReminderSheet(list = voiceList, fromTasks = voiceFromTasks) { voice = false }
+        // "לערוך" on the message that something was saved: its sheet, wherever the user is.
+        nav.editing.value?.let { ReminderSheet(it) { nav.editing.value = null } }
         val top = stack.lastOrNull()?.split(Nav.SEP)
         if (top != null) {
             Box(Modifier.fillMaxSize()) {
@@ -273,7 +275,7 @@ private fun App(pending: MutableState<Intent?>) {
                     "done" -> DoneTasksScreen()
                     "choose" -> ChoosePeopleScreen()
                 }
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+                Snacks(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
                 GuideOverlay()
             }
             return@CompositionLocalProvider
@@ -282,7 +284,7 @@ private fun App(pending: MutableState<Intent?>) {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 bottomBar = { TabBar(tab.value) { tab.value = it } },
-                snackbarHost = { SnackbarHost(snackbar) },
+                snackbarHost = { Snacks(snackbar) },
                 floatingActionButton = {
                     if (tab.value != Tab.PEOPLE) FloatingActionButton(
                         onClick = {
@@ -298,7 +300,7 @@ private fun App(pending: MutableState<Intent?>) {
                 },
             ) { padding ->
                 when (tab.value) {
-                    Tab.SOON -> SoonScreen(padding, onTour = { nav.startTour() })
+                    Tab.SOON -> SoonScreen(padding)
                     Tab.PEOPLE -> PeopleScreen(padding)
                     Tab.TASKS -> TasksScreen(padding)
                 }
@@ -327,6 +329,7 @@ private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
                 Column(
                     Modifier.weight(1f).fillMaxHeight()
                         .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(t) })
+                        .then(if (t == Tab.TASKS) Modifier.tourTarget(TourSpot.TASKS_TAB) else Modifier)
                         ,
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,

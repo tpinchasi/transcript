@@ -96,7 +96,7 @@ fun SearchScreen() {
                     OutlinedTextField(
                         text, { text = it }, Modifier.fillMaxWidth().focusRequester(field),
                         label = { Text("מה לחפש?") },
-                        placeholder = { Text("למשל: מתי התור לרופא שיניים?") },
+                        placeholder = { Text("למשל: רופא שיניים") },
                         singleLine = true,
                         trailingIcon = {
                             Row {
@@ -107,8 +107,9 @@ fun SearchScreen() {
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { ask() }),
                     )
-                    // The example until there's something found; listening, what it's doing.
-                    dictation.note.ifEmpty { if (text.isBlank()) "מילה (״רופא״), או שאלה — גם בקול: ״מה יש לי עם נועה בשבוע הבא?״" else "" }
+                    // What can be asked, until there's something found; nothing while it listens (UX review round 2, 24.10.2026).
+                    (if (dictation.stage == Dictation.Stage.LISTENING) "" else dictation.note)
+                        .ifEmpty { if (text.isBlank() && dictation.stage == Dictation.Stage.IDLE) "אפשר גם להקליט את הנושא, או איש הקשר, ואנחנו נאתר משימות ואירועים קשורים" else "" }
                         .takeIf { it.isNotEmpty() }?.let { SmallNote(it) }
                 }
             }
