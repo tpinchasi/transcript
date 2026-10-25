@@ -732,7 +732,7 @@ class TranscribeService : Service() {
         )
         val s = Summarizer(this, modelFile, Device.summaryThreads())
         summarizer = s
-        val r = s.summarizeChat(header, lines, hebrew, profile.focus, profile.remind, progress, changes = open.isNotEmpty(), group = chat.group)
+        val r = s.summarizeChat(header, lines, hebrew, profile.focus, profile.remind, progress, changes = open.isNotEmpty(), group = chat.group, service = chat.service)
         val (text, read) = Chats.parseTasks(r.text)
         // What names them, asked about on its own (Family).
         val about = Family.aboutThem(messages, family)
@@ -744,7 +744,9 @@ class TranscribeService : Service() {
             Log.w(TAG, "asking about the family failed", e)
             read
         }
+        // A service's: only what its message asks (ServiceTasks), not its buttons and options.
         val parsed = Chats.withoutSent(all, messages, MyVoice.load(this).name)
+            .let { if (chat.service && !profile.noReminders) ServiceTasks.check(s, lines, it) else it }
         // A cancellation only if the messages say one (the model may see one that isn't).
         val changes = Chats.parseChanges(r.text, open).filter { !it.cancelled || Chats.saysCancelled(messages) }
         Chats.applyChanges(this, name, changes)

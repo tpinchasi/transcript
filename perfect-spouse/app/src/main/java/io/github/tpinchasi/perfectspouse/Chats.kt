@@ -1118,7 +1118,7 @@ object Chats {
             }
             val (label, text) = when {
                 // Its subject, then its first lines.
-                m.email -> who to (if (hebrew) "[מייל] " else "[email] ") + m.text.lines().filter { it.isNotBlank() }.joinToString(" — ")
+                m.email -> who to (if (hebrew) "[מייל] " else "[email] ") + Mail.clean(m.text).lines().joinToString(" — ")
                 media?.isLink == true && media.error != null ->
                     who to m.text.replace(media.source.orEmpty(), if (hebrew) "[קישור שלא נפתח]" else "[a link that couldn't be opened]")
                 media?.isLink == true -> who to m.text
@@ -1182,8 +1182,8 @@ object Chats {
             numericDate(d, m)?.takeIf { m.groupValues[3].isNotEmpty() || m.groupValues[1].length == 2 || m.groupValues[2].length == 2 }
         },
         // Dates with the month's name: "24 באוקטובר", "ה-24 לאוקטובר 2026",
-        // "24 October", "October 24th, 2026".
-        Regex("""(?<![\d/.:])(\d{1,2})\s+[בל]?($HE_MONTHS)(?:\s+(\d{4}))?(?!\p{L})""") to { d, m ->
+        // "31 בדצמ׳ 2026" (Airbnb's and Google's emails), "24 October", "October 24th, 2026".
+        Regex("""(?<![\d/.:])(\d{1,2})\s+[בל]?($HE_MONTHS|(?:$HE_SHORT_MONTHS)['׳])(?:\s+(\d{4}))?(?!\p{L})""") to { d, m ->
             date(d, m.groupValues[1].toInt(), heMonth(m.groupValues[2]), m.groupValues[3])
         },
         Regex("""(?i)\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?($EN_MONTHS)\b(?:,?\s+(\d{4}))?""") to { d, m ->
@@ -1201,7 +1201,12 @@ object Chats {
             next(d, DayOfWeek.SUNDAY.plus(HE_WEEKDAYS.indexOf(m.groupValues[1]).toLong()))
         },
         Regex("""(?<!\p{L})[ובלמה]?יום\s+([אבגדהו])['׳]$NO_DATE_AFTER""") to { d, m -> next(d, DayOfWeek.SUNDAY.plus("אבגדהו".indexOf(m.groupValues[1]).toLong())) },
-        Regex("""(?<!\p{L})[ובלמה]?שבת(?!\p{L})$NO_DATE_AFTER""") to { d, _ -> next(d, DayOfWeek.SATURDAY) },
+        // "שבת" as a day: "בשבת", "השבת", "ביום שבת", "עד שבת", "שבת בבוקר".
+        // Not a word in a name: a flyer's "מסיבת סיום שבת" (the vision part's
+        // misreading of "שכבת ו'") became an event that Saturday (24.10.2026);
+        // nor "שבת שלום", or "לשבת" (to sit).
+        Regex("""(?<!\p{L})(?:ו?[במה]|ו|(?:[ובלמה]?יום|עד|לפני|אחרי|[ובמ]?מוצאי)\s+)שבת(?!\p{L})$NO_DATE_AFTER""") to { d, _ -> next(d, DayOfWeek.SATURDAY) },
+        Regex("""(?<!\p{L})שבת(?=\s+(?:הקרובה|הבאה|הזאת|הזו|בבוקר|בצהריים|בצהרים|אחה["״]צ|בערב)(?!\p{L}))""") to { d, _ -> next(d, DayOfWeek.SATURDAY) },
         // Weeks and months. Hebrew: weeks run Sunday to Thursday, so "end of
         // the week" is Thursday; English: Monday to Friday.
         Regex("""(?<!\p{L})[בלו]?סוף\s+ה?שבוע\s+ה?בא(?!\p{L})""") to { d, _ -> sunday(d).plusDays(11) },
@@ -1248,12 +1253,14 @@ object Chats {
     }.getOrNull()
 
     private const val HE_MONTHS = "ינואר|פברואר|מרץ|מרס|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר"
+    /** Shortened, with a geresh: "דצמ׳", "אוק'". */
+    private const val HE_SHORT_MONTHS = "ינו|פבר|אפר|אוג|ספט|אוק|נוב|דצמ"
     private const val EN_MONTHS = "january|february|march|april|may|june|july|august|september|october|november|december|" +
         "jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec"
 
-    private fun heMonth(name: String): Int = when (name) {
+    private fun heMonth(name: String): Int = when (val n = name.trimEnd('\'', '׳')) {
         "מרס" -> 3
-        else -> HE_MONTHS.split('|').filter { it != "מרס" }.indexOf(name) + 1
+        else -> HE_MONTHS.split('|').filter { it != "מרס" }.indexOfFirst { it.startsWith(n) } + 1
     }
 
     private fun enMonth(name: String): Int =
@@ -1453,7 +1460,7 @@ object Chats {
         return section(lines, start).map { it.replace(Regex(""" ?[\[(]\d{4}-\d{2}-\d{2}[\])]"""), "").trim() }.filter { it.isNotEmpty() }
     }
     /** A date (and time) in a reminder line, with what led up to it: "| 2026-10-16 10:00" (or "2026-10-16, 10:00"),
-     *  "עד 2026-10-16", "[2026-10-16]", "by 2026-10-16". The last one is when it's due. */
+     *  "עד 2026-10-16", "[2026-10-16]", "by 2026-10-16". The last one is when it's due; an event's first, when it starts. */
     private val DUE = Regex("""\s*(?:\||(?<!\p{L})(?:עד|ב-?|ביום|by|on|before))?\s*[\[(]?(\d{4}-\d{2}-\d{2})(?:,?[ T](\d{1,2}:\d{2}))?[\])]?""")
     /** A reminder line's "| חוזר: …" (Repeat). */
     private val REPEAT_MARK = Regex("""(?i)חוזר|repeats?\b""")
@@ -1552,8 +1559,10 @@ object Chats {
                     // a date written as in the messages ("16/10", "20 בנובמבר") rather than
                     // as asked, worked out the same way, with a time on the line if any.
                     val what = raw.substringBefore("|")
-                    val asked = DUE.findAll(raw.substringAfter("|", "")).lastOrNull() ?: DUE.findAll(what).lastOrNull()
-                    val m = asked ?: DUE.findAll(annotate(raw, LocalDate.now(zone), EXPLICIT_DATES)).lastOrNull()
+                    // An event's is its start ("2026-12-31 – 2027-01-01": a stay, from the 31st).
+                    fun pick(found: Sequence<MatchResult>) = if (event) found.firstOrNull() else found.lastOrNull()
+                    val asked = pick(DUE.findAll(raw.substringAfter("|", ""))) ?: pick(DUE.findAll(what))
+                    val m = asked ?: pick(DUE.findAll(annotate(raw, LocalDate.now(zone), EXPLICIT_DATES)))
                     val time = timeOf(m?.groupValues?.get(2)?.ifEmpty { if (asked == null) TIME.find(raw)?.value.orEmpty() else "" }.orEmpty())
                     val due = m?.let { due(it.groupValues[1], time, zone) }
                     val timed = m != null && time.isNotEmpty()

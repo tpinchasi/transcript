@@ -1092,6 +1092,57 @@ events of the two pictures and grouped only one with the user's own; the
 other ("אירוע חגיגי של הדוד", from the badly read picture) is a "כן" on
 its own, as on the Mac, where a dinner and a birthday that day are "לא".
 
+## Bookings are events, and only what a service asks is a task
+
+Asked for on 25.10.2026, after three wrong summaries on the S25:
+- **A school flyer** (a picture in a class group): the carnival's date,
+  30.10, was read right, but the vision part read the line "ההכנסות לטובת
+  מסיבת סיום שכבת ו'" as "מסיבת סיום שבת!". `Chats.annotateDates` took the
+  bare "שבת" for next Saturday and wrote "[2026-10-31]" after it, and the
+  model made an event of it that day, beside the carnival another group
+  had saved for the 30th. "שבת" is now a day only as one: "בשבת", "השבת",
+  "ביום שבת", "עד שבת", "במוצאי שבת", or followed by "הקרובה", "בבוקר"
+  and the like; not in "שבת שלום", "לשבת" (to sit) or a name.
+- **An Airbnb booking's email**: its dates were "31 דצמ׳ 2026 – 1 ינו׳
+  2027", which no rule read, so the stay ("שהייה בירושלים") was saved as a
+  task with no date, and two of the email's buttons ("שליחת הזמנה
+  לאורחים", "הצגת פרטים נוספים") became tasks too. Short month names
+  ("דצמ׳", "אוק'") are dates now; an event's date range gives its start,
+  a reminder's still its end (what it's due by); and Gmail's text loses
+  the invisible padding after the subject (`Mail.clean`: hundreds of
+  joiners and soft hyphens, in every summary of the email).
+- **Google's email** that a child signed in to an app, saying nothing
+  needs doing, gave "לפנות ל-CodeSandbox" and "לבדוק את הגדרות החשבון".
+
+The summary prompt now says, in general terms (asked for: no kinds of
+services or of actions in it), that an appointment or a booking for a
+given time is an event at that time, from an organisation too; that an
+event of several days is one line, start to end (Airbnb's check-out was a
+second event); and that a message's links, buttons and options aren't
+reminders. A service's reminders are "only what the message asks me to
+do", without "all of them, even small ones", which is for people.
+
+That wasn't enough on its own: on the Mac's Gemma the buttons were still
+reminders every run. So a service's reminders are then asked about once
+more (`ServiceTasks`), the user's approach: when the message sets an event,
+whether each is needed for it, so that something in it goes wrong if it
+isn't done; otherwise, whether the message asks it, so that something goes
+wrong if it isn't. Events, and a reminder at the very time of one (done
+for it), aren't asked about. On ten service messages (Airbnb, Google, a
+hotel, a clinic, a dentist, the post office, the electric company, a
+school, the licensing office, a credit card), each reminder asked about
+alone and with the others, 3 answers of 40 were wrong at temperature 0.
+End to end, three runs each: the Airbnb email is one event, the stay from
+31.12, with no tasks in two runs and "לשלוח הזמנה לאורחים" in the third;
+Google's gives no tasks; a hotel's SMS is one stay, without "לנהל את
+ההזמנה"; a clinic's and a dentist's appointments are events and keep
+"להביא הפניה", "להשיב 1 לאישור" and "לא לאכול שעתיים לפני". "להשיב 0
+לביטול" is still kept, as before. The flyer makes one event, on the 30th
+at 11:45.
+
+What was saved before stays as it was: "לסכם מחדש" on those messages
+writes it again.
+
 ## Cancellations and changes
 
 When a chat is summarized, its open reminders and events are listed in the

@@ -38,6 +38,16 @@ class MailTest {
     }
 
     @Test
+    fun withoutItsPadding() {
+        // Airbnb's: hundreds of joiners, figure spaces and soft hyphens after the subject, for the inbox's preview line.
+        val padded = "ההזמנה שלך אושרה\nהכול מוכן לקראת Jerusalem\n" + "\u034F \u2007".repeat(150) + " \u00AD".repeat(100) + "\u00A0\nצ'ק-אין\u00A0 \u200Bאחרי 15:00"
+        assertEquals("ההזמנה שלך אושרה\nהכול מוכן לקראת Jerusalem\nצ'ק-אין אחרי 15:00", Mail.clean(padded))
+        val m = email("Airbnb", "ההזמנה שלך אושרה", padded.substringAfter("\n"))
+        val (_, lines) = Chats.summaryInput(Chat("Airbnb", messages = listOf(m), service = true), listOf(m), true)
+        assertEquals("Airbnb: [מייל] ההזמנה שלך אושרה — הכול מוכן לקראת Jerusalem — צ'ק-אין אחרי 15:00", lines.last())
+    }
+
+    @Test
     fun anAppointmentIsReadAnAdIsnt() {
         assertTrue(Mail.worthReading(Mail.Email(t, "מכבי", "תזכורת לתור", "נקבע לך תור לד״ר כהן ביום שלישי 20/10 בשעה 10:30")))
         val ad = Mail.Email(t, "AliExpress", "מבצע 11.11: עד 70% הנחה", "רק עד יום שישי! להסרה מרשימת התפוצה לחצו כאן")

@@ -44,7 +44,7 @@ class PhonePromptsTest {
         val open = Chats.openItems(before, to, source = "", from = messages.first().time, to = messages.last().time)
         val family = family(j)
         val (header, lines) = Chats.summaryInput(before, messages, true, j.optString("about"), open, j.optString("me"), j.optBoolean("shopping"), Family.describe(family))
-        return Summarizer.chatPrompt(header, lines, true, j.optString("focus"), j.optString("remind"), open.isNotEmpty(), before.group)
+        return Summarizer.chatPrompt(header, lines, true, j.optString("focus"), j.optString("remind"), open.isNotEmpty(), before.group, before.service)
     }
 
     private fun family(j: JSONObject) = j.optString("family").split(';').filter { it.isNotBlank() }.map { m ->

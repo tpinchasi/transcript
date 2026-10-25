@@ -214,6 +214,43 @@ class ChatsTest {
     }
 
     @Test
+    fun saturdayOnlyAsADay() {
+        val saturday = java.time.LocalDate.parse("2026-10-24")
+        // A flyer's "מסיבת סיום שבת" (read for "שכבת ו'") isn't next Saturday, nor are "שבת שלום" or "לשבת" (to sit).
+        for (text in listOf("הכנסו לתוך מסיבת סיום שבת! ❤️", "שבת שלום לכולם", "אין איפה לשבת")) assertEquals(text, Chats.annotateDates(text, saturday))
+        assertEquals("בשבת [2026-10-31], השבת [2026-10-31], ביום שבת [2026-10-31], עד שבת [2026-10-31], במוצאי שבת [2026-10-31]",
+            Chats.annotateDates("בשבת, השבת, ביום שבת, עד שבת, במוצאי שבת", saturday))
+        assertEquals("שבת [2026-10-31] בבוקר נפגשים", Chats.annotateDates("שבת בבוקר נפגשים", saturday))
+    }
+
+    @Test
+    fun shortenedMonths() {
+        val day = java.time.LocalDate.parse("2026-10-25")
+        // Airbnb's and Google's emails.
+        assertEquals("ההזמנה שלך בתאריכים 31 דצמ׳ 2026 [2026-12-31] – 1 ינו׳ 2027 [2027-01-01] אושרה",
+            Chats.annotateDates("ההזמנה שלך בתאריכים 31 דצמ׳ 2026 – 1 ינו׳ 2027 אושרה", day))
+        assertEquals("יום ה׳, 31 בדצמ׳ 2026 [2026-12-31]", Chats.annotateDates("יום ה׳, 31 בדצמ׳ 2026", day))
+        assertEquals("בתאריך 25 באוק׳ [2026-10-25] בשעה 17:21", Chats.annotateDates("בתאריך 25 באוק׳ בשעה 17:21", day))
+        assertEquals("עד 3 בפבר' [2027-02-03]", Chats.annotateDates("עד 3 בפבר'", day))
+    }
+
+    @Test
+    fun aStayIsFromItsFirstDay() {
+        val reply = """
+            **אירועים:**
+            - שהייה בירושלים | 2026-12-31 עד 2027-01-01 | אישור הזמנה
+            - שהייה במלון באילת | 12 בנוב' 2026 – 14 בנוב' 2026
+            **תזכורות:**
+            - אני: להחזיר את הספר | 2026-10-14 עד 2026-10-16
+        """.trimIndent()
+        val (_, tasks) = Chats.parseTasks(reply, utc)
+        assertEquals(at("2026-12-31T09:00:00Z"), tasks[0].due)
+        assertEquals(at("2026-11-12T09:00:00Z"), tasks[1].due)
+        // A reminder's is still the last: when it's due by.
+        assertEquals(at("2026-10-16T09:00:00Z"), tasks[2].due)
+    }
+
+    @Test
     fun annotationsAreHiddenFromTheSummary() {
         assertEquals("* עד יום שלישי.", Chats.parseTasks("* עד יום שלישי [2026-10-13].\n**תזכורות:** אין").first)
         assertEquals("* עד סוף השבוע הבא.", Chats.parseTasks("* עד סוף השבוע הבא (2026-10-22).\n**תזכורות:** אין").first)
