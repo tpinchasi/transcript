@@ -196,7 +196,7 @@ fun TasksScreen(padding: PaddingValues) {
         }
     }
     sheet?.let { ReminderSheet(it, onDismiss = { sheet = null }) }
-    if (newList) ListDialog("יצירת קבוצת משימות חדשה", "", "", "ליצור", create = true, onDismiss = { newList = false }) { name, about ->
+    if (newList) ListDialog("יצירת קבוצת משימות חדשה", "", "", "אישור", create = true, onDismiss = { newList = false }) { name, about ->
         newList = false
         Lists.create(context, name, about)
         Jobs.changes.value++
@@ -467,7 +467,7 @@ fun ListDialog(title: String, initialName: String, initialAbout: String, confirm
                     label = { Text("מה ייכנס לרשימה?") },
                     placeholder = { Text("למשל: מה שצריך להכין או לקנות לשבת: פרחים, חלה, יין") },
                     supportingText = {
-                        Text(if (create) "אנחנו נזהה משימות רלוונטיות לפי מה שתכתוב כאן ונשייך אותן לקבוצה" else "כאן כותבים דוגמאות למשימות שיכולות להיכנס לרשימה")
+                        Text(if (create) "נזהה משימות רלוונטיות לפי מה שייכתב כאן ונשייך אותן לקבוצה" else "כאן כותבים דוגמאות למשימות שיכולות להיכנס לרשימה")
                     },
                 )
             }

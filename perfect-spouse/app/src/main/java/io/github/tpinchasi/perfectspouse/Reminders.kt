@@ -202,16 +202,17 @@ object Reminders {
             .setCategory(if (task.event) Notification.CATEGORY_EVENT else Notification.CATEGORY_REMINDER)
         val lead = if (ahead) (task.lead ?: Settings.load(context).let { if (task.event) it.eventLeadMinutes else it.taskLeadMinutes }) else 0
         if (ahead && task.at == null) {
-            // A task's heads-up: "בעוד 15 דק׳: להתקשר לרופא".
-            b.setContentTitle(inText(lead) + ": " + task.what)
-                .setContentText(Dates.time(task.due ?: 0) + " · " + origin(chat, task, via))
+            // A task's heads-up: "ב-10:00: להתקשר לרופא" — its time, not how long until it
+            // (the designer's, UX review round 3, 27.10.2026: P1).
+            b.setContentTitle("ב-" + Dates.time(task.due ?: 0) + ": " + task.what)
+                .setContentText(origin(chat, task, via))
                 .setStyle(Notification.BigTextStyle().bigText(listOfNotNull(task.what, more, Dates.time(task.due ?: 0) + " · " + origin(chat, task, via)).joinToString("\n")))
                 .addAction(Notification.Action.Builder(null, "בוצע", action(ACTION_DONE)).build())
         } else if (task.at != null) {
             // An event: "היום: החתונה של דני" / "מחר: …" (the evening before an
             // early one); its heads-up, "בעוד שעה: …".
             val day = Dates.zoned(task.at).toLocalDate()
-            val title = if (ahead) inText(lead) + ": " + task.what else when (day) {
+            val title = if (ahead) (if (task.timed) "ב-" + Dates.time(task.at) else inText(lead)) + ": " + task.what else when (day) {
                 LocalDate.now() -> "היום: "
                 LocalDate.now().plusDays(1) -> "מחר: "
                 else -> Dates.dayTitle(task.at) + ": "
@@ -220,11 +221,13 @@ object Reminders {
                 .setContentText((if (task.timed) Dates.time(task.at) + " · " else "") + Dates.bidi(chat))
                 .setStyle(Notification.BigTextStyle().bigText((listOfNotNull(task.what, more) + parts).joinToString("\n")))
         } else {
+            // With its time, if it has one (round 3, P1); "להזכיר שוב" (an hour later), not "בעוד שעה".
+            val text = (if (task.timed && task.due != null) "ב-" + Dates.time(task.due) + " · " else "") + origin(chat, task, via)
             b.setContentTitle(task.what)
-                .setContentText(origin(chat, task, via))
-                .setStyle(Notification.BigTextStyle().bigText(listOfNotNull(task.what, more, origin(chat, task, via)).joinToString("\n")))
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(listOfNotNull(task.what, more, text).joinToString("\n")))
                 .addAction(Notification.Action.Builder(null, "בוצע", action(ACTION_DONE)).build())
-                .addAction(Notification.Action.Builder(null, "בעוד שעה", action(ACTION_SNOOZE)).build())
+                .addAction(Notification.Action.Builder(null, "להזכיר שוב", action(ACTION_SNOOZE)).build())
         }
         context.getSystemService(NotificationManager::class.java).notify(notificationId(task.id), b.build())
     }

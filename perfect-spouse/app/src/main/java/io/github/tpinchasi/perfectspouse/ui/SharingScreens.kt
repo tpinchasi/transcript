@@ -133,7 +133,7 @@ fun SharingSection() {
     var creating by remember { mutableStateOf(false) }
     var invite by remember { mutableStateOf<Sharing.Invite?>(null) }
     Text(
-        "אפשר ליצור עד ארבע קבוצות עם אנשי קשר לבחירתך, ולשתף את אנשי הקשר בקבוצה במשימות ובאירועים",
+        "אפשר ליצור עד ארבע קבוצות עם אנשי קשר לבחירתך, ולשתף את אנשי הקשר שהגדרת במשימות ובאירועים",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
     )
@@ -200,7 +200,7 @@ private fun NewGroupDialog(onDismiss: () -> Unit) {
                 onDismiss()
                 inviteAfterCreate = it.id
                 nav.sharingGroup(it.id)
-                nav.tell("הקבוצה נוצרה. עכשיו מזמינים אליה.")
+                nav.tell("הקבוצה נוצרה")
             }.onFailure { e ->
                 android.util.Log.w("Sharing", "couldn't create a group", e)
                 problem = "לא הצלחנו ליצור את הגיליון ב-Google Drive. " + Sharing.reason(e)
@@ -209,14 +209,15 @@ private fun NewGroupDialog(onDismiss: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("קבוצת שיתוף חדשה") },
+        // The designer's words (UX review round 3, 27.10.2026: K9), "נציע לשתף": nothing is shared without a yes (the user, 27.10.2026).
+        title = { Text("יצירת קבוצה חדשה") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("שם") }, placeholder = { Text("הבית") })
                 OutlinedTextField(
-                    rule, { rule = it }, Modifier.fillMaxWidth(), minLines = 2, label = { Text("מה לשתף כאן מעצמו? (לא חובה)") },
+                    rule, { rule = it }, Modifier.fillMaxWidth(), minLines = 2, label = { Text("אילו אירועים ומשימות לשתף עם הקבוצה? (לא חובה)") },
                     placeholder = { Text("למשל: כל מה שקשור לילדים ולבית") },
-                    supportingText = { Text("משימות ואירועים שמתאימים לזה יוצעו לך לשיתוף. בלי זה — רק מה שתבחר לשתף.") },
+                    supportingText = { Text("נזהה משימות ואירועים רלוונטיים ונציע לשתף אותם עם הקבוצה.") },
                 )
                 if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -227,7 +228,7 @@ private fun NewGroupDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank() && !busy, onClick = { busy = true; problem = null; auth() }) { Text("ליצור") }
+            TextButton(enabled = name.isNotBlank() && !busy, onClick = { busy = true; problem = null; auth() }) { Text("אישור") }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("ביטול") } },
     )
@@ -283,16 +284,16 @@ fun SharingGroupScreen(id: String) {
             g.members.ifEmpty { listOf(io.github.tpinchasi.perfectspouse.SharedSheets.Member(GoogleAccess.account(context).orEmpty(), "", 0)) }.forEach { m ->
                 ListItem(headlineContent = { Text(m.name.ifBlank { m.email }) }, supportingContent = { if (m.name.isNotBlank()) Text(m.email) })
             }
-            if (g.owner) OutlinedButton(onClick = { inviting = true }, Modifier.padding(top = 4.dp)) { Text("להזמין") }
+            if (g.owner) OutlinedButton(onClick = { inviting = true }, Modifier.padding(top = 4.dp)) { Text("הזמנת אנשי קשר") }
             else SmallNote("מי שיצר את הקבוצה מזמין אליה.")
             val waitingFor = g.invited.filter { e -> g.members.none { it.email.equals(e, ignoreCase = true) } }
             if (g.owner && waitingFor.isNotEmpty()) SmallNote("הוזמנו ועוד לא הצטרפו: " + waitingFor.joinToString(", "))
 
-            SectionTitle("מה משותף מעצמו")
+            SectionTitle("מה לשתף בקבוצה?")
             OutlinedTextField(
                 rule, { rule = it; Sharing.update(context, g.id) { x -> x.copy(rule = it.trim()) } }, Modifier.fillMaxWidth(), minLines = 2,
                 placeholder = { Text("למשל: כל מה שקשור לילדים ולבית") },
-                supportingText = { Text("משימות ואירועים שמתאימים לזה יוצעו לך לשיתוף, ותאשר מה לשתף. אפשר גם בלי: ״שיתוף״ בדף של משימה, אירוע או רשימה, או בקול: ״שתף עם ${g.name}״.") },
+                supportingText = { Text("משימות ואירועים בנושאים שיתווספו לכאן, נציע לשתף עם אנשי הקשר בקבוצה") },
             )
             RuleCheck(g, rule, refresh)
 
@@ -318,10 +319,11 @@ fun SharingGroupScreen(id: String) {
     }
     if (inviting) InviteSheet(g) { inviting = false }
     if (confirmLeave) ConfirmDialog(
-        if (g.owner) "למחוק את ״${g.name}״?" else "לצאת מ״${g.name}״?",
-        if (g.owner) "הגיליון יעבור לאשפה ב-Google Drive, והקבוצה תיעלם גם אצל השאר. מה שלך נשאר אצלך."
+        // The designer's words (UX review round 3, 27.10.2026: K8).
+        if (g.owner) "למחוק את קבוצת ״${g.name}״?" else "לצאת מ״${g.name}״?",
+        if (g.owner) "כל המשימות והאירועים ששותפו איתך דרך הקבוצה יימחקו."
         else "מה ששותף בקבוצה יימחק מהטלפון הזה. מה שלך נשאר אצלך.",
-        if (g.owner) "למחוק" else "לצאת", onDismiss = { confirmLeave = false },
+        if (g.owner) "אישור" else "לצאת", onDismiss = { confirmLeave = false },
     ) { leave() }
 }
 
@@ -346,7 +348,7 @@ private fun RuleCheck(g: Sharing.Group, rule: String, refresh: Int) {
         }
         waiting.isNotEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                Dates.plural(waiting.size, "משימה או אירוע אחד מתאים לזה, ומחכה לאישור שלך", "2 משימות ואירועים מתאימים לזה, ומחכים לאישור שלך", "{n} משימות ואירועים מתאימים לזה, ומחכים לאישור שלך"),
+                Dates.plural(waiting.size, "מצאנו אירוע או משימה שרלוונטיים לקבוצה", "מצאנו 2 אירועים או משימות שרלוונטיים לקבוצה", "מצאנו {n} אירועים או משימות שרלוונטיים לקבוצה"),
                 Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             )
             TextButton(onClick = { choosing = true }) { Text("לבחור") }
@@ -411,10 +413,10 @@ private fun InviteSheet(g: Sharing.Group, onDismiss: () -> Unit) {
             Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp).imePadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("להזמין ל״${g.name}״", style = MaterialTheme.typography.titleLarge)
             val l = link
+            // The designer's words (UX review round 3, 27.10.2026: K5, K7).
+            Text(if (l == null) "הזמנת אנשי קשר ל״${g.name}״" else "צירוף אנשי הקשר לקבוצה", style = MaterialTheme.typography.titleLarge)
             if (l == null) {
-                SmallNote("הגיליון ישותף רק עם חשבונות ה-Google שבוחרים כאן. בלי זה, הקישור לא פותח כלום.")
                 for (name in people) {
                     val on = name in chosen
                     val address = emails[name].orEmpty()
@@ -438,28 +440,27 @@ private fun InviteSheet(g: Sharing.Group, onDismiss: () -> Unit) {
                         note = "בלי כתובת אי אפשר להזמין. היא תישמר גם בהגדרות של ${Dates.bidi(name)}.",
                     )
                 }
-                GoogleAddressField(other, { other = it }, label = if (people.isEmpty()) "כתובת Google" else "או כתובת אחרת (לא חובה)")
+                GoogleAddressField(other, { other = it }, label = if (people.isEmpty()) "כתובת Google" else "הגדרת חשבון Google שאינו משויך לאיש קשר")
                 problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.Button(enabled = ready && !busy, onClick = { busy = true; problem = null; auth() }) { Text("להזמין") }
+                    androidx.compose.material3.Button(enabled = ready && !busy, onClick = { busy = true; problem = null; auth() }) { Text("אישור") }
                     if (busy) {
                         Spacer(Modifier.width(12.dp))
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     }
                 }
             } else {
-                SmallNote("הגיליון שותף עם " + sentTo.joinToString(", ") + ". עכשיו, ביחד: סורקים את הקוד ב-IFocus של השני (הגדרות ← שיתוף משימות ואירועים ← ״להצטרף לקבוצה״). מרחוק: שולחים את הקישור.")
+                Text("איך לשתף את הקבוצה עם אנשי הקשר שבחרת?", style = MaterialTheme.typography.bodyMedium)
                 QrImage(l, Modifier.align(Alignment.CenterHorizontally).size(220.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         val text = "הוזמנת לקבוצת השיתוף ״${g.name}״ ב-IFocus: $l"
                         runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) }
-                    }) { Text("לשלוח קישור") }
+                    }) { Text("שליחת קישור") }
                     TextButton(onClick = {
                         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("הזמנה", l))
-                    }) { Text("להעתיק") }
+                    }) { Text("העתקת ה-QR קוד") }
                 }
-                SmallNote("הקישור לבד לא פותח את הגיליון: רק החשבונות שהוזמנו יכולים להצטרף. Google לא שולח להם מייל.")
             }
         }
     }
@@ -497,7 +498,7 @@ fun JoinSheet(invite: Sharing.Invite, onDismiss: () -> Unit) {
                 .onSuccess {
                     Jobs.changes.value++
                     onDismiss()
-                    nav.tell("הצטרפת ל״${it.name}״. מה שמשותף שם יגיע עוד מעט.")
+                    nav.tell("הצטרפת ל״${it.name}״. אירועים ומשימות שישותפו איתך יתעדכנו באפליקציה")
                 }
                 .onFailure { e ->
                     busy = false
@@ -514,10 +515,10 @@ fun JoinSheet(invite: Sharing.Invite, onDismiss: () -> Unit) {
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("להצטרף ל״${invite.name.ifBlank { "רשימה משותפת" }}״?", style = MaterialTheme.typography.titleLarge)
+            Text("להצטרף לקבוצת ״${invite.name.ifBlank { "רשימה משותפת" }}״?", style = MaterialTheme.typography.titleLarge)
             Text(
                 (if (invite.from.isNotBlank()) "קיבלת הזמנה מ${Dates.bidi(invite.from)} להצטרף לקבוצה." else "קיבלת הזמנה להצטרף לקבוצה.") +
-                    " כל מה שישותף שם יופיע באפליקציה לשניכם.",
+                    " משימות ואירועים שישותפו איתך יתווספו לאפליקציה.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -597,8 +598,9 @@ fun SuggestionsSheet(gids: List<String>?, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((g, items) in all) {
-                Text("לשתף עם ״${g.name}״?", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 4.dp))
-                SmallNote("לפי מה שכתבת: ״${g.rule}״. אלה נראים מתאימים, אבל כדאי לבדוק: מה שלא מסומן לא ישותף, ולא נציע אותו שוב.")
+                // The designer's words (UX review round 3, 27.10.2026: K4).
+                Text("מה לשתף עם ״${g.name}״?", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 4.dp))
+                SmallNote("אירועים או משימות שזיהינו כרלוונטיים")
                 for (sg in items) {
                     val key = g.id to sg.ref
                     val on = key !in off
@@ -627,7 +629,7 @@ fun SuggestionsSheet(gids: List<String>?, onDismiss: () -> Unit) {
                     }
                     onDismiss()
                     nav.tell(if (yes == 0) "לא שותף כלום, ולא נציע אותם שוב" else Dates.plural(yes, "שותף פריט אחד", "שותפו 2 פריטים", "שותפו {n} פריטים"))
-                }) { Text(if (yes == 0) "לא לשתף" else "לשתף ($yes)") }
+                }) { Text("אישור") }
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = onDismiss) { Text("לא עכשיו") }
             }

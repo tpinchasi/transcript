@@ -94,8 +94,8 @@ private val PAGES = listOf("welcome", "messages", "calls", "record", "notify")
 
 private fun prefs(context: Context) = context.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
 
-const val PRIVACY = "השיחות, ההודעות והסיכומים לא יוצאים מהטלפון: לא לענן, לא לשרתים, וגם לא אלינו. " +
-    "אחרי הכנה חד-פעמית האפליקציה עובדת גם בלי אינטרנט."
+/** Settings' privacy line: the designer's words (UX review round 3, 27.10.2026: L6). */
+const val PRIVACY = "כל התקשורת עם אנשי הקשר שהגדרת נשארת על המכשיר שלך"
 
 fun onUnmeteredNetwork(context: Context): Boolean {
     val cm = context.getSystemService(ConnectivityManager::class.java)
@@ -472,7 +472,8 @@ internal fun NotifyAccess(status: Models.Status?, onDone: () -> Unit, onSkip: ()
         else runCatching { context.startActivity(Health.settingsIntent(context, Health.Item.NOTIFICATIONS)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
     PermissionPage(
-        status, 3, "שליחת התראות", "לקבל תזכורת בדיוק בזמן",
+        // "תזכורות", not "התראות" (the designer's, UX review round 3, 27.10.2026).
+        status, 3, "שליחת תזכורות", "לקבל תזכורת בדיוק בזמן",
         "אנחנו נקפיץ לך תזכורת על אירועים ומשימות קרובות, כדי ששום דבר לא ייפול בין הכיסאות",
         example = {
             NotificationExample("18:45", "לקנות חלב בדרך הביתה", "מיכל ביקשה בוואטסאפ")
@@ -483,7 +484,7 @@ internal fun NotifyAccess(status: Models.Status?, onDone: () -> Unit, onSkip: ()
         inFlow = inFlow, onAllow = ::allow, onLater = { later = true },
     )
     if (later) NotNowSheet(
-        "לא נוכל לשלוח לך התראות על אירועים ומשימות שמופיעים באפליקציה.",
+        "לא נוכל לשלוח לך תזכורות על אירועים ומשימות שמופיעים באפליקציה.",
         onAllow = ::allow, onSkip = { later = false; onSkip() }, onDismiss = { later = false },
     )
     if (forGood) ForGoodSheet("״התראות״", onDismiss = { forGood = false })

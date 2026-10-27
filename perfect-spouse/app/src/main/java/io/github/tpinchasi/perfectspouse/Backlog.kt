@@ -101,6 +101,7 @@ object Backlog {
 
     /** "הכול מוכן!", once, when the downloads finish after setup. */
     fun announceReady(context: Context, waiting: Int) {
+        if (!Settings.notifies(context)) return
         val p = context.getSharedPreferences("backlog", Context.MODE_PRIVATE)
         if (p.getBoolean("announced", false)) return
         p.edit().putBoolean("announced", true).apply()

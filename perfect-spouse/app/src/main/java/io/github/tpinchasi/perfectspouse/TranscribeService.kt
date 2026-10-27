@@ -899,19 +899,20 @@ class TranscribeService : Service() {
         getSystemService(NotificationManager::class.java).notify(id, n)
     }
 
-    /** What changed, for a notification: "לא מתקיים: …", "זז: … · יום ראשון 18.10". */
-    private fun changedLines(changes: List<Change>): List<String> = changes.map { ch ->
-        if (ch.cancelled) "לא מתקיים: " + ch.task.what
-        else "זז: " + ch.task.what + " · " + (if (ch.timed) Dates.dayAndTime(ch.at!!) else Dates.day(ch.at!!))
+    /** What changed, for a notification: an event's only, in the designer's words (UX review round 3,
+     *  27.10.2026: NT4): "לא מתקיים …", "מועד … השתנה · יום ראשון 18.10". */
+    private fun changedLines(changes: List<Change>): List<String> = changes.filter { it.task.event }.map { ch ->
+        if (ch.cancelled) "לא מתקיים " + ch.task.what
+        else "מועד " + ch.task.what + " השתנה · " + (if (ch.timed) Dates.dayAndTime(ch.at!!) else Dates.day(ch.at!!))
     }
 
     /** A service's SMS or email (a clinic's appointment) became reminders:
      *  say what was added, and when they'll be reminded — nothing if nothing
-     *  was; with "להפסיק לקרוא ולמחוק", to stop reading the sender and delete what was kept (BlockSender). */
+     *  was; with "להפסיק לנטר", to stop reading the sender and delete what was kept (BlockSender). */
     private fun notifyServiceDone(
         chat: String, added: List<ChatTask>, all: List<ChatTask>, open: PendingIntent, changed: List<String> = emptyList(), email: Boolean = false,
     ) {
-        if (added.isEmpty()) return
+        if (added.isEmpty() || !Settings.notifies(this)) return
         fun line(t: ChatTask) = itemLine(t, all)
         val first = added.sortedBy { if (it.event) 0 else 1 }.firstOrNull()
         val text = Dates.bidi(chat) + if (email) " · במייל" else " · ב-SMS"
@@ -924,7 +925,7 @@ class TranscribeService : Service() {
         // (it's read until blocked, not chosen first; asked for, 19.10.2026).
         val hints = getSharedPreferences("hints", MODE_PRIVATE)
         val hint = if (hints.getBoolean("serviceBlock", false)) null
-        else "מכל שולח שלא בחרת נקראים רק תורים, תשלומים ומועדים. לא צריך את ההודעות שלו? ״להפסיק לקרוא ולמחוק״ כאן למטה."
+        else "מכל שולח שלא בחרת נקראים רק תורים, תשלומים ומועדים. לא צריך את ההודעות שלו? ״להפסיק לנטר״ כאן למטה."
         if (hint != null) hints.edit().putBoolean("serviceBlock", true).apply()
         val n = Notification.Builder(this, Reminders.CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
@@ -935,7 +936,7 @@ class TranscribeService : Service() {
             .setAutoCancel(true)
             .setContentIntent(open)
             .apply { remindAction(added)?.let { addAction(it) } }
-            .addAction(Notification.Action.Builder(null, "להפסיק לקרוא ולמחוק", block).build())
+            .addAction(Notification.Action.Builder(null, "להפסיק לנטר", block).build())
             .build()
         getSystemService(NotificationManager::class.java).notify(id, n)
     }

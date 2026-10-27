@@ -202,7 +202,7 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
                 scope.launch { withContext(Dispatchers.IO) { runCatching { CatchUp.run(context, what) } } }
                 onStarted(
                     "מביאים " + CatchUp.describe(what) + ". " +
-                        if (io.github.tpinchasi.perfectspouse.Models.summaryModelFile(context) == null) "נסכם כשההורדה תסתיים, ובינתיים זה מחכה ב״מה קורה עכשיו״."
+                        if (io.github.tpinchasi.perfectspouse.Models.summaryModelFile(context) == null) "ממתינים לסיום תהליך ההורדה"
                         else "זה ייקח זמן: עובדים לאט, כדי שהטלפון לא יתחמם.",
                 )
             },
@@ -333,7 +333,7 @@ fun ImportSheet(intent: Intent, onOther: () -> Unit = {}, onDone: () -> Unit) {
                                 val added = withContext(Dispatchers.IO) { runCatching { ChatImport.save(context, e, name, since) }.getOrDefault(0) }
                                 nav.tell(
                                     if (added == 0) "כל ההודעות האלה כבר שמורות"
-                                    else "נוספו " + Dates.plural(added, "הודעה אחת", "2 הודעות", "{n} הודעות") + ". נודיע כשהסיכום מוכן.",
+                                    else "נוספו " + Dates.plural(added, "הודעה אחת", "2 הודעות", "{n} הודעות") + ". נודיע לך כשנסיים.",
                                 )
                                 nav.home(Tab.PEOPLE)
                                 nav.person(name)

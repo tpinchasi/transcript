@@ -278,7 +278,8 @@ fun SignUpSheet(chat: String, message: ChatMessage, replacing: ChatTask? = null,
             val t = turns
             Text(
                 when {
-                    replacing == null -> "להירשם בגיליון"
+                    // The designer's words (UX review round 3, 27.10.2026: H10, H11).
+                    replacing == null -> "אפשרויות הרשמה"
                     replacing.event -> "שינוי מועד האירוע"
                     else -> "לעבור לשורה אחרת בגיליון"
                 },
@@ -332,7 +333,7 @@ fun SignUpSheet(chat: String, message: ChatMessage, replacing: ChatTask? = null,
                         if (!all && days.size > SHOWN) TextButton(onClick = { all = true }) { Text("עוד ${days.size - SHOWN}") }
                         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("מה לכתוב") })
                         picked?.let {
-                            SmallNote("נכתוב ״${text.trim()}״ בעמודה ״${it.heading}״, בשורה של ״${it.label}״ — רק אם התא עדיין ריק.")
+                            SmallNote("נכתוב ״${text.trim()}״ בעמודה ״${it.heading}״, בשורה של ״${it.label}״ — רק אם האפשרות עדיין קיימת.")
                         }
                     }
                     problem?.let { Pending(it, error = true) }
@@ -340,7 +341,7 @@ fun SignUpSheet(chat: String, message: ChatMessage, replacing: ChatTask? = null,
                         enabled = picked != null && text.isNotBlank() && !busy,
                         onClick = ::signUp,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (busy) "רושמים…" else "לרשום") }
+                    ) { Text(if (busy) "רושמים…" else "אישור") }
                     TextButton(onClick = ::openSheet, Modifier.align(Alignment.CenterHorizontally)) {
                         Text(if (days.isEmpty()) "לפתוח את הגיליון" else "לפתוח את הגיליון ולכתוב בעצמי")
                     }

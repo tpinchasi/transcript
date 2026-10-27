@@ -1678,6 +1678,48 @@ in the workspace's "UX review notes round 2.txt". Besides the wording:
   "אירועים ומשימות" as written, since tasks aren't synced; the family
   field the review both renamed and removed is renamed, with its note gone.
 
+## The designer's third review (27.10.2026)
+
+A hundred and fifty notes on 0.9.23's screens, and four of the designer's
+rules for the whole app, all done (0.9.25); the notes are in the
+workspace's "UX review notes round 3.txt". Besides the wording:
+- **A home page, "בית":** a fourth tab, first. The lines of what's missing
+  or offered, then "אירועים קרובים" (today's events) with "לכל האירועים",
+  and "משימות קרובות" (today's tasks and late ones) with "לכל המשימות".
+  "אירועים" is every event to come, by date; the screen of tasks and
+  events together is gone: a notification opens its event on אירועים, or
+  its task's sheet on משימות.
+- **Confirmations:** a task or an event added or changed is said with
+  "שינוי" (its sheet again) and "ביטול" beside it (`Nav.tellItem`); every
+  "לבטל" is "ביטול".
+- **"התראה" → "תזכורת"** wherever it means a reminder ("מתי להזכיר לך?",
+  "ללא תזכורת", "תזכורת: שעה לפני · לשנות"); where it means Android's
+  notifications ("גישה להתראות", "קבלת התראות") it stays, as in the
+  designer's own new texts.
+- **"קבלת התראות על משימות ואירועים חדשים"** off: no notifications from
+  the app at all, only the reminders set (`Settings.notifies`, checked by
+  every notification but the reminders and Android's own while working).
+- **A reminder's notification** says its time ("ב-18:00: …"), not how long
+  until it; its snooze is "להזכיר שוב". A cancelled or moved item is told
+  of only if it's an event: "לא מתקיים …", "מועד … השתנה".
+- **Settings:** the choice dialogs (how much of a call, a reminder before
+  an event or a task, the calendar) close only with "אישור"; "2 הדקות
+  הראשונות" is gone; the help part, the paragraph on services and the text
+  to read aloud for one's voice are gone.
+- **Contacts:** WhatsApp groups under a heading of their own, "קבוצות".
+  A contact's "הגדרות מתקדמות" is a drawer, closed until tapped (open while
+  a guide shows it). A group has no choice of what to show: always "הכול".
+- **The calendar takes tasks too:** the user's tasks with a day, at their
+  time or as a whole day, beside events (asked for in rounds 2 and 3).
+- **The help:** "שאלות נוספות" over the questions, "שאלות בסיסיות" first;
+  every question and answer is in a Word file for the designer
+  (`HelpTest.writeHelp` writes them out, HELP_OUT=…).
+- **Kept as it was, on purpose:** a sharing group's rule still only
+  suggests (the user, 27.10.2026): its texts say "נציע לשתף" where the
+  review wrote "נשתף"; linking WhatsApp still says, under the button, that
+  it's unofficial and WhatsApp may block the account for a while — the
+  review's card leaves it out.
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

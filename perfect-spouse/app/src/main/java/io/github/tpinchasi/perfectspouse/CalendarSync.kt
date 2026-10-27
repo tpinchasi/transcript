@@ -26,7 +26,9 @@ import java.util.concurrent.Executors
  * user changes in the calendar is theirs until the event changes in the
  * app; an entry they delete there isn't made again. Turning a person off
  * stops adding, and what was added keeps following. No alerts on the
- * entries: the app reminds already. (18.10.2026)
+ * entries: the app reminds already. (18.10.2026) Tasks of the user's with a
+ * day go in too, at their time or as a whole day (the designer's, UX review
+ * rounds 2 and 3: "אירועים ומשימות", 27.10.2026).
  */
 object CalendarSync {
     private const val TAG = "CalendarSync"
@@ -96,7 +98,10 @@ object CalendarSync {
     fun isIn(context: Context, chat: String, task: ChatTask): Boolean = links(context).containsKey(key(chat, task.id))
 
     /** What an entry is made from: when it changes, the entry follows. */
-    internal fun signature(t: ChatTask): String = "${t.what}|${t.at}|${t.timed}"
+    internal fun signature(t: ChatTask): String = "${t.what}|${whenOf(t)}|${t.timed}"
+
+    /** When its entry is: an event's time, a task's (its reminder: its own time, or 9:00 of its day). */
+    private fun whenOf(t: ChatTask): Long? = if (t.event) t.at else t.due
 
     /** What to do in the calendar for `chat`'s events: entries to make, to change, and to delete. */
     internal class Plan(val add: List<ChatTask>, val change: List<Pair<ChatTask, Link>>, val delete: List<Pair<String, Link>>)
@@ -108,7 +113,7 @@ object CalendarSync {
      * entry that changed has it changed; one cancelled, done or gone from
      * the app has it deleted.
      */
-    internal fun plan(chat: String, tasks: List<ChatTask>, links: Map<String, Link>, gone: Set<String>, auto: Boolean, now: Long): Plan {
+    internal fun plan(chat: String, tasks: List<ChatTask>, links: Map<String, Link>, gone: Set<String>, auto: Boolean, now: Long, mine: (ChatTask) -> Boolean = { true }): Plan {
         val add = mutableListOf<ChatTask>()
         val change = mutableListOf<Pair<ChatTask, Link>>()
         val delete = mutableListOf<Pair<String, Link>>()
@@ -116,11 +121,12 @@ object CalendarSync {
         for (t in tasks) {
             val k = key(chat, t.id)
             val link = links[k]
-            val on = t.event && t.at != null && !t.done && !t.cancelled
+            // An event, or a task of the user's with a day (not someone else's, nor one without a day).
+            val on = (if (t.event) t.at != null else t.due != null && mine(t)) && !t.done && !t.cancelled
             when {
                 link != null && !on -> delete += k to link
                 link != null && link.sig != signature(t) -> change += t to link
-                link == null && on && auto && k !in gone && t.at!! >= now - DAY -> add += t
+                link == null && on && auto && k !in gone && whenOf(t)!! >= now - DAY -> add += t
             }
         }
         links.filterKeys { it.startsWith("$chat\n") && it !in ids }.forEach { (k, l) -> delete += k to l }
@@ -142,7 +148,8 @@ object CalendarSync {
         if (!allowed(context) || (links.none { it.key.startsWith("$chat\n") } && target == null)) return
         val gone = gone(context).toMutableSet()
         val tasks = Chats.load(context, chat)?.tasks.orEmpty()
-        val p = plan(chat, tasks, links, gone, target != null && calendar(context, target) != null, System.currentTimeMillis())
+        val owner = MyVoice.load(context).name
+        val p = plan(chat, tasks, links, gone, target != null && calendar(context, target) != null, System.currentTimeMillis()) { Reminders.isMine(it, owner) }
         for ((k, l) in p.delete) {
             delete(context, l.event)
             links.remove(k)
@@ -188,7 +195,7 @@ object CalendarSync {
     private fun values(t: ChatTask, chat: String): ContentValues = ContentValues().apply {
         put(Events.TITLE, t.what)
         put(Events.DESCRIPTION, "מ-IFocus · $chat")
-        val at = t.at!!
+        val at = whenOf(t)!!
         if (t.timed) {
             put(Events.DTSTART, at)
             put(Events.DTEND, at + HOUR)

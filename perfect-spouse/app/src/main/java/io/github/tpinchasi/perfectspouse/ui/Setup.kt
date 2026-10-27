@@ -197,7 +197,7 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
             }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לאפשר") }
             step == SetupStep.FILES && io.github.tpinchasi.perfectspouse.BuildConfig.PLAY -> Button(onClick = {
                 folder.launch(io.github.tpinchasi.perfectspouse.WhatsAppFolder.pickIntent())
-            }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לבחור את התיקייה") }
+            }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "מתן גישה לתיקייה") }
             step == SetupStep.SMS -> Button(onClick = {
                 ask(arrayOf(Manifest.permission.READ_SMS))
             }, Modifier.fillMaxWidth()) { Text(if (denied) "לנסות שוב" else "לאפשר") }
@@ -230,7 +230,8 @@ fun SetupStepScreen(step: SetupStep, people: List<String>, onDone: () -> Unit, o
                 if (triedListener) RestrictedHelp { open(Health.appDetailsIntent(context)) }
             }
             else -> Button(onClick = { open(Health.settingsIntent(context, step.items.first())) }, Modifier.fillMaxWidth()) {
-                Text("לאפשר")
+                // Round 3 (27.10.2026: L11): working in the background is "אישור".
+                Text(if (step == SetupStep.BATTERY) "אישור" else "לאפשר")
             }
         }
         TextButton(onClick = onSkip, Modifier.align(Alignment.CenterHorizontally)) {
@@ -329,21 +330,21 @@ internal fun copyFor(step: SetupStep, names: String, recorder: Recorders.Kind = 
         denied = "בלי זה נביא רק הודעות SMS מהחודש האחרון שהגיעו כהתראה.",
     )
     SetupStep.FILES -> if (io.github.tpinchasi.perfectspouse.BuildConfig.PLAY) StepCopy(
+        // The designer's words (UX review round 3, 27.10.2026: L10).
         Icons.Default.Folder, "הודעות קוליות ותמונות",
-        "וואטסאפ שומר הודעות קוליות, תמונות ומסמכים (כמו הזמנה לחתונה) בתיקייה שלו. כדי לשמוע ולקרוא אותם, צריך לבחור את התיקייה הזו פעם אחת. " +
-            "אנחנו קוראים רק את הקבצים של ההודעות שאנחנו מסכמים.",
-        note = "במסך שייפתח, בתיקייה Media של וואטסאפ: ללחוץ ״שימוש בתיקייה הזו״ ואז ״אישור״.",
+        "וואטסאפ שומר הודעות קוליות, תמונות ומסמכים בתיקייה שלו. כדי לנטר אותם, צריך לתת לנו גישה לתיקייה.",
+        note = "במסך שייפתח, בתיקייה Media של וואטסאפ: צריך ללחוץ ״שימוש בתיקייה הזו״ ואז ״אישור״.",
         denied = "זו לא התיקייה של וואטסאפ. לבחור את Android ← media ← com.whatsapp ← WhatsApp ← Media.",
     ) else StepCopy(
         Icons.Default.Folder, "הודעות קוליות ותמונות",
-        "וואטסאפ שומר הודעות קוליות, תמונות ומסמכים (כמו הזמנה לחתונה) כקבצים. כדי לשמוע ולקרוא אותם צריך ״גישה לכל הקבצים״. " +
-            "אנחנו קוראים רק את הקבצים של וואטסאפ ואת הקלטות השיחות.",
+        "וואטסאפ שומר הודעות קוליות, תמונות ומסמכים כקבצים. כדי לנטר אותם, צריך לתת לנו ״גישה לכל הקבצים״.",
         note = "במסך שייפתח: להפעיל את המתג ולחזור לכאן.",
         denied = "בלי זה נסכם את ההודעות בלי ההודעות הקוליות והתמונות.",
     )
     SetupStep.BATTERY -> StepCopy(
-        Icons.Default.BatteryChargingFull, "לעבוד ברקע",
-        "כדי שהסיכומים והתזכורות יגיעו לבד, גם כשהאפליקציה סגורה, צריך לאפשר שימוש בסוללה ללא הגבלה.",
+        // The designer's words (UX review round 3, 27.10.2026: L11).
+        Icons.Default.BatteryChargingFull, "עבודה ברקע",
+        "אנחנו זקוקים לאישור שלך כדי שהאפליקציה תמשיך לנטר ולסכם שיחות והתכתבויות גם כשהיא סגורה",
         note = if (io.github.tpinchasi.perfectspouse.BuildConfig.PLAY) "במסך שייפתח: לבחור ״כל האפליקציות״, למצוא את IFocus ולבחור ״לא לבצע אופטימיזציה״." else null,
         denied = "בלי זה נשלח לך התראה ״ללחוץ כדי לסכם״ אחרי כל שיחה.",
     )

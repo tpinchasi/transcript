@@ -110,7 +110,8 @@ object Jobs {
     fun title(job: Running): String = when (job.recordingId) {
         LIVE_CALL -> "מתמללים את השיחה שמתנהלת עכשיו"
         CHAT -> job.work.text + if (job.title.isNotEmpty()) " · " + Dates.bidi(job.title) else ""
-        else -> (if (job.summarizing) "מסכמים את השיחה עם " else "מתמללים את השיחה עם ") + Dates.bidi(job.title)
+        // "עוברים על", the designer's (UX review round 3, 27.10.2026: N1).
+        else -> (if (job.summarizing) "מסכמים את השיחה עם " else "עוברים על השיחה עם ") + Dates.bidi(job.title)
     }
 
     /** A chat waiting in the queue: whose. */

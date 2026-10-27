@@ -148,7 +148,7 @@ fun VoiceReminderSheet(list: Boolean = false, fromTasks: Boolean = false, onDone
         val (where, task) = VoiceReminder.save(context, said?.let { saved.copy(what = it.second) } ?: saved, event = kind == Kind.EVENT)
         said?.let { (g, _) -> io.github.tpinchasi.perfectspouse.Sharing.share(context, g.id, io.github.tpinchasi.perfectspouse.Sharing.taskRef(where, task.id)) }
         nav.tellWithEdit(
-            (if (kind == Kind.TASK) "נוספה משימה: " else "נוסף אירוע: ") + task.what + (said?.let { " · משותף עם ״${it.first.name}״" } ?: "") +
+            (if (kind == Kind.TASK) "התווספה משימה: " else "התווסף אירוע: ") + task.what + (said?.let { " · משותף עם ״${it.first.name}״" } ?: "") +
                 // A task's reminder is at a time, whether said or picked; said as a reminder (UX review round 2, 24.10.2026).
                 (VoiceReminder.whenText(if (kind == Kind.TASK) saved.copy(timed = true) else saved)?.let { if (kind == Kind.TASK) " · תזכורת $it" else " · $it" } ?: ""),
             // "לערוך": its sheet, as it's kept now.

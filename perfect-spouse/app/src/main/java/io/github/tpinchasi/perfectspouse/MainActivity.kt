@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -226,11 +228,19 @@ private fun App(pending: MutableState<Intent?>) {
                 nav.home(Tab.SOON)
                 nav.work()
             }
+            // No screen of tasks and events together any more (UX review round 3,
+            // 27.10.2026: I3): an event is pointed out on אירועים; a task opens on
+            // משימות, its sheet over it ("להזכיר לי": at "מתי להזכיר?").
             reminder >= 0 -> {
-                nav.home(Tab.SOON)
-                nav.reminders(all = true)
-                if (intent.getBooleanExtra(MainActivity.EXTRA_ASK, false)) nav.ask.value = reminder
-                highlight.value = reminder
+                val item = People.items(context).firstOrNull { it.task.id == reminder }
+                if (item?.task?.event == true) {
+                    nav.home(Tab.EVENTS)
+                    highlight.value = reminder
+                } else {
+                    nav.home(Tab.TASKS)
+                    nav.editingAsk.value = intent.getBooleanExtra(MainActivity.EXTRA_ASK, false)
+                    nav.editing.value = item
+                }
             }
             chat != null -> {
                 nav.home(Tab.PEOPLE)
@@ -253,8 +263,8 @@ private fun App(pending: MutableState<Intent?>) {
         sharedCall?.let { SharedCallSheet(it) { sharedCall = null } }
         joining?.let { JoinSheet(it) { joining = null } }
         if (voice) VoiceReminderSheet(list = voiceList, fromTasks = voiceFromTasks) { voice = false }
-        // "לערוך" on the message that something was saved: its sheet, wherever the user is.
-        nav.editing.value?.let { ReminderSheet(it) { nav.editing.value = null } }
+        // "שינוי" on the message that something was saved: its sheet, wherever the user is.
+        nav.editing.value?.let { ReminderSheet(it, askWhen = nav.editingAsk.value) { nav.editing.value = null; nav.editingAsk.value = false } }
         val top = stack.lastOrNull()?.split(Nav.SEP)
         if (top != null) {
             Box(Modifier.fillMaxSize()) {
@@ -270,8 +280,6 @@ private fun App(pending: MutableState<Intent?>) {
                     "personSettings" -> PersonSettingsScreen(top[1])
                     "fix" -> FixScreen(SetupStep.valueOf(top[1]))
                     "work" -> WorkScreen()
-                    "reminders" -> if (top.getOrNull(1) == "all") BackScreen("משימות ואירועים") { RemindersScreen(it) }
-                    else BackScreen("כל האירועים") { RemindersScreen(it, eventsOnly = true) }
                     "search" -> SearchScreen()
                     "shopping" -> ShoppingScreen(onVoice = { voiceList = true; voiceFromTasks = false; voice = true })
                     "list" -> ListScreen(top[1].toLong())
@@ -304,6 +312,7 @@ private fun App(pending: MutableState<Intent?>) {
             ) { padding ->
                 when (tab.value) {
                     Tab.SOON -> SoonScreen(padding)
+                    Tab.EVENTS -> EventsScreen(padding)
                     Tab.PEOPLE -> PeopleScreen(padding)
                     Tab.TASKS -> TasksScreen(padding)
                 }
@@ -340,7 +349,8 @@ private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
                     // Outlined, as drawn; the tab that's open, filled.
                     Icon(
                         when (t) {
-                            Tab.SOON -> if (selected) Icons.Default.CalendarMonth else Icons.Outlined.CalendarMonth
+                            Tab.SOON -> if (selected) Icons.Default.Home else Icons.Outlined.Home
+                            Tab.EVENTS -> if (selected) Icons.Default.CalendarMonth else Icons.Outlined.CalendarMonth
                             Tab.PEOPLE -> if (selected) Icons.Default.Groups else Icons.Outlined.Groups
                             Tab.TASKS -> if (selected) Icons.Default.Checklist else Icons.Outlined.Checklist
                         },

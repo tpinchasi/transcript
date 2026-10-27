@@ -66,6 +66,7 @@ class ChatSummaryJob : JobService() {
         /** Without battery "Unrestricted", Android may not let the summary
          *  start from the background: ask for a tap instead. */
         private fun notifyTapToSummarize(context: Context, chat: String) {
+            if (!Settings.notifies(context)) return
             TranscribeService.createChannels(context)
             val intent = Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

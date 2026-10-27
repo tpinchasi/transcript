@@ -104,9 +104,19 @@ data class Settings(
 
     companion object {
         private const val PREFS = "settings"
+        /**
+         * Whether the app notifies at all: "קבלת התראות על משימות ואירועים
+         * חדשים" (notifySummaries) on — of each task and event made, and of
+         * what needs the user; off, nothing but the reminders set (the
+         * designer's, UX review round 3, 27.10.2026: L6). Android's own
+         * notice while the app works stays: Android asks for it.
+         */
+        fun notifies(context: Context): Boolean = load(context).notifySummaries
+
         const val DEFAULT_CALL_MINUTES = 5
         /** The choices offered (0: the whole call). */
-        val CALL_MINUTES = listOf(2, 5, 10, 15, 30, 0)
+        /** Round 3 (27.10.2026: L12): no "2 הדקות הראשונות"; a 2 saved before still works. */
+        val CALL_MINUTES = listOf(5, 10, 15, 30, 0)
         /** Heads-ups offered, in minutes (0: none). */
         val EVENT_LEADS = listOf(0, 15, 30, 60, 120)
         val TASK_LEADS = listOf(0, 5, 10, 15, 30, 60)

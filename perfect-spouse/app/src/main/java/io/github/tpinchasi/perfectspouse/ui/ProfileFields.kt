@@ -21,6 +21,9 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -98,7 +101,7 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
         }
         // Before a kind is picked, why to pick one; after, nothing (UX review, 21.10.2026: "מיותר").
         if (kind == null) SmallNote(
-            if (group) "לפי הבחירה נגדיר מה לסכם, על מה להזכיר ומתי להתריע. אפשר לשנות הכול כאן."
+            if (group) "לפי הבחירה נגדיר מה לסכם, ועל מה ומתי להזכיר. אפשר לשנות הכול כאן."
             else "כדי שנוכל להבין יותר את נושאי השיחות וההודעות ביניכם, לדוגמה אם תדברו יותר על בית הספר, על אירועים בעבודה או על משימות לבית",
         )
         if (kind != null && Kinds.changed(p, kind)) TextButton(onClick = { onChange(Kinds.reset(p, kind)) }) {
@@ -130,50 +133,34 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             Text("מוגדר: רק מה שביקשת לדעת", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = { onChange(p.copy(show = kind?.let { Kinds.apply(p, it).show } ?: Show.ALL)) }) { Text("להראות הכול") }
         }
-        if (group) Column(Modifier.spot("person:show"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("מה להראות לך מהקבוצה", style = MaterialTheme.typography.titleSmall)
-        listOf(
-            Show.ALL to "הכול", Show.MINE to "רק מה שקשור אליי",
-            Show.SUMMARIES to "רק סיכומים", Show.ALERT to "רק מה שביקשתי לדעת",
-        ).chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { (v, label) ->
-                    val on = p.show == v
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
-                        border = androidx.compose.foundation.BorderStroke(if (on) 1.5.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.weight(1f).heightIn(min = 44.dp).selectable(on, role = Role.RadioButton) { onChange(p.copy(show = v)) },
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(10.dp)) {
-                            Text(label, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                        }
-                    }
-                }
-            }
-        }
-        }
+        // A group shows everything: its choice of what to show went too (UX review round 3, 27.10.2026: E9b).
         if (group) Outcome(Kinds.outcome(p, group, notifySummaries))
 
-        // The rest (UX review round 2, 24.10.2026: E6).
-        Text("הגדרות מתקדמות", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+        // The rest (UX review round 2, 24.10.2026: E6), in a drawer, closed until its title is
+        // tapped (round 3, 27.10.2026: E7); open while a guide shows what's in it.
+        var advancedOpen by remember(name) { mutableStateOf(false) }
+        val advanced = advancedOpen || LocalNav.current.guide.value != null
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 8.dp).clickable(onClickLabel = if (advanced) "לסגור" else "לפתוח") { advancedOpen = !advancedOpen },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("הגדרות מתקדמות", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Icon(if (advanced) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (advanced) {
         val alert = p.show == Show.ALERT
         OutlinedTextField(
             p.focus, { onChange(p.copy(focus = it)) }, Modifier.fillMaxWidth().spot("person:focus"), minLines = 2,
             label = {
                 Text(
-                    if (alert) "מה חשוב לך לדעת?" else if (group) "נושאים שחשוב שנשים לב אליהם בתקשורת שלך עם הקבוצה"
+                    // Round 3 (E9b): "במידה" in the note, read as "במיוחד".
+                    if (alert) "מה חשוב לך לדעת?" else if (group) "נושאים שחשוב שנשים לב אליהם במיוחד בהתכתבויות הקבוצה"
                     else "נושאים שחשוב שנשים לב אליהם בתקשורת שלך עם איש הקשר",
                 )
             },
             placeholder = { Text(if (alert) "למשל: שיח אלים, מי מוכר אופניים" else "למשל: הבית, הילדים וקניות") },
             isError = alert && p.focus.isBlank(),
-            supportingText = if (alert) { { Text("רק מה שנאמר על זה יישמר כאן, בלי משימות ואירועים ובלי התראות.") } } else null,
         )
-        if (group && !alert && Watch.asksForAlert(p.focus)) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("רצית רק את מה שנאמר על זה?", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { onChange(p.copy(show = Show.ALERT)) }) { Text("לבחור ׳רק מה שביקשתי לדעת׳") }
-        }
 
         // "על מה להזכיר לך" went (UX review, 21.10.2026: "מיותר"); a kind's own (עמית/ה לעבודה) still applies, as "מה יגיע אליך" says.
 
@@ -194,6 +181,7 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
         if (!group) GoogleAddressField(
             p.email, { onChange(p.copy(email = it)) }, Modifier.spot("person:email"), label = "כתובת Gmail של איש הקשר", pick = false,
         )
+        }
     }
 }
 
@@ -210,7 +198,7 @@ private fun CalendarRow(selected: Long?, group: Boolean, onChange: (Long?) -> Un
     val cal = remember(selected) { CalendarSync.calendar(context, selected) }
     val ask = rememberCalendarAccess { ok ->
         if (!ok) {
-            nav.tell("בלי גישה ליומן אי אפשר להוסיף אליו. אפשר לאפשר אותה בהגדרות הטלפון.")
+            nav.tell("אין לנו גישה ליומן. אפשר לתת לנו גישה בהגדרות המכשיר")
             return@rememberCalendarAccess
         }
         val all = CalendarSync.calendars(context)
@@ -225,8 +213,8 @@ private fun CalendarRow(selected: Long?, group: Boolean, onChange: (Long?) -> Un
             Text("לסנכרן עם יומן Google", style = MaterialTheme.typography.bodyLarge)
             Text(
                 when {
-                    // The designer's words, but events only: tasks don't go to the calendar (UX review round 2, 24.10.2026).
-                    selected == null -> if (group) "אירועים שיגיעו מהקבוצה הזו יסונכרנו גם עם היומן שלך" else "אירועים שיגיעו מאיש הקשר הזה יסונכרנו גם עם היומן שלך"
+                    // The designer's words (UX review round 2, 24.10.2026: E6): tasks with a day go too since round 3.
+                    selected == null -> if (group) "אירועים ומשימות שיגיעו מהקבוצה הזו יסונכרנו גם עם היומן שלך" else "אירועים ומשימות שיגיעו מאיש הקשר הזה יסונכרנו גם עם היומן שלך"
                     cal == null -> "היומן שנבחר לא נמצא בטלפון."
                     else -> "ליומן " + calendarName(cal) + ". מתעדכן ונמחק שם כשמשתנה כאן."
                 },

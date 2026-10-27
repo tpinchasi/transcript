@@ -22,13 +22,14 @@ import androidx.core.content.ContextCompat
  */
 object Health {
     enum class Item(val title: String, val problem: String) {
-        NOTIFICATIONS("התראות", "התראות כבויות — לא נוכל להזכיר לך"),
+        // Titles in Settings: the designer's words (UX review round 3, 27.10.2026: L1).
+        NOTIFICATIONS("קבלת התראות", "התראות כבויות — לא נוכל להזכיר לך"),
         RECORDINGS("הקלטות שיחות", "אין גישה להקלטות השיחות"),
         CALL_START("זיהוי תחילת שיחה", "סיכומי שיחות יגיעו קצת יותר מאוחר"),
-        WHATSAPP("הודעות וואטסאפ, SMS ומייל", "ההודעות מוואטסאפ, SMS ומייל לא מגיעות אלינו"),
-        FILES("הודעות קוליות ותמונות", "הודעות קוליות ותמונות לא נקראות"),
-        BATTERY("עבודה ברקע", "הסיכומים לא קורים לבד"),
-        ALARMS("תזכורות בזמן שהגדרת", "תזכורות עלולות להגיע באיחור"),
+        WHATSAPP("גישה להודעות וואטסאפ, SMS ומייל", "ההודעות מוואטסאפ, SMS ומייל לא מגיעות אלינו"),
+        FILES("גישה להודעות קוליות ולתמונות", "הודעות קוליות ותמונות לא נקראות"),
+        BATTERY("האפליקציה תמשיך לנטר ולסכם שיחות והתכתבויות גם כשהיא סגורה", "הסיכומים לא קורים לבד"),
+        ALARMS("תזכורות לאירועים ומשימות", "תזכורות עלולות להגיע באיחור"),
         AUTO_RECORD("הקלטה אוטומטית של שיחות", "השיחה האחרונה לא הוקלטה"),
         SMS("הודעות SMS קודמות", "לא נוכל להביא הודעות SMS ישנות כשמוסיפים מישהו"),
         /** Only a problem once linked and then dropped (WhatsAppLink): linking is up to the user. */
@@ -83,6 +84,7 @@ object Health {
     /** Something stopped working while the app wasn't open: say so, at most
      *  once a day for each thing; the notification opens its fix. */
     fun notifyProblem(context: Context, item: Item, title: String, text: String) {
+        if (!Settings.notifies(context)) return
         val p = prefs(context)
         val now = System.currentTimeMillis()
         if (now - p.getLong("told:${item.name}", 0) < 24 * 3600_000L) return
@@ -171,6 +173,7 @@ object Health {
         tellNotRecorded(context, "השיחה לא מוקלטת", "הקלטה אוטומטית של שיחות כבויה, אז לא נוכל לסכם את השיחה. ללחוץ כדי להפעיל אותה.")
 
     private fun tellNotRecorded(context: Context, title: String, text: String) {
+        if (!Settings.notifies(context)) return
         val now = System.currentTimeMillis()
         val p = prefs(context)
         if (now - p.getLong(TOLD, 0) < DAY_MS) return

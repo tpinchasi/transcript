@@ -168,7 +168,8 @@ fun MessagesScreen(name: String, to: Long) {
                                 "וואטסאפ מחובר: נשמרות כל ההודעות, גם מה שענית."
                             c.messages.any { it.history } -> "כולל הודעות שהובאו מלפני כן, מה-SMS בטלפון או מייצוא של וואטסאפ. " +
                                 "מעבר להן נשמרות רק הודעות שמופיעה עליהן התראה."
-                            else -> "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ."
+                            // The designer's words (UX review round 3, 27.10.2026: H3).
+                            else -> "כאן יופיעו רק ההודעות שאספנו מתוך ההתראות שקיבלת, אין לנו גישה מלאה לוואטסאפ"
                         },
                     )
                 }
@@ -209,7 +210,7 @@ private fun MessageView(m: ChatMessage, refresh: Int, playing: Boolean, onPlay: 
             // A linked sheet one can write in: signing up (a turn, something to bring).
             if (d.isLink && d.text != null && GoogleSheets.id(d.source.orEmpty()) != null) {
                 d.mine?.let { SmallNote("כבר רשומים: $it") }
-                TextButton(onClick = onSignUp) { Text(if ((d.free ?: 0) > 0) "להירשם בגיליון (${d.free} מקומות פנויים)" else "להירשם בגיליון") }
+                TextButton(onClick = onSignUp) { Text(if ((d.free ?: 0) > 0) "להירשם (${d.free} מקומות פנויים)" else "להירשם") }
             }
             when {
                 d.text != null -> {}

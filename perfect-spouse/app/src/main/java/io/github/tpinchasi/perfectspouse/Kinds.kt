@@ -51,15 +51,15 @@ object Kinds {
 
     val GROUPS = listOf(
         Kind(
-            "הורי הכיתה", "קבוצת ההורים של הכיתה", true, Show.MINE,
+            "הורי הכיתה", "קבוצת ההורים של הכיתה", true, Show.ALL,
             "אירועים, תשלומים, טפסים, ציוד ושינויים במערכת", "אירועים, תשלומים, טפסים לחתום וציוד להביא",
         ),
-        Kind("ילדי הכיתה", "קבוצת הילדים של הכיתה", true, Show.MINE, "שיעורי בית, מבחנים, ציוד ואירועים", "מבחנים, ציוד להביא ואירועים"),
-        Kind("חוג", "קבוצה של חוג", true, Show.MINE, "שינויים בזמנים, ביטולים, תשלומים וציוד"),
-        Kind("עבודה", "קבוצה מהעבודה", true, Show.MINE, "החלטות, משימות ודדליינים"),
+        Kind("ילדי הכיתה", "קבוצת הילדים של הכיתה", true, Show.ALL, "שיעורי בית, מבחנים, ציוד ואירועים", "מבחנים, ציוד להביא ואירועים"),
+        Kind("חוג", "קבוצה של חוג", true, Show.ALL, "שינויים בזמנים, ביטולים, תשלומים וציוד"),
+        Kind("עבודה", "קבוצה מהעבודה", true, Show.ALL, "החלטות, משימות ודדליינים"),
         Kind("משפחה", "קבוצה של המשפחה", true, Show.ALL, FAMILY),
-        Kind("חברים", "קבוצת חברים", true, Show.MINE, "מפגשים ותוכניות"),
-        Kind("הבניין", "קבוצת השכנים בבניין", true, Show.MINE, "תקלות, תשלומים והחלטות"),
+        Kind("חברים", "קבוצת חברים", true, Show.ALL, "מפגשים ותוכניות"),
+        Kind("הבניין", "קבוצת השכנים בבניין", true, Show.ALL, "תקלות, תשלומים והחלטות"),
     )
 
     fun of(label: String): Kind? = (PEOPLE + GROUPS).firstOrNull { it.label == label }
@@ -118,7 +118,8 @@ object Kinds {
             !notifySummaries -> "בלי התראות על משימות ואירועים חדשים (כבוי בהגדרות)"
             // A summary alone isn't notified (TranscribeService.notifyChatDone, notifyDone).
             p.show == Show.SUMMARIES -> "בלי התראות: הסיכומים מחכים בדף הזה"
-            else -> "התראה רק על משימה או אירוע חדשים בשבילך"
+            // The designer's words (UX review round 3, 27.10.2026: H8).
+            else -> "נשלח לך התראות רק על משימות ואירועים חדשים שנוספו"
         }
         return listOf(
             Line.SUMMARY to (if (focus.isEmpty()) what else "$what, בעיקר על: ״$focus״"),

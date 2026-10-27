@@ -410,7 +410,7 @@ object Sharing {
                 GoogleAccess.ungrant(context, g.id)
                 // A member's sheet deleted for good (its owner's trash emptied): the group is over.
                 if (!g.owner && m.contains("not found", ignoreCase = true)) { closedHere(context, g, ""); continue }
-                update(context, g.id) { it.copy(error = if (m.contains("not found", ignoreCase = true) || m.contains("permission", ignoreCase = true)) "אין גישה לגיליון של הקבוצה (אולי נמחק, או שהוצאת ממנה)" else reason(e)) }
+                update(context, g.id) { it.copy(error = if (m.contains("not found", ignoreCase = true) || m.contains("permission", ignoreCase = true)) NO_ACCESS else reason(e)) }
             } catch (e: Exception) {
                 Log.w(TAG, "${g.name}: sync failed", e)
                 update(context, g.id) { it.copy(error = "לא הצלחנו לסנכרן: " + reason(e)) }
@@ -553,7 +553,8 @@ object Sharing {
         update(context, g.id) { it.copy(closedAt = System.currentTimeMillis(), closedBy = by, error = null) }
         Log.i(TAG, "${g.name}: closed by its owner")
         Jobs.changes.value++
-        runCatching {
+        // Its line on home says so too; notified only if notifications are on (round 3, L6).
+        if (Settings.notifies(context)) runCatching {
             TranscribeService.createChannels(context)
             val open = android.app.PendingIntent.getActivity(
                 context, g.id.hashCode(), android.content.Intent(context, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -619,6 +620,9 @@ object Sharing {
             val (system, user) = rulePrompt(rule, batch)
             parseRule(s.ask(system, user, maxTokens = 12 * batch.size, temperature = 0f), batch.size).map { b * CHECK_BATCH + it }
         }.toSet()
+
+    /** Its sheet gone, or the user taken out of it: the designer's words (UX review round 3, 27.10.2026: K1, K2). */
+    const val NO_ACCESS = "משהו בהגדרות הקבוצה השתבש\nאפשר ליצור קבוצה חדשה או לפנות ליוצר הקבוצה"
 
     /** New tasks from a summary of `chat`: suggested to the groups whose rule takes them. */
     fun assign(context: Context, s: Summarizer, chat: String, tasks: List<ChatTask>) {

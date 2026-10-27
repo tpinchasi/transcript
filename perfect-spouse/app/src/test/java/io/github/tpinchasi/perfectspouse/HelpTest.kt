@@ -52,4 +52,20 @@ class HelpTest {
         found.forEach { assertTrue(user.contains(it.title)) }
         assertTrue(Help.TOPICS.filter { it !in found }.none { user.contains(it.body) })
     }
+
+    /** With HELP_OUT set, writes the help's sections and questions, as the help shows them, to that JSON
+     *  file: for the designer's file of every question and answer (UX review round 3, 27.10.2026). */
+    @Test
+    fun writeHelp() {
+        val out = System.getenv("HELP_OUT") ?: return
+        val sections = org.json.JSONArray()
+        for (section in Help.SECTIONS) {
+            val topics = org.json.JSONArray()
+            Help.TOPICS.filter { it.section == section }.forEach { t ->
+                topics.put(org.json.JSONObject().put("q", t.title).put("a", t.body).put("go", t.go != null))
+            }
+            sections.put(org.json.JSONObject().put("title", section).put("topics", topics))
+        }
+        java.io.File(out).writeText(sections.toString())
+    }
 }

@@ -102,10 +102,12 @@ data class Guide(val steps: List<GuideStep>, val at: Int = 0)
 fun Nav.goTo(context: android.content.Context, place: Help.Place) {
     when (place) {
         Help.Place.SOON -> home(Tab.SOON)
+        Help.Place.EVENTS -> home(Tab.EVENTS)
         Help.Place.PEOPLE -> home(Tab.PEOPLE)
         Help.Place.TASKS -> home(Tab.TASKS)
         Help.Place.SETTINGS -> show("settings")
-        Help.Place.REMINDERS -> show("reminders", "all")
+        // No screen of tasks and events together any more (round 3, I3): a task's tab.
+        Help.Place.REMINDERS -> home(Tab.TASKS)
         Help.Place.SHOPPING -> show("shopping")
         Help.Place.WORK -> show("work")
         Help.Place.PERSON -> examplePerson(context)?.let { show("personSettings", it) } ?: home(Tab.PEOPLE)
@@ -134,10 +136,9 @@ val SETTINGS_TOUR = listOf(
     GuideStep("וואטסאפ", "גישה להודעות וואטסאפ: התראות בלבד, או חיבור לוואטסאפ, כמכשיר מקושר.", "settings:whatsapp"),
     GuideStep("SMS ומיילים", "משירותים שלא בחרת נקראים רק תורים, תשלומים ומועדים, עד שחוסמים. כאן גם רשימת השולחים החסומים.", "settings:sms"),
     GuideStep("שיתוף משימות ואירועים", "קבוצות שיתוף, עד ארבע: משימות, אירועים ורשימות משותפים עם בן הזוג או המשפחה, ומתעדכנים אצל כולם.", "settings:sharing"),
-    GuideStep("יומן", "לאיזה יומן נכנסים אירועים. לכל אדם אפשר יומן אחר, בהגדרות שלו.", "settings:calendar"),
-    GuideStep("התראות", "כמה זמן לפני אירוע ולפני משימה עם שעה להתריע, ומתי להודיע על סיכום.", "settings:notifications"),
-    GuideStep("פרטיות", "קישורים למסמכים, חשבון Google, ומחיקת כל המידע.", "settings:privacy"),
-    GuideStep("עזרה", "כאן אפשר לשאול איך עושים משהו, ולראות שוב את הסיורים.", "settings:help"),
+    GuideStep("יומן", "חיבור ל-Google Calendar: לאיזה יומן נכנסים אירועים. לכל אדם אפשר יומן אחר, בהגדרות שלו.", "settings:calendar"),
+    GuideStep("תזכורות והתראות", "מתי להזכיר לך לפני אירוע ולפני משימה עם שעה, והאם לקבל התראות על משימות ואירועים חדשים.", "settings:notifications"),
+    GuideStep("פרטיות", "קישורים למסמכים, חשבון Google, ומחיקת היסטוריית המידע.", "settings:privacy"),
 )
 
 /** The tour of a person's settings, on `name`'s. */
@@ -148,12 +149,8 @@ fun personTour(name: String, group: Boolean): List<GuideStep> = listOfNotNull(
     ) { it.show("personSettings", name) },
     GuideStep(if (group) "איזו קבוצה זו?" else "איך נגדיר אותם?", "כך נבין מי אומר מה ולמי כל בקשה, ונציע את ההגדרות שמתאימות.", "person:kind"),
     GuideStep(if (group) "על מה הקבוצה" else "מי איש הקשר עבורך", "כמה מילים, למשל ״הבת שלי, בכיתה ג׳״. עוזר להבין שמות ובקשות.", "person:about"),
-    // A group's choice only (UX review round 2, 24.10.2026).
-    if (group) GuideStep(
-        "מה להראות לך מהקבוצה", "״הכול״, ״רק מה שקשור אליי״, ״רק סיכומים״, או ״רק מה שביקשתי לדעת״ — בלי סיכומים שוטפים ובלי משימות ואירועים, טוב לקבוצות גדולות.",
-        "person:show",
-    ) else null,
-    GuideStep("נושאים שחשוב שנשים לב אליהם", "נושאים שחשובים לך מהם; הסיכום ישים אותם בראש. במצב ״רק מה שביקשתי לדעת״ — רק מה שנאמר עליהם יישמר.", "person:focus"),
+    // A group's choice of what to show went too (UX review round 3, 27.10.2026: E9b).
+    GuideStep("הגדרות מתקדמות: נושאים שחשוב שנשים לב אליהם", "נושאים שחשובים לך מהם; הסיכום ישים אותם בראש.", "person:focus"),
     if (!group) GuideStep("איש קשר רלוונטי לרשימת קניות", "מה שאיש הקשר הזה יבקש ממך לקנות ייכנס לרשימת הקניות", "person:shopping") else null,
     GuideStep("לסנכרן עם יומן Google", "האירועים שלהם ייכנסו ליומן שתבחר, ויתעדכנו איתנו.", "person:calendar"),
     if (!group) GuideStep("כתובת Gmail של איש הקשר", "כדי להזמין אותם לקבוצת שיתוף.", "person:email") else null,

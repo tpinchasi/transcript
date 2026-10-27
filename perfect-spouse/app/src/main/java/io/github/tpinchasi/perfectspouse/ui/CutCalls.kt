@@ -91,39 +91,46 @@ fun WholeCallsDialog(calls: List<CutCalls.Call>, onDismiss: () -> Unit) {
             if (picked.isNotEmpty()) TextButton(onClick = {
                 CutCalls.now(context, picked)
                 onDismiss()
-                nav.tell("מתמללים. אפשר לראות ב״מה קורה עכשיו״.")
+                // The designer's words, with the icon (UX review round 3, 27.10.2026: SB25).
+                nav.tellWithWorkIcon("מתמללים את השיחה. אפשר לעקוב אחר ההתקדמות בלחיצה על {icon}")
             }) { Text("לתמלל") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("לא עכשיו") } },
     )
 }
 
-/** Settings' "כמה מכל שיחה לתמלל": 2–30 minutes, or the whole call. */
+/** Settings' "כמה מכל שיחה לתמלל": 5–30 minutes, or the whole call. */
 @Composable
 fun CallMinutesDialog(selected: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) =
-    ChoiceDialog("כמה מכל שיחה לתמלל?", Settings.CALL_MINUTES.map { it to callMinutesLabel(it) }, selected, onDismiss, onPick)
+    ChoiceDialog("כמה מכל שיחה לתמלל?", Settings.CALL_MINUTES.map { it to callMinutesLabel(it) }, selected, onDismiss, onPick = onPick)
 
-/** One of `options` (value to label), as radio rows. */
+/** One of `options` (value to label), as radio rows; picked, then "אישור" (the designer's, UX review round 3, 27.10.2026: L12, L15, L16). */
 @Composable
-fun ChoiceDialog(title: String, options: List<Pair<Int, String>>, selected: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+fun ChoiceDialog(title: String, options: List<Pair<Int, String>>, selected: Int, onDismiss: () -> Unit, subtitle: String? = null, onPick: (Int) -> Unit) {
+    var picked by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(selected) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = {
+            Column {
+                Text(title)
+                subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
+            }
+        },
         text = {
             Column {
                 options.forEach { (m, label) ->
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(m == selected, role = Role.RadioButton) { onPick(m) },
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(m == picked, role = Role.RadioButton) { picked = m },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = m == selected, onClick = null)
+                        RadioButton(selected = m == picked, onClick = null)
                         Spacer(Modifier.width(8.dp))
                         Text(label, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
         },
-        confirmButton = {},
+        confirmButton = { TextButton(onClick = { onPick(picked) }) { Text("אישור") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
     )
 }

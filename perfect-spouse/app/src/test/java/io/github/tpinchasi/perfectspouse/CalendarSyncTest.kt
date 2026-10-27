@@ -10,7 +10,8 @@ class CalendarSyncTest {
     private fun event(id: Long, what: String, at: Long, done: Boolean = false, cancelled: Boolean = false) =
         ChatTask("", what, 0, 0, done = done, id = id, at = at, cancelled = cancelled)
 
-    /** Added if the person's events go into a calendar: events on, not long past, not deleted there by the user; not reminders. */
+    /** Added if the person's events go into a calendar: events on, not long past, not deleted there by the user;
+     *  and the user's tasks with a day (UX review round 3, 27.10.2026), not others' nor ones without a day. */
     @Test
     fun whatIsAdded() {
         val tasks = listOf(
@@ -19,9 +20,11 @@ class CalendarSyncTest {
             event(3, "יום הולדת", now + day, cancelled = true),
             event(4, "חתונה", now + 9 * day),
             ChatTask("אני", "להחזיר טופס", 0, 0, id = 5, due = now + day),
+            ChatTask("דנה", "להביא עוגה", 0, 0, id = 6, due = now + day),
+            ChatTask("אני", "לקנות מתנה", 0, 0, id = 7),
         )
-        val p = CalendarSync.plan("הורי הכיתה", tasks, emptyMap(), gone = setOf("הורי הכיתה\n4"), auto = true, now = now)
-        assertEquals(listOf(1L), p.add.map { it.id })
+        val p = CalendarSync.plan("הורי הכיתה", tasks, emptyMap(), gone = setOf("הורי הכיתה\n4"), auto = true, now = now) { it.who == "אני" }
+        assertEquals(listOf(1L, 5L), p.add.map { it.id })
         assertTrue(CalendarSync.plan("הורי הכיתה", tasks, emptyMap(), emptySet(), auto = false, now = now).add.isEmpty())
     }
 

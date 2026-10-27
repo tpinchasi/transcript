@@ -84,8 +84,8 @@ fun HelpScreen() {
                 Column(Modifier.padding(top = 4.dp)) {
                     OutlinedTextField(
                         question, { question = it }, Modifier.fillMaxWidth(),
-                        label = { Text("איך…?") },
-                        placeholder = { Text("למשל: איך חוסמים שולח SMS?") },
+                        // The designer's words (UX review round 3, 27.10.2026: M1, M3, M4).
+                        placeholder = { Text("למשל: איך יוצרים אירוע חדש?") },
                         singleLine = true,
                         trailingIcon = {
                             Row {
@@ -96,7 +96,7 @@ fun HelpScreen() {
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { ask() }),
                     )
-                    SmallNote(dictation.note.ifEmpty { "אפשר גם לשאול בקול: ללחוץ על המיקרופון ולדבר." })
+                    SmallNote(dictation.note.ifEmpty { "אפשר גם לשאול בקול: פשוט לוחצים על המיקרופון ומבקשים." })
                 }
             }
             if (asked.isNotBlank()) {
@@ -105,18 +105,18 @@ fun HelpScreen() {
                         if (thinking) Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(10.dp))
-                            SmallNote("חושבים על תשובה…")
+                            SmallNote("מחפשים עבורך את המידע…")
                         }
                         answer?.let { a ->
                             Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(14.dp)) {
                                     Text(a, style = MaterialTheme.typography.bodyLarge)
-                                    SmallNote("תשובה אוטומטית, מתוך העזרה. הפרטים בנושאים למטה.")
+                                    SmallNote("תשובה אוטומטית, מתוך העזרה. מידע נוסף בתוצאות שמצאנו.")
                                 }
                             }
                         }
-                        if (found.isEmpty()) SmallNote("לא מצאנו נושא שמתאים. אפשר לנסות במילים אחרות, או לחפש בנושאים למטה.")
-                        else SectionTitle("נושאים שמתאימים")
+                        if (found.isEmpty()) SmallNote("לא מצאנו נושא שמתאים. אפשר לנסות במילים אחרות, או לחפש בשאלות למטה.")
+                        else SectionTitle("תוצאות מתאימות")
                     }
                 }
                 items(found, key = { "found:" + it.id }) { t -> TopicRow(t, expanded = true) {} }
@@ -126,11 +126,13 @@ fun HelpScreen() {
                 val (app, settings, person) = rememberTours()
                 Column {
                     SectionTitle("סיורים באפליקציה")
-                    TextButton(onClick = app) { Text("סיור קצר באפליקציה") }
+                    TextButton(onClick = app) { Text("היכרות ראשונית עם האפליקציה") }
                     TextButton(onClick = settings) { Text("סיור בהגדרות") }
-                    person?.let { TextButton(onClick = it) { Text("סיור בהגדרות של איש קשר") } }
+                    person?.let { TextButton(onClick = it) { Text("סיור בהגדרות של אנשי קשר") } }
                 }
             }
+            // A heading over the questions (round 3, M1).
+            item(key = "more") { Text("שאלות נוספות", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp)) }
             for (section in Help.SECTIONS) {
                 item(key = "section:$section") { SectionTitle(section) }
                 items(Help.TOPICS.filter { it.section == section }, key = { "topic:" + it.id }) { t ->
@@ -153,7 +155,7 @@ private fun TopicRow(t: Help.Topic, expanded: Boolean, onToggle: () -> Unit) {
         }
         if (expanded) {
             Text(t.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (t.go != null) TextButton(onClick = { nav.take(context, t) }, Modifier.padding(top = 2.dp)) { Text("קח אותי לשם") }
+            if (t.go != null) TextButton(onClick = { nav.take(context, t) }, Modifier.padding(top = 2.dp)) { Text("קחו אותי לשם") }
             Spacer(Modifier.padding(bottom = 6.dp))
         }
         Hairline()

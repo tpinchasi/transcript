@@ -359,7 +359,7 @@ fun NoteRow(person: String, n: PersonNote, meta: String? = null) {
         IconButton(onClick = {
             Chats.removeNote(context, person, n)
             Jobs.changes.value++
-            nav.tell("הפרט נמחק") { Chats.restoreNote(context, person, n); Jobs.changes.value++ }
+            nav.tell("המידע נמחק") { Chats.restoreNote(context, person, n); Jobs.changes.value++ }
         }) { Icon(Icons.Default.Close, "למחוק: ${n.text}", Modifier.size(18.dp)) }
     }
 }

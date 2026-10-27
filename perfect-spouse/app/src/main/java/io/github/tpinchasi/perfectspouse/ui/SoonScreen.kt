@@ -74,11 +74,10 @@ private enum class Day(val title: String) { LATE("באיחור"), TODAY("היו�
 private data class SoonData(
     val owner: String = "",
     val people: Int = 0,
-    val days: Map<Day, List<People.Item>> = emptyMap(),
-    /** After this week: in "כל התזכורות". */
-    val later: Int = 0,
-    /** The user's tasks: no day and time (TasksScreen). */
-    val openTasks: Int = 0,
+    /** Today's events (UX review round 3, 27.10.2026: H7, "אירועים קרובים"). */
+    val events: List<People.Item> = emptyList(),
+    /** The user's tasks due today, or late ("משימות קרובות"). */
+    val tasks: List<People.Item> = emptyList(),
     val missing: List<Health.Item> = emptyList(),
     /** WhatsApp read directly, not linked nor turned down: offered here, it was only in Settings. */
     val offerWhatsApp: Boolean = false,
@@ -111,27 +110,15 @@ private fun load(context: android.content.Context): SoonData {
     val today = LocalDate.now()
     val items = People.items(context).filter { !it.task.done && Reminders.isMine(it.task, owner) }
     val dated = items.filter { whenOf(it) != null }.sortedBy { whenOf(it) }
-    fun dayOf(i: People.Item): Day? {
-        val t = whenOf(i)!!
-        return when {
-            // An event that's over is past, not late; a reminder not done is late.
-            t < start(today) -> if (i.task.event) null else Day.LATE
-            t < start(today.plusDays(1)) -> if (!i.task.event && t < now) Day.LATE else Day.TODAY
-            t < start(today.plusDays(2)) -> Day.TOMORROW
-            t < start(today.plusDays(8)) -> Day.WEEK
-            else -> null
-        }
-    }
-    val days = dated.groupBy { dayOf(it) }
+    val tomorrow = start(today.plusDays(1))
     val voice = MyVoice.load(context)
     val missing = Health.problems(context, banner = true)
     return SoonData(
         owner = owner,
         people = Settings.load(context).autoContacts.size,
-        days = Day.entries.associateWith { days[it].orEmpty() }.filterValues { it.isNotEmpty() },
-        // What "כל האירועים" adds: events past the week.
-        later = dated.count { it.task.event && whenOf(it)!! >= start(today.plusDays(8)) },
-        openTasks = items.count { !it.task.event && it.task.due == null },
+        // An event that's over is past, not late: today's only. A task not done is late.
+        events = dated.filter { it.task.event && whenOf(it)!! in start(today) until tomorrow },
+        tasks = dated.filter { !it.task.event && whenOf(it)!! < tomorrow },
         missing = missing,
         waitingForModel = io.github.tpinchasi.perfectspouse.Backlog.waitingChats(context).size + io.github.tpinchasi.perfectspouse.Backlog.waitingCalls(context).size,
         offerWhatsApp = !WhatsAppLink.linked(context) && !WhatsAppLink.declined(context) &&
@@ -266,10 +253,7 @@ fun SoonScreen(padding: PaddingValues) {
                     second = "להתעלם" to {
                         Chats.updateMessage(context, chat, m) { it.copy(media = it.media?.copy(ignored = true)) }
                         Jobs.changes.value++
-                        nav.tell("לא נציע להירשם בגיליון הזה") {
-                            Chats.updateMessage(context, chat, m) { it.copy(media = it.media?.copy(ignored = false)) }
-                            Jobs.changes.value++
-                        }
+                        // No message (UX review round 3, 27.10.2026: SB34).
                     },
                 )
             }
@@ -304,45 +288,23 @@ fun SoonScreen(padding: PaddingValues) {
             }
         }
 
-        if (data.openTasks > 0) item {
-            WhiteCard(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp).fillMaxWidth().tourTarget(TourSpot.OPEN_TASKS), onClick = { nav.home(Tab.TASKS) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Checklist, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(10.dp))
-                    Text(Dates.plural(data.openTasks, "משימה פתוחה אחת", "2 משימות פתוחות", "{n} משימות פתוחות"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, tint = MaterialTheme.colorScheme.outline)
-                }
-            }
-        }
-
-        if (data.days.isEmpty()) {
-            item {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp).tourTarget(TourSpot.SOON_LIST), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.EventNote, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.outline)
-                    Text("עוד אין כאן משימות או תזכורות", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-                    Text(
-                        "בינתיים אפשר להוסיף תזכורת בקול, בכפתור המיקרופון.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        } else {
-            // One block, so the tour can light all of it (a week's worth: short).
-            item {
-                Column(Modifier.padding(horizontal = 20.dp).tourTarget(TourSpot.SOON_LIST)) {
-                    data.days.forEach { (day, list) ->
-                        DayTitle(day.title)
-                        list.forEach { item -> SoonRow(item, day, data.owner) { sheet = item } }
-                    }
-                }
+        // Today's events and today's or late tasks, each with the way to all of them (H7).
+        item {
+            Column(Modifier.padding(horizontal = 20.dp).tourTarget(TourSpot.SOON_LIST)) {
+                SectionTitle("אירועים קרובים", Modifier.padding(top = 12.dp))
+                if (data.events.isEmpty()) QuietNote("אין אירועים היום")
+                data.events.forEach { item -> SoonRow(item, Day.TODAY, data.owner) { sheet = item } }
+                MoreLink("לכל האירועים") { nav.home(Tab.EVENTS) }
             }
         }
         item {
-            Text(
-                if (data.later > 0) "עוד ${data.later} בהמשך · כל האירועים" else "כל האירועים",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().clickable { nav.reminders() }.padding(horizontal = 20.dp, vertical = 16.dp),
-            )
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                SectionTitle("משימות קרובות", Modifier.padding(top = 8.dp))
+                if (data.tasks.isEmpty()) QuietNote("אין משימות להיום")
+                val now = System.currentTimeMillis()
+                data.tasks.forEach { item -> SoonRow(item, if (whenOf(item)!! < now) Day.LATE else Day.TODAY, data.owner) { sheet = item } }
+                MoreLink("לכל המשימות") { nav.home(Tab.TASKS) }
+            }
         }
         if (data.offerVoice) item {
             WhiteCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
@@ -420,6 +382,21 @@ private fun SoonRow(item: People.Item, day: Day, owner: String, modifier: Modifi
         }
         Hairline()
     }
+}
+
+/** A section's "nothing here" (home's events and tasks). */
+@Composable
+private fun QuietNote(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 10.dp))
+}
+
+/** "לכל האירועים", "לכל המשימות": a link under a section of home. */
+@Composable
+private fun MoreLink(text: String, onClick: () -> Unit) {
+    Text(
+        text, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.clickable(onClick = onClick).padding(vertical = 14.dp),
+    )
 }
 
 /** The download, while it's going: how far, and what's holding it. */

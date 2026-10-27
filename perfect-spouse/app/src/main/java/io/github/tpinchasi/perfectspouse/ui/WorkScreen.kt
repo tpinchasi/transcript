@@ -120,7 +120,7 @@ fun WorkScreen() {
                     Icons.Default.Call,
                 ) {
                     TranscribeService.remove(context, listOf(id))
-                    nav.tell("הוצא מהתור")
+                    nav.tell("לא נסכם את זה")
                 },
             )
         }
@@ -128,7 +128,7 @@ fun WorkScreen() {
             add(
                 Waiting("c" + c.key, Jobs.chatTitle(c), Jobs.chatDetail(c), Icons.AutoMirrored.Filled.Chat) {
                     TranscribeService.remove(context, emptyList(), listOf(c.key))
-                    nav.tell("הוצא מהתור")
+                    nav.tell("לא נסכם את זה")
                 },
             )
         }
@@ -138,7 +138,7 @@ fun WorkScreen() {
         for (c in forModel.first) add(
             Waiting("w" + c.key, Jobs.chatTitle(c), Jobs.chatDetail(c), Icons.AutoMirrored.Filled.Chat) {
                 Backlog.forget(context, c.key)
-                nav.tell("הוצא מהתור")
+                nav.tell("לא נסכם את זה")
             },
         )
         for (r in forModel.second) add(
@@ -149,7 +149,7 @@ fun WorkScreen() {
             ) {
                 Jobs.skip(context, listOf(r.id))
                 Jobs.changes.value++
-                nav.tell("הוצא מהתור")
+                nav.tell("לא נסכם את זה")
             },
         )
     }

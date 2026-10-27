@@ -195,6 +195,7 @@ class WholeCallsJob : JobService() {
         } catch (e: Exception) {
             // Not allowed from the background (battery not unrestricted): a tap does it.
             Log.w("WholeCallsJob", "couldn't start", e)
+            if (!Settings.notifies(this)) return false
             TranscribeService.createChannels(this)
             val open = PendingIntent.getActivity(
                 this, 10, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

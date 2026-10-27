@@ -121,7 +121,7 @@ fun RelationshipSheet(name: String, onDone: () -> Unit) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (group) "איזו קבוצה זו?" else "איך נגדיר את ${Dates.bidi(name)}?", style = MaterialTheme.typography.titleLarge)
             Text(
-                if (group) "לפי זה נגדיר מה לסכם, על מה להזכיר ומתי להתריע. אפשר לשנות הכול בהגדרות של ${Dates.bidi(name)}."
+                if (group) "לפי זה נגדיר מה לסכם, ועל מה ומתי להזכיר. אפשר לשנות הכול בהגדרות של ${Dates.bidi(name)}."
                 else "כדי שנוכל להבין יותר את נושאי השיחות וההודעות ביניכם, לדוגמה אם תדברו יותר על בית הספר, על אירועים בעבודה או על משימות לבית",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -240,7 +240,7 @@ fun AddPersonSheet(onDismiss: () -> Unit, onAdded: (name: String, person: Boolea
                 smsSenders.forEach { (name, service) ->
                     ListItem(
                         headlineContent = { Text(name) },
-                        supportingContent = { Text(if (service) "לשמור ולסכם את כל ההודעות שלהם" else "מאנשי הקשר") },
+                        supportingContent = { Text(if (service) "לשמור ולסכם את כל ההודעות" else "מאנשי הקשר") },
                         leadingContent = { Icon(Icons.Default.Sms, null) },
                         modifier = Modifier.clickableRow {
                             follow(context, name)

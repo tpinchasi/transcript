@@ -49,7 +49,7 @@ class KindsTest {
     fun theOutcome() {
         fun lines(p: ContactProfile, group: Boolean = false, notify: Boolean = true) = Kinds.outcome(p, group, notify).map { it.second }
         assertEquals(
-            listOf("סיכום של כל שיחה והודעות", "תזכורת על כל מה שביקשו ממך או שהבטחת לעשות", "התראה רק על משימה או אירוע חדשים בשבילך"),
+            listOf("סיכום של כל שיחה והודעות", "תזכורת על כל מה שביקשו ממך או שהבטחת לעשות", "נשלח לך התראות רק על משימות ואירועים חדשים שנוספו"),
             lines(ContactProfile()),
         )
         val parents = Kinds.apply(ContactProfile(), kind("הורי הכיתה"))
@@ -57,7 +57,7 @@ class KindsTest {
             listOf(
                 "סיכום של ההודעות, בעיקר על: ״אירועים, תשלומים, טפסים, ציוד ושינויים במערכת״",
                 "תזכורת רק על: ״אירועים, תשלומים, טפסים לחתום וציוד להביא״",
-                "התראה רק על משימה או אירוע חדשים בשבילך",
+                "נשלח לך התראות רק על משימות ואירועים חדשים שנוספו",
             ),
             lines(parents, group = true),
         )

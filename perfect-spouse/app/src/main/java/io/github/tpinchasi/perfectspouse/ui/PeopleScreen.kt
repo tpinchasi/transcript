@@ -111,7 +111,7 @@ fun PeopleScreen(padding: PaddingValues) {
         item { TabHeader("אנשי קשר", onSettings = null, extra = { Box(Modifier.spot("people:add")) { Pill("להוסיף", { adding = true }, Icons.Default.Add) } }) }
         item {
             Text(
-                "נסכם את התקשורת שלך עם אנשי הקשר שמופיעים כאן", style = MaterialTheme.typography.bodySmall,
+                "נסכם את התקשורת שלך עם כל מי שמופיע כאן", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp),
             )
         }
@@ -123,8 +123,13 @@ fun PeopleScreen(padding: PaddingValues) {
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                 )
-                rows.first.forEach { p -> PersonListRow(p) { if (p.phoneless) nav.family(p.name) else nav.person(p.name) } }
+                rows.first.filter { !it.group }.forEach { p -> PersonListRow(p) { if (p.phoneless) nav.family(p.name) else nav.person(p.name) } }
             }
+        }
+        // WhatsApp groups under a heading of their own, below the contacts (UX review round 3, 27.10.2026: E20).
+        rows.first.filter { it.group }.takeIf { it.isNotEmpty() }?.let { groups ->
+            item { Caption("קבוצות", Modifier.padding(horizontal = 20.dp)) }
+            items(groups, key = { "g:" + it.name }) { p -> PersonListRow(p) { nav.person(p.name) } }
         }
         if (rows.second.isNotEmpty()) {
             item {

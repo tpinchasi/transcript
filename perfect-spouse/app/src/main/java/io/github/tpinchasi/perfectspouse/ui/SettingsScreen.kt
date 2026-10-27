@@ -131,7 +131,8 @@ fun SettingsScreen() {
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("שמי") })
             ListItem(
                 headlineContent = { Text("הקול שלי") },
-                supportingContent = { Text(if (voice.hasVoice) "שמור — כך מופיע השם שלך בשיחות ולא ״דובר 1״" else "עוד לא הוקלט") },
+                // The designer's words (UX review round 3, 27.10.2026: L2).
+                supportingContent = { Text(if (voice.hasVoice) "שמור — כך מופיע השם שלך בשיחות ולא ״דובר 1״" else "כדי שנוכל לזהות את הקול שלך בשיחות") },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { recording = true }) { Text(if (voice.hasVoice) "להקליט שוב" else "להקליט") }
@@ -146,10 +147,7 @@ fun SettingsScreen() {
             ListItem(
                 headlineContent = { Text("כמה מכל שיחה לתמלל") },
                 supportingContent = {
-                    Text(
-                        "מהתחלת השיחה. שיחה ארוכה יותר — נסכם רק את ההתחלה, והטלפון לא יעבוד עליה זמן רב ולא יתחמם. " +
-                            "את השאר אפשר לתמלל אחר כך, מהדף של השיחה או מ״אירועים״.",
-                    )
+                    Text("כאן מגדירים כמה ממשך כל שיחה נתמלל ונסכם.")
                 },
                 trailingContent = { TextButton(onClick = { pickingMinutes = true }) { Text(callMinutesLabel(settings.callMinutes)) } },
             )
@@ -177,15 +175,8 @@ fun SettingsScreen() {
             if (linkStatus.isNotEmpty()) SmallNote(linkStatus.joinToString("\n"))
             if (linked) TextButton(onClick = { confirmUnlink = true }) { Text("לנתק את וואטסאפ") }
 
+            // Without the paragraph on services (UX review round 3, 27.10.2026: L3).
             SectionTitle("SMS ומיילים", Modifier.spot("settings:sms"))
-            Text(
-                "שירותים — קופת החולים, הבנק, העירייה, חברת משלוחים — לא צריך להוסיף מראש: מכל שולח שלא בחרת אנחנו קוראים " +
-                    "רק הודעות עם תור, תשלום, משלוח או מועד, ומדלגים על פרסומות וקודי אימות. שולח שלא רוצים שנקרא בכלל — חוסמים: " +
-                    "״להפסיק לקרוא ולמחוק״ בהתראה שהגיעה ממנו, או בדף שלו (אנשי קשר ← שירותים). אנשי קשר שלא בחרת לא נקראים בכלל.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
-            )
             ListItem(
                 headlineContent = { Text("לנטר הודעות SMS") },
                 supportingContent = { Text("ננטר כל הודעה רלוונטית מהבנק, קופת החולים, העירייה ועוד.") },
@@ -223,12 +214,11 @@ fun SettingsScreen() {
             SectionTitle("יומן", Modifier.spot("settings:calendar"))
             CalendarDefault()
 
-            SectionTitle("התראות", Modifier.spot("settings:notifications"))
+            // The designer's words (UX review round 3, 27.10.2026: K1, L6).
+            SectionTitle("תזכורות והתראות", Modifier.spot("settings:notifications"))
             ListItem(
-                headlineContent = { Text("התראה לפני אירוע") },
-                supportingContent = {
-                    Text("לאירוע עם שעה — בנוסף לתזכורת בבוקר של היום (או בערב שלפני, לאירוע מוקדם). אפשר לשנות לכל אירוע בנפרד.")
-                },
+                headlineContent = { Text("תזכורות לאירועים") },
+                supportingContent = { Text("מתי לשלוח לך תזכורת לאירוע?") },
                 trailingContent = {
                     TextButton(onClick = { pickingEventLead = true }) {
                         Text(if (settings.eventLeadMinutes <= 0) "בלי" else io.github.tpinchasi.perfectspouse.Reminders.leadText(settings.eventLeadMinutes) + " לפני")
@@ -236,13 +226,8 @@ fun SettingsScreen() {
                 },
             )
             ListItem(
-                headlineContent = { Text("התראה לפני משימה עם שעה") },
-                supportingContent = {
-                    Text(
-                        "משימה שנאמרה עם שעה (״להתקשר לרופא מחר ב-10״) מזכירה בשעה הזו, ועוד קודם. " +
-                            "משימה בלי שעה לא מזכירה, אלא אם ביקשת: ״להזכיר לי״ בהתראה עליה או בדף שלה.",
-                    )
-                },
+                headlineContent = { Text("תזכורות למשימות") },
+                supportingContent = { Text("מתי להזכיר לך על משימה?\n(רלוונטי רק למשימות שהוגדרה להן שעה)") },
                 trailingContent = {
                     TextButton(onClick = { pickingTaskLead = true }) {
                         Text(if (settings.taskLeadMinutes <= 0) "בלי" else io.github.tpinchasi.perfectspouse.Reminders.leadText(settings.taskLeadMinutes) + " לפני")
@@ -250,22 +235,25 @@ fun SettingsScreen() {
                 },
             )
             if (pickingEventLead) ChoiceDialog(
-                "כמה זמן לפני אירוע להתריע?", leadOptions(Settings.EVENT_LEADS), settings.eventLeadMinutes, { pickingEventLead = false },
+                "מתי לשלוח לך תזכורת לאירוע?", leadOptions(Settings.EVENT_LEADS), settings.eventLeadMinutes, { pickingEventLead = false },
             ) { m ->
                 settings = Settings.update(context) { it.copy(eventLeadMinutes = m) }
                 pickingEventLead = false
                 io.github.tpinchasi.perfectspouse.Reminders.rescheduleAll(context)
             }
             if (pickingTaskLead) ChoiceDialog(
-                "כמה זמן לפני משימה להתריע?", leadOptions(Settings.TASK_LEADS), settings.taskLeadMinutes, { pickingTaskLead = false },
+                "מתי להזכיר לך על משימה?", leadOptions(Settings.TASK_LEADS), settings.taskLeadMinutes, { pickingTaskLead = false },
+                subtitle = "(רלוונטי רק למשימות שהוגדרה להן שעה)",
             ) { m ->
                 settings = Settings.update(context) { it.copy(taskLeadMinutes = m) }
                 pickingTaskLead = false
                 io.github.tpinchasi.perfectspouse.Reminders.rescheduleAll(context)
             }
             ListItem(
-                headlineContent = { Text("להודיע על משימות ואירועים חדשים") },
-                supportingContent = { Text("רק כשנוצרים משימה או אירוע בשבילך (עם מה שהשתנה באותה הזדמנות). על סיכומים, שינויים ומה שביקשת לדעת לא מודיעים: הם מחכים בדף של האדם. התזכורות עצמן מגיעות תמיד בזמן.") },
+                // On: told of every task and event made; off: no notifications from the app at all,
+                // only the reminders set (UX review round 3, 27.10.2026: L6).
+                headlineContent = { Text("קבלת התראות על משימות ואירועים חדשים") },
+                supportingContent = { Text("נעדכן אותך בכל פעם שניצור אירוע או משימה חדשים") },
                 trailingContent = {
                     Switch(settings.notifySummaries, onCheckedChange = { on ->
                         settings = Settings.update(context) { it.copy(notifySummaries = on) }
@@ -278,10 +266,8 @@ fun SettingsScreen() {
             ListItem(
                 headlineContent = { Text("לפתוח קישורים למסמכים של Google") },
                 supportingContent = {
-                    Text(
-                        "כשנשלח קישור ל-Google Docs, Sheets או Slides — למשל טבלת תורנויות בקבוצת ההורים — נוריד את המסמך ונקרא אותו כאן, " +
-                            "אם הוא פתוח לכל מי שיש לו את הקישור. יוצאת רק הבקשה להוריד אותו, בלי שום דבר שלך.",
-                    )
+                    // The designer's words (UX review round 3, 27.10.2026: L7).
+                    Text("כשנשלח קישור ל-Google Docs, Sheets או Slides — למשל טבלת תורנויות בקבוצת ההורים — ננתח את המסמך ונשלח לך התראה לפי הצורך")
                 },
                 trailingContent = {
                     Switch(settings.openLinks, onCheckedChange = { on ->
@@ -309,19 +295,9 @@ fun SettingsScreen() {
                     },
                 )
             }
-            Text("שבוע אחורה", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-            Text(
-                "ההודעות, הסיכומים והתמלולים של כל אדם נשמרים שבוע ונמחקים. תזכורות פתוחות, אירועים ופרטים ששווה לזכור " +
-                    "נשארים עד שמוחקים אותם.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text("הודעות מאנשים שלא הוספת", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-            Text(
-                "לא נשמרות — רק השם, כדי להציע להוסיף. כשמוסיפים מישהו ובוחרים להביא מה שכבר היה, " +
-                    "ההודעות שלו נקראות רק אז: ה-SMS מהטלפון, והוואטסאפ ישירות מוואטסאפ (כשקוראים ממנו ישירות) או מייצוא של הצ׳אט.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            TextButton(onClick = { confirmDelete = true }) { Text("למחוק את כל המידע", color = MaterialTheme.colorScheme.error) }
+            Text("שמירת מידע", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+            Text("ההודעות, סיכומי השיחות והתמלולים של כל אדם נשמרים שבוע בלבד.", style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { confirmDelete = true }) { Text("מחיקת היסטוריית המידע", color = MaterialTheme.colorScheme.error) }
 
             SectionTitle("אחסון")
             Text(
@@ -329,29 +305,7 @@ fun SettingsScreen() {
                 style = MaterialTheme.typography.bodyMedium,
             )
 
-            SectionTitle("עזרה", Modifier.spot("settings:help"))
-            ListItem(
-                headlineContent = { Text("שאלות ותשובות") },
-                supportingContent = { Text("איך עושים משהו, ומה כל הגדרה עושה.") },
-                modifier = Modifier.clickableRow { nav.help() },
-            )
-            // The tours, here and in the help ("?", UX review round 2, 24.10.2026).
-            TextButton(onClick = { nav.startTour() }) { Text("סיור קצר באפליקציה") }
-            TextButton(onClick = { nav.guide.value = Guide(SETTINGS_TOUR) }) { Text("סיור בהגדרות") }
-            Text("איך זה עובד", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "אחרי כל שיחה עם מישהו מהאנשים שבחרת, האפליקציה מתמללת את תחילת השיחה ומסכמת אותה — על הטלפון עצמו. " +
-                    "מה שביקשו ממך הופך למשימה, ומה שקורה ביום ובשעה — לאירוע עם תזכורת; פרטים ששווה לזכור נשמרים בדף של אותו אדם. " +
-                    "הודעות וואטסאפ מסוכמות כמה דקות אחרי ההודעה האחרונה.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text("למה חלק מההודעות בוואטסאפ חסרות?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-            Text(
-                if (direct) "ההודעות נקראות ישירות מוואטסאפ, אז נשמרות כולן. הודעות מלפני שחיברת אפשר להביא בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← IFocus."
-                else "נשמרות רק הודעות שמופיעה עליהן התראה. לא נשמרות: הודעות שמגיעות כשהצ׳אט פתוח בטלפון, צ׳אטים מושתקים ותשובות שנכתבו בתוך וואטסאפ. " +
-                    "כדי שיישמרו כל ההודעות, אפשר לקרוא אותן ישירות מוואטסאפ (למעלה). את כל הצ׳אט אפשר להביא גם בייצוא מוואטסאפ: בצ׳אט, ⋮ ← עוד ← ייצוא צ׳אט ← IFocus.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            // No help here: it's behind "?" (UX review round 3, 27.10.2026: L8).
             SmallNote("גרסה ${BuildConfig.VERSION_NAME}")
             Text("", Modifier.padding(bottom = 32.dp))
         }
@@ -373,8 +327,9 @@ fun SettingsScreen() {
     }
     if (confirmDelete) ConfirmDialog(
         "למחוק את כל המידע?",
-        "כל הסיכומים, ההודעות השמורות, התמלולים, התזכורות והאנשים יימחקו, ואי אפשר לבטל. ההקלטות עצמן נשארות באפליקציית הטלפון.",
-        "למחוק", onDismiss = { confirmDelete = false },
+        // The designer's words (UX review round 3, 27.10.2026: L20).
+        "כל המשימות, האירועים ואנשי הקשר שהוגדרו באפליקציה יימחקו, וגם כל התמלולים והסיכומים שיצרנו לשיחות והודעות",
+        "אישור", onDismiss = { confirmDelete = false },
     ) {
         scope.launch {
             withContext(Dispatchers.IO) { People.deleteAll(context) }
@@ -423,12 +378,6 @@ fun FixScreen(step: SetupStep) {
 
 private const val RECORD_SECONDS = 30
 private const val MIN_SECONDS = 10
-
-private const val READ_ALOUD = "שלום, זו הקלטה של הקול שלי, כדי שהאפליקציה תזהה אותי בשיחות. " +
-    "בבוקר שתיתי קפה, קראתי את החדשות, ואחר כך יצאתי לעבודה. " +
-    "בדרך התקשרתי לחבר כדי לקבוע פגישה לשבוע הבא, ביום שלישי בשעה ארבע. " +
-    "אחד, שתיים, שלוש, ארבע, חמש, שש, שבע, שמונה, תשע, עשר. " +
-    "אחר הצהריים עברתי בסופר, קניתי לחם, חלב וירקות, וחזרתי הביתה."
 
 /**
  * Records the user reading a short text, and keeps its voiceprint, so calls
@@ -489,15 +438,12 @@ fun VoiceRecordDialog(onDone: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = {},
-        title = { Text("הקלטת הקול שלך") },
+        // The designer's words, without the text to read (UX review round 3, 27.10.2026: L13).
+        title = { Text("שנזהה את הקול שלך?") },
         text = {
             // Scrolls, so the buttons stay on screen with large text.
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "להחזיק את הטלפון כמו בשיחה ולהקריא בקצב רגיל ($RECORD_SECONDS שניות). אפשר גם סתם לדבר על משהו.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(READ_ALOUD, style = MaterialTheme.typography.bodyLarge)
+                Text("פשוט מחזיקים את הטלפון קרוב ומדברים במשך $RECORD_SECONDS שניות לפחות.", style = MaterialTheme.typography.bodyMedium)
                 if (micDenied) Text(
                     "כדי להקליט את הקול שלך צריך גישה למיקרופון. ההקלטה נשארת בטלפון ומשמשת רק לזיהוי שלך בשיחות.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
@@ -546,17 +492,14 @@ private fun CalendarDefault() {
     var picking by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf(io.github.tpinchasi.perfectspouse.CalendarSync.defaultCalendar(context)) }
     val cal = remember(chosen) { io.github.tpinchasi.perfectspouse.CalendarSync.calendar(context, chosen) }
-    val ask = rememberCalendarAccess { ok -> if (ok) picking = true else nav.tell("בלי גישה ליומן אי אפשר להוסיף אליו. אפשר לאפשר אותה בהגדרות הטלפון.") }
+    val ask = rememberCalendarAccess { ok -> if (ok) picking = true else nav.tell("אין לנו גישה ליומן. אפשר לתת לנו גישה בהגדרות המכשיר") }
     ListItem(
-        headlineContent = { Text("היומן לאירועים") },
+        // The designer's words (UX review round 3, 27.10.2026: K1).
+        headlineContent = { Text("חיבור ל-Google Calendar") },
         supportingContent = {
-            Text(
-                (cal?.let { "אירועים נכנסים ל" + calendarName(it) + "." } ?: "עוד לא נבחר יומן.") +
-                    " מה נכנס ליומן — בהגדרות של כל אדם או קבוצה (״לסנכרן עם יומן Google״), ואפשר לבחור שם יומן אחר לכל אחד. " +
-                    "מה שנוסף מתעדכן ונמחק ביומן כשהאירוע משתנה כאן.",
-            )
+            Text("לסנכרון האירועים עם היומן שלך, אפשר לבחור יומן Google ואנו נסנכרן את האירועים איתו" + (cal?.let { ".\nהיומן שנבחר: " + calendarName(it) } ?: ""))
         },
-        trailingContent = { TextButton(onClick = ask) { Text(if (cal == null) "לבחור" else "לשנות") } },
+        trailingContent = { TextButton(onClick = ask) { Text(if (cal == null) "להגדיר" else "לשנות") } },
     )
     if (picking) CalendarPicker(chosen, onDismiss = { picking = false }) { c ->
         io.github.tpinchasi.perfectspouse.CalendarSync.setDefault(context, c.id)
@@ -565,6 +508,6 @@ private fun CalendarDefault() {
     }
 }
 
-/** "בלי התראה מוקדמת", "15 דק׳ לפני", "שעה לפני". */
+/** "בלי תזכורת", "15 דק׳ לפני", "שעה לפני" (round 3: L15, L16). */
 private fun leadOptions(minutes: List<Int>): List<Pair<Int, String>> =
-    minutes.map { it to if (it <= 0) "בלי התראה מוקדמת" else io.github.tpinchasi.perfectspouse.Reminders.leadText(it) + " לפני" }
+    minutes.map { it to if (it <= 0) "בלי תזכורת" else io.github.tpinchasi.perfectspouse.Reminders.leadText(it) + " לפני" }

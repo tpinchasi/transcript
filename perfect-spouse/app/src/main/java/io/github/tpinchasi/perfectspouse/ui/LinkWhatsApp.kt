@@ -202,17 +202,13 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
                         return@Column
                     }
                 } else {
-                    Text("לקרוא ישירות מוואטסאפ", style = MaterialTheme.typography.headlineSmall)
+                    // The designer's words (UX review round 3, 27.10.2026: L19).
+                    Text("חיבור לוואטסאפ", style = MaterialTheme.typography.headlineSmall)
                     problem?.let { Text("$it.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge) }
                     Text(DIRECT, style = MaterialTheme.typography.bodyLarge)
                 }
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-                    Text(
-                        "ההודעות נשארות בטלפון. אנחנו לא שולחים הודעות ולא מסמנים אותן כנקראו. " +
-                            "זה לא חיבור רשמי של וואטסאפ: הוא עלול להתנתק (ואז נחזור לשמור מההתראות), " +
-                            "ויש סיכון קטן שוואטסאפ יחסום את החשבון לזמן מה.",
-                        Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium,
-                    )
+                    Text("הודעות שטרם קראת יישארו בסטטוס ׳טרם נקראו׳", Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     OutlinedTextField(
@@ -224,8 +220,10 @@ fun LinkWhatsAppStep(onDone: () -> Unit, onSkip: () -> Unit, skipLabel: String, 
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 Button(onClick = ::ask, enabled = !asking && phone.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                    Text(if (asking) "מבקשים קוד…" else "לקבל קוד")
+                    Text(if (asking) "מבקשים קוד…" else "שלחו לי קוד לחיבור וואטסאפ")
                 }
+                // The risk stays said, under the button, though the card says less now (round 3, L19).
+                SmallNote("זה לא חיבור רשמי של וואטסאפ: הוא עלול להתנתק, ויש סיכון קטן שוואטסאפ יחסום את החשבון לזמן מה.")
                 if (!chooseFirst) TextButton(onClick = { WhatsAppLink.decline(context); onSkip() }, Modifier.align(Alignment.CenterHorizontally)) {
                     Text(if (problem != null) "להמשיך מההתראות" else skipLabel)
                 }
@@ -250,7 +248,7 @@ private fun openWhatsApp(context: Context): Boolean {
 
 // The designer's words (UX review round 2, 24.10.2026).
 private const val NOTIFICATIONS = "נקרא רק התראות שיגיעו אליך משיחות וקבוצות בוואטסאפ. שיחות מושתקות לא ייקראו."
-private const val DIRECT = "כשהאפליקציה מחוברת לוואטסאפ, יש לנו גישה לכל ההתכתבויות שלך עם אנשי קשר ובקבוצות שונות, כולל הודעות קוליות וקבצי תמונה."
+private const val DIRECT = "כשהאפליקציה מחוברת לוואטסאפ, יש לנו גישה להתכתבויות שלך עם אנשי קשר ובקבוצות שונות, כולל הודעות קוליות וקבצי תמונה."
 
 /** The two ways to read WhatsApp (WhatsAppLink.setDirect): first-run setup and Settings. */
 @Composable

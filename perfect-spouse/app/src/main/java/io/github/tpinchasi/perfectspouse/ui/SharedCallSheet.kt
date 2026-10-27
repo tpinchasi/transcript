@@ -125,7 +125,7 @@ fun SharedCallSheet(intent: Intent, onDone: () -> Unit) {
                             scope.launch {
                                 val r = withContext(Dispatchers.IO) { SharedCalls.keep(context, s.received, name, s.time) }
                                 TranscribeService.enqueue(context, listOf(r.id))
-                                nav.tell("מסכמים את השיחה. נודיע כשהסיכום מוכן.")
+                                nav.tell("מסכמים את השיחה. נודיע לך כשנסיים.")
                                 nav.home(Tab.PEOPLE)
                                 nav.person(Settings.load(context).personFor(name))
                                 onDone()

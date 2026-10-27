@@ -59,8 +59,10 @@ data class ContactProfile(
 object Profiles {
     private fun prefs(context: Context) = context.getSharedPreferences("profiles", Context.MODE_PRIVATE)
 
+    /** A WhatsApp group's shows everything: its choice of what to show went (UX review round 3, 27.10.2026: E9b). */
     fun load(context: Context, name: String): ContactProfile =
-        prefs(context).getString(name, null)?.let { parse(it) } ?: ContactProfile()
+        (prefs(context).getString(name, null)?.let { parse(it) } ?: ContactProfile())
+            .let { if (it.show != ContactProfile.Show.ALL && Chats.isGroup(context, name)) it.copy(show = ContactProfile.Show.ALL) else it }
 
     /**
      * What to show is what was chosen. Until 17.10.2026, words in "מה חשוב

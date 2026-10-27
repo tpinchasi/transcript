@@ -23,6 +23,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,7 +34,7 @@ import androidx.compose.ui.unit.dp
 import io.github.tpinchasi.perfectspouse.CalendarSync
 
 /**
- * Which calendar events go into: every one on the phone the user can add to,
+ * Which calendar events and tasks go into: every one on the phone the user can add to,
  * under its account (a work account's apart from the personal one; a family
  * calendar shared with them among its owner's), the phone's own marked as
  * not synced.
@@ -41,9 +43,11 @@ import io.github.tpinchasi.perfectspouse.CalendarSync
 fun CalendarPicker(selected: Long?, onDismiss: () -> Unit, onPick: (CalendarSync.Cal) -> Unit) {
     val context = LocalContext.current
     val all = remember { CalendarSync.calendars(context) }
+    // Picked, then "אישור" (the designer's, UX review round 3, 27.10.2026: L18).
+    var picked by remember { androidx.compose.runtime.mutableStateOf(selected) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("לאיזה יומן?") },
+        title = { Text("עם איזה יומן לסנכרן אירועים ומשימות?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (all.isEmpty()) Text("לא מצאנו בטלפון יומן שאפשר להוסיף אליו. אפשר להוסיף חשבון Google בהגדרות הטלפון.")
@@ -55,10 +59,10 @@ fun CalendarPicker(selected: Long?, onDismiss: () -> Unit, onPick: (CalendarSync
                     )
                     cals.forEach { c ->
                         Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(c.id == selected, role = Role.RadioButton) { onPick(c) },
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(c.id == picked, role = Role.RadioButton) { picked = c.id },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(selected = c.id == selected, onClick = null)
+                            RadioButton(selected = c.id == picked, onClick = null)
                             Spacer(Modifier.width(8.dp))
                             Box(Modifier.size(12.dp).background(Color(c.color or 0xFF000000.toInt()), CircleShape))
                             Spacer(Modifier.width(8.dp))
@@ -68,7 +72,7 @@ fun CalendarPicker(selected: Long?, onDismiss: () -> Unit, onPick: (CalendarSync
                 }
             }
         },
-        confirmButton = {},
+        confirmButton = { TextButton(enabled = all.any { it.id == picked }, onClick = { all.firstOrNull { it.id == picked }?.let(onPick) }) { Text("אישור") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
     )
 }

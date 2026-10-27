@@ -181,7 +181,8 @@ fun PersonScreen(name: String) {
                         // Anything but "הכול", said where it shows (17.10.2026): an
                         // alert-only chat looked like one that had gone quiet.
                         val mode = when (d.profile.show) {
-                            ContactProfile.Show.ALL -> null
+                            // A group's is always "הכול" (round 3, E9b), and its line stays (H8).
+                            ContactProfile.Show.ALL -> if (d.group) io.github.tpinchasi.perfectspouse.Kinds.outcome(d.profile, true, true).first { it.first == io.github.tpinchasi.perfectspouse.Kinds.Line.NOTIFY }.second else null
                             ContactProfile.Show.SUMMARIES -> "רק סיכומים, בלי תזכורות"
                             // No tasks from them: said, so it doesn't look like none were asked for (22.10.2026).
                             ContactProfile.Show.ALERT -> d.profile.focus.trim().replace('\n', ' ').let { f ->
@@ -226,10 +227,7 @@ fun PersonScreen(name: String) {
                         second = "להתעלם" to {
                             Chats.updateMessage(context, name, turns) { it.copy(media = it.media?.copy(ignored = true)) }
                             Jobs.changes.value++
-                            nav.tell("לא נציע להירשם בגיליון הזה") {
-                                Chats.updateMessage(context, name, turns) { it.copy(media = it.media?.copy(ignored = false)) }
-                                Jobs.changes.value++
-                            }
+                            // No message (UX review round 3, 27.10.2026: SB34).
                         },
                     )
                 }
@@ -243,7 +241,8 @@ fun PersonScreen(name: String) {
                         modifier = Modifier.clickable { addReminder = true }.padding(8.dp))
                 }
             }
-            if (mine.isEmpty()) item { Pending("אין משהו פתוח.") }
+            // The designer's words (UX review round 3, 27.10.2026: H8).
+            if (mine.isEmpty()) item { Pending("כשיהיו משימות הן יופיעו כאן") }
             items(mine, key = { "m${it.id}" }) { t ->
                 val item = People.Item(name, t, Chats.via(d.chat, t))
                 TodoRow(item, d.owner, { on -> markDone(context, nav, name, t, on) }) { sheet = item }
@@ -251,7 +250,8 @@ fun PersonScreen(name: String) {
             if (others.isNotEmpty()) {
                 item {
                     Text(
-                        if (showOthers) "להסתיר את המשימות של אחרים" else "גם משימות של אחרים (${others.size})",
+                        if (d.group) (if (showOthers) "להסתיר" else "כל המשימות והאירועים שבקבוצה (${others.size})")
+                        else if (showOthers) "להסתיר את המשימות של אחרים" else "גם משימות של אחרים (${others.size})",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clickable { showOthers = !showOthers }.padding(vertical = 10.dp),
                     )
@@ -270,7 +270,8 @@ fun PersonScreen(name: String) {
                 }
             }
 
-            item { SectionTitle("על מה דיברתם?") }
+            // A group's and a service's: their messages (round 3, H8).
+            item { SectionTitle(if (d.group || service) "סיכום ההתכתבויות האחרונות" else "על מה דיברתם?") }
             if (d.feed.isEmpty()) item { Pending("עוד אין סיכומים. אחרי השיחה או ההודעה הבאה עם ${Dates.bidi(name)}, הם יופיעו כאן.") }
             items(d.feed, key = { it.key }) { e ->
                 Box(Modifier.padding(bottom = 8.dp)) { FeedCard(e, showPerson = false, preparing = preparing) { openEntry(nav, e) } }
@@ -490,7 +491,8 @@ private fun PersonSettingsContent(
         }
     } else {
         SettingSwitch(
-            "לשמור ולסכם את כל ההודעות שלהם", "בלי זה נשמרים רק תורים, תשלומים ומשלוחים",
+            // The designer's words, without the line under it (UX review round 3, 27.10.2026: H5).
+            "לשמור ולסכם את כל ההודעות", null,
             remember { mutableStateOf(d.following) },
         ) { on ->
             if (on) follow(context, name) else People.unfollow(context, name)
@@ -504,7 +506,7 @@ private fun PersonSettingsContent(
     Spacer(Modifier.height(10.dp))
     Column(Modifier.spot("person:stop")) {
         when {
-            service -> if (!ignored) DangerLink("להפסיק לקרוא ולמחוק") { confirm = "stopReading" }
+            service -> if (!ignored) DangerLink("להפסיק לנטר את ההודעות מנותן השירות") { confirm = "stopReading" }
             d.following -> DangerLink(if (d.group) "להפסיק את ניטור התקשורת עם הקבוצה" else "להפסיק את ניטור התקשורת עם איש הקשר") { confirm = "unfollow" }
             else -> DangerLink("לעקוב שוב") {
                 follow(context, name)
@@ -527,14 +529,15 @@ private fun PersonSettingsContent(
             onClose()
         }
         "stopReading" -> ConfirmDialog(
-            "להפסיק לקרוא את ${Dates.bidi(name)}?",
-            "SMS ומיילים מהם לא ייקראו יותר, ומה שנשמר מהם יימחק. אפשר לחזור לקרוא אותם בהגדרות.",
-            "להפסיק ולמחוק", onDismiss = { confirm = null },
+            // The designer's words (UX review round 3, 27.10.2026: H6).
+            "להפסיק לנטר את התקשורת שלך עם ${Dates.bidi(name)}?",
+            "נפסיק לעקוב אחרי הודעות ומיילים מנותן השירות, ונמחק את כל המידע שנאסף, כולל משימות ואירועים רלוונטיים לנותן השירות",
+            "אישור", onDismiss = { confirm = null },
         ) {
             People.stopReading(context, name)
             Jobs.changes.value++
             onGone()
-            nav.tell("לא נקרא יותר מ-${Dates.bidi(name)}, ומה שנשמר נמחק")
+            nav.tell("לא נקרא יותר הודעות מ-${Dates.bidi(name)}")
         }
         "delete" -> ConfirmDialog(
             "למחוק את כל המידע על ${Dates.bidi(name)}?",
@@ -550,7 +553,7 @@ private fun PersonSettingsContent(
 }
 
 @Composable
-private fun SettingSwitch(title: String, sub: String, state: androidx.compose.runtime.MutableState<Boolean>, onChange: (Boolean) -> Unit) {
+private fun SettingSwitch(title: String, sub: String?, state: androidx.compose.runtime.MutableState<Boolean>, onChange: (Boolean) -> Unit) {
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(state.value, role = Role.Switch) { state.value = it; onChange(it) }.padding(vertical = 10.dp),
@@ -558,7 +561,7 @@ private fun SettingSwitch(title: String, sub: String, state: androidx.compose.ru
         ) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
-                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             Switch(checked = state.value, onCheckedChange = null)
         }
@@ -593,20 +596,23 @@ private fun DangerLink(text: String, onClick: () -> Unit) {
 private fun RedoDialog(name: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val nav = LocalNav.current
+    // An email's or an SMS's are summarized again from what was saved: no WhatsApp in what's said (25.10.2026).
+    val whatsApp = remember(name) { Chats.load(context, name)?.let { c -> !c.service && c.messages.any { !it.sms && !it.email } } ?: true }
     fun start(period: io.github.tpinchasi.perfectspouse.CatchUp.Period) {
         onDismiss()
         val app = context.applicationContext
-        val direct = io.github.tpinchasi.perfectspouse.WhatsAppLink.active(context)
+        val direct = io.github.tpinchasi.perfectspouse.WhatsAppLink.active(context) && whatsApp
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         Thread {
             val asked = runCatching { io.github.tpinchasi.perfectspouse.CatchUp.redo(app, name, period.since()) }.getOrDefault(false)
             main.post {
                 nav.tell(
                     when {
-                        asked -> "מבקשים את ההודעות מוואטסאפ ומסכמים מחדש. נודיע כשהסיכום מוכן."
+                        // The designer's words (UX review round 3, 27.10.2026: SB21).
+                        asked -> "עוברים על ההודעות ומסכמים מחדש. נודיע לך כשנסיים."
                         // Read directly, but this chat had no message since linking to ask from.
                         direct -> "מוואטסאפ אפשר לבקש רק מצ׳אט שהגיעה ממנו הודעה מאז החיבור. מסכמים מחדש את מה שנשמר."
-                        else -> "מסכמים מחדש. נודיע כשהסיכום מוכן."
+                        else -> "עוברים על ההודעות ומסכמים מחדש. נודיע לך כשנסיים."
                     },
                 )
             }
@@ -618,7 +624,7 @@ private fun RedoDialog(name: String, onDismiss: () -> Unit) {
         text = {
             Text(
                 "נקרא שוב את ההודעות" +
-                    (if (io.github.tpinchasi.perfectspouse.WhatsAppLink.active(context)) ", ישירות מוואטסאפ," else "") +
+                    (if (io.github.tpinchasi.perfectspouse.WhatsAppLink.active(context) && whatsApp) ", ישירות מוואטסאפ," else "") +
                     " עם התמונות, הסרטונים וההודעות הקוליות, ונכתוב את הסיכום מחדש. מאיזה זמן?",
             )
         },

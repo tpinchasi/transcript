@@ -80,6 +80,7 @@ class NewRecordingJob : JobService() {
         }
 
         private fun notifyTapToTranscribe(context: Context, pending: List<Recording>) {
+            if (!Settings.notifies(context)) return
             TranscribeService.createChannels(context)
             val intent = Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

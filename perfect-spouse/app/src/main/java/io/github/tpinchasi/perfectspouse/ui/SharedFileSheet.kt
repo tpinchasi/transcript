@@ -109,8 +109,9 @@ fun SharedFileSheet(intent: Intent, onDone: () -> Unit) {
                                 nav.tell(
                                     when {
                                         kept == 0 -> "לא הצלחנו לשמור את זה"
-                                        Models.summaryModelFile(context) == null -> "נסכם כשההורדה תסתיים, ובינתיים זה מחכה ב״מה קורה עכשיו״."
-                                        else -> "קוראים ומסכמים. זה יופיע בדף של ${Dates.bidi(who)}."
+                                        // The designer's words (UX review round 3, 27.10.2026: SB27).
+                                        Models.summaryModelFile(context) == null -> "ממתינים לסיום תהליך ההורדה"
+                                        else -> "הסיכום יופיע בדף של ${Dates.bidi(who)}…"
                                     },
                                 )
                                 if (kept > 0) {

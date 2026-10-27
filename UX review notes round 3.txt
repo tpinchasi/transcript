@@ -1,0 +1,468 @@
+IFocus 0.9.23 — UX review round 3 notes — 10/27/2026
+Severity counts: Must fix 143, Nice to have 8, Question 0
+Marks are in % of the screen, from its top-left corner; #n is the number shown on the screen.
+
+== E · Contacts ==
+[E7] A family contact's settings (e-person-settings-family) #1
+  MUST FIX: הגדרות מתקדמות צריך בדיפולט להיות סגור כמו מגירה שניתנת לפתיחה בלחיצה על הכותרת
+    marks: area x 56.4–98.5%, y 57.6–60.9%
+[E9b] A group's settings: "רק מה שביקשתי לדעת" (e-group-only-asked) #1
+  NICE TO HAVE: אין צורך בכל האופציות תעלים את האזור, תמיד ״הכל״
+    marks: area x 2–95.3%, y 20.2–39.3%
+[E9b] A group's settings: "רק מה שביקשתי לדעת" (e-group-only-asked) #2
+  NICE TO HAVE: נושאים שחשוב שנשים לב אליהם במידה בהתכתבויות הקבוצה
+    marks: area x 44.5–93.8%, y 56.2–62.6%
+[E9b] A group's settings: "רק מה שביקשתי לדעת" (e-group-only-asked) #3
+  NICE TO HAVE: להעיף
+    marks: area x 0.4–94.1%, y 71.6–75.4%
+[E20] Added (e-add-person-done) #1
+  MUST FIX: עם כל מי שמופיע כאן
+    marks: area x 23.2–62.3%, y 11.1–15.2%
+[E20] Added (e-add-person-done) #2
+  MUST FIX: צור כותרת חדשה מתחת לאנשי הקשר, בשם קבוצות ובתוכה תכניס את כל קבוצות הוואטספ שהגדרתי
+    marks: area x 1.2–96.6%, y 33.7–43.1%
+== H · Messages, services and sign-up sheets ==
+[H3] Saved messages (g-all-messages) #1
+  MUST FIX: כאן יופיעו רק ההודעות שאספנו מתוך ההתראות שקיבלת, אין לנו גישה מלאה לוואטסאפ
+    marks: area x 1–97.6%, y 17.5–25.3%
+[H5] Service settings (g-service-settings) #1
+  MUST FIX: לשמור ולסכם את כל ההודעות
+    להעיף את המשפט שמתחת
+    marks: area x 29–97.6%, y 63.8–70.3%
+[H5] Service settings (g-service-settings) #2
+  MUST FIX: להפסיק לנטר את ההודעות מנותן השירות
+    marks: area x 56.6–97.4%, y 87.5–92.1%
+[H6] Stop reading this sender (g-service-block-confirm) #1
+  MUST FIX: להפסיק לנטר את התקשורת שלך עם מכבי?
+    marks: area x 16–86.7%, y 37.9–42.7%
+[H6] Stop reading this sender (g-service-block-confirm) #2
+  MUST FIX: נפסיק לעקוב אחרי הודעות ומיילים מנותן השירות, ונמחק את כל המידע שנאסף, כולל משימות ואירועים רלוונטיים לנותן השירות
+    marks: area x 12.4–88.1%, y 44.3–54%
+[H6] Stop reading this sender (g-service-block-confirm) #3
+  MUST FIX: אישור
+    marks: area x 14.9–45%, y 57.5–63.3%
+[H7] The offer on the home page (g-signup-home) #1
+  MUST FIX: אני רוצה ליצור דף בית חדש לאפליקציה, שבו יופיעו כל ההתראות/הודעות שמופיעות כאן, וגם משימות ואירועים שמתוכננים להיום/ באיחור.
+    מתחת להודעות /התראות תופיע כותרת: אירועים קרובים ומתחתיה האירועים של היום/באיחור.
+    מתחת לזה יהיה היפר קישור - לכל האירועים
+    מתחת לזה תופיע כותרת משימות קרובות, ומתחתיה משימות שמתוכננות להיום/באיחור
+    מתחת לזה יהיה היפר קישור - לכל המשימות.
+    בנוסף בטאב אירועים יופיעו כל האירועים לפי סדר כרונולוגי
+    marks: area x 2–99.8%, y 14.1–32.5%
+[H8] Sign-up sheet offered (g-signup-prompt) #1
+  MUST FIX: נשלח לך התראות רק על משימות ואירועים חדשים שנוספו
+    marks: area x 13.4–79.8%, y 17.8–22.7%
+[H8] Sign-up sheet offered (g-signup-prompt) #2
+  MUST FIX: כשיהיו משימות הן יופיעו כאן
+    marks: area x 54.2–98%, y 33.1–36.2%
+[H8] Sign-up sheet offered (g-signup-prompt) #3
+  MUST FIX: כל המשימות והאירועים שבקבוצה
+    marks: area x 49.5–95.1%, y 36.9–41.4%
+[H8] Sign-up sheet offered (g-signup-prompt) #4
+  NICE TO HAVE: סיכום ההתכתבויות האחרונות
+    marks: area x 80.1–98%, y 43.3–46.8%
+[H9] The sheet's message (g-signup-marked) #1
+  NICE TO HAVE: להירשם
+    marks: area x 70.4–94.9%, y 79.2–82.8%
+[H10] Checking what's free (g-signup-sheet) #1
+  NICE TO HAVE: אפשרויות הרשמה
+    marks: area x 53.7–96.8%, y 13–18.3%
+[H10] Checking what's free (g-signup-sheet) #2
+  NICE TO HAVE: אישור
+    marks: area x 22–63%, y 70.2–76%
+[H11] Pick a slot (g-signup-picked) #1
+  NICE TO HAVE: רק אם האפשרות עדיין קיימת
+    marks: area x 62.3–97.2%, y 66–68.5%
+== I · Events and an item's sheet ==
+[I3] Tasks and events (from a notification) (h-reminders-all)
+  MUST FIX: אין יותר מסך כזה, יש מסך של משימות ומסך של אירועים בנפד
+[I6] Task sheet, all of it (h-task-sheet-2) #1
+  MUST FIX: לשנות את האפשרות ליצירת משימה חוזרת, לא אירוע חוזר
+    marks: area x 48–97.2%, y 70.9–78.4%
+[I11] Event sheet (h-event-sheet) #1
+  MUST FIX: ביטול תזכורת לאירוע
+    marks: area x 40.8–99.8%, y 77.6–82.3%
+[I12] Event sheet, all of it (h-event-sheet-2) #1
+  MUST FIX: תזכורת:
+    marks: area x 57.8–89.3%, y 32.6–37.9%
+[I14] Early alert choices (h-event-lead) #1
+  MUST FIX: מתי להזכיר לך?
+    marks: area x 62.5–97.1%, y 69.1–73.9%
+[I14] Early alert choices (h-event-lead) #2
+  MUST FIX: ללא תזכורת
+    marks: area x 44.8–95.3%, y 74.2–80.4%
+[I15] Early alert changed (snackbar) (q-snack-lead) #1
+  MUST FIX: התזכורת נקבעה ל-
+    marks: area x 79.4–93.4%, y 90.5–93.3%
+== J · Lists and tasks ==
+[J4] Ticked items removed (snackbar) (q-snack-removed) #1
+  MUST FIX: ביטול
+    marks: area x 6.4–17.2%, y 90.3–93.7%
+[J8] Group deleted (snackbar) (q-snack-list-deleted) #1
+  MUST FIX: ביטול
+    marks: area x 5.7–18%, y 71.3–74.6%
+[J9] New task group (i-new-list) #1
+  MUST FIX: נזהה משימות רלוונטיות לפי מה שייכתב כאן ונשייך אותן לקבוצה
+    marks: area x 15.2–82.9%, y 59.3–64.9%
+[J9] New task group (i-new-list) #2
+  MUST FIX: אישור
+    marks: area x 17.5–29.2%, y 67.8–73.7%
+[J11] Moved (snackbar) (q-snack-moved) #1
+  MUST FIX: ביטול
+    marks: area x 2.6–19.6%, y 71–74.1%
+== K · Sharing with groups ==
+[K1] In Settings (n-sharing-settings) #1
+  MUST FIX: שהגדרת
+    marks: area x 60.2–73.3%, y 23–25.1%
+[K1] In Settings (n-sharing-settings) #2
+  MUST FIX: משהו בהגדרות הקבוצה השתבש
+    אפשר ליצור קבוצה חדשה או, או לפנות ליוצר הקבוצה
+    marks: area x 3.5–87%, y 31.6–36.9%
+[K1] In Settings (n-sharing-settings) #3
+  MUST FIX: חיבור ל- google calender
+    marks: area x 58.5–93.3%, y 54.1–56.8%
+[K1] In Settings (n-sharing-settings) #4
+  MUST FIX: ואנו נסנכרן את האירועים עם היומן שלך google לסנכרון האירועים עם היומן שלך, אפשר לבחור
+    marks: area x 24.1–94.2%, y 57.2–72.6%
+[K1] In Settings (n-sharing-settings) #5
+  MUST FIX: להגדיר
+    marks: area x 5.6–21.8%, y 54.3–58.4%
+[K1] In Settings (n-sharing-settings) #7
+  MUST FIX: מתי לשלוח לך תזכורת לאירוע?
+    marks: area x 28.3–93%, y 85.4–93.4%
+[K1] In Settings (n-sharing-settings) #6
+  MUST FIX: תזכורות לאירועים
+    במקום התראה לפני אירוע
+    marks: area x 78–94.4%, y 81.4–84.1%
+[K2] Group page, needs Google again (n-group) #1
+  MUST FIX: משהו בהגדרות הקבוצה השתבש
+    אפשר ליצור קבוצה חדשה או, או לפנות ליוצר הקבוצה
+    marks: area x 0–95.5%, y 14.6–18.6%
+[K2] Group page, needs Google again (n-group) #2
+  MUST FIX: הזמנת אנשי קשר
+    marks: area x 76.8–93.2%, y 45–48.5%
+[K2] Group page, needs Google again (n-group) #3
+  MUST FIX: מה לשתף בקבוצה?
+    marks: area x 68.3–97.7%, y 53–55.8%
+[K2] Group page, needs Google again (n-group) #4
+  MUST FIX: משימות ואירועים בנושאים שיתווספו לכאן ישותפו עם אנשי הקשר בקבוצה
+    marks: area x 10.6–92.9%, y 68.6–75.9%
+[K2] Group page, needs Google again (n-group) #5
+  MUST FIX: מצאנו 4 אירועים או משימות שרלוונטיים לקבוצה
+    marks: area x 20.5–95.9%, y 76.6–84%
+[K4] What the rule suggests (n-suggestions) #1
+  MUST FIX: מה לשתף עם ״הבית״?
+    marks: area x 43.8–95.5%, y 46.3–51%
+[K4] What the rule suggests (n-suggestions) #2
+  MUST FIX: אירועים או משימות שזיהינו כרלוונטיים
+    marks: area x 0–95.2%, y 51.9–57%
+[K4] What the rule suggests (n-suggestions) #3
+  MUST FIX: אישור
+    marks: area x 70.9–91.1%, y 87.6–91%
+[K5] Invite (n-invite) #1
+  MUST FIX: הזמנת אנשי קשר ל״הבית״
+    marks: area x 38.6–96.1%, y 42.1–46.2%
+[K5] Invite (n-invite) #2
+  MUST FIX: להעיף
+    marks: area x 3.9–95.3%, y 47.5–53.9%
+[K5] Invite (n-invite) #3
+  MUST FIX: הגדרת חשבון google שאינו משויך לאיש קשר
+    marks: area x 42.7–92.7%, y 71.4–76.1%
+[K5] Invite (n-invite) #4
+  MUST FIX: אישור
+    marks: area x 73.3–91.6%, y 87.6–91.6%
+[K7] Invited: the code (n-invite-qr) #1
+  MUST FIX: צירוף אנשי הקשר לקבוצה
+    marks: area x 54.7–95.6%, y 33.4–39.2%
+[K7] Invited: the code (n-invite-qr) #2
+  MUST FIX: איך לשתף את הקבוצה עם אנשי הקשר שבחרת?
+    marks: area x 1.1–97.3%, y 39.8–48.5%
+[K7] Invited: the code (n-invite-qr) #3
+  MUST FIX: שליחת קישור
+    marks: area x 67.2–90%, y 81.4–84.6%
+[K7] Invited: the code (n-invite-qr) #4
+  MUST FIX: העתקת ה-QR קוד
+    marks: area x 38.3–59.9%, y 81.8–85.2%
+[K7] Invited: the code (n-invite-qr) #5
+  MUST FIX: להעיף
+    marks: area x 13.8–97.1%, y 86.7–93.5%
+[K8] Delete the group (n-delete-group-confirm) #1
+  MUST FIX: למחוק את קבוצת ״הבית?״
+    marks: area x 22.5–84.1%, y 37.3–42.2%
+[K8] Delete the group (n-delete-group-confirm) #2
+  MUST FIX: כל המשימות והאירועים ששותפו איתך דרך הקבוצה יימחקו.
+    marks: area x 21.9–85.6%, y 44.2–53.7%
+[K8] Delete the group (n-delete-group-confirm) #3
+  MUST FIX: אישור
+    marks: area x 12.7–31.1%, y 57.6–63.1%
+[K9] New group (n-new-group-dialog) #1
+  MUST FIX: יצירת קבוצה חדשה
+    marks: area x 19.9–84.9%, y 27.8–33%
+[K9] New group (n-new-group-dialog) #2
+  MUST FIX: אילו אירועים ומשימות לשתף עם הקבוצה? (לא חובה)
+    marks: area x 22–81.6%, y 48.4–52.3%
+[K9] New group (n-new-group-dialog) #3
+  MUST FIX: נזהה משימות ואירועים חדשים ורלוונטיים ונשתף אותם עם הקבוצה. משימות ואירועים קיימים לא ישותפו אוטומטית.
+    marks: area x 21.6–81.1%, y 57.3–63.3%
+[K9] New group (n-new-group-dialog) #4
+  MUST FIX: אישור
+    marks: area x 11.2–29.7%, y 67.4–70.9%
+[K10] Join a group (n-join) #1
+  MUST FIX: להצטרף לקבוצת ״המשפחה?״
+    marks: area x 23.6–96.9%, y 63.8–70.2%
+[K10] Join a group (n-join) #2
+  MUST FIX: משימות ואירועים שישותפו איתך יתווספו לאפליקציה
+    marks: area x 2.2–37%, y 71.3–73.8%; area x 56.4–96.2%, y 74.2–77.8%
+== L · Settings ==
+[L1] Permissions (j-settings-1) #1
+  MUST FIX: תזכורות לאירועים ומשימות
+    marks: area x 43.9–93.9%, y 65.2–70.9%
+[L1] Permissions (j-settings-1) #2
+  MUST FIX: קבלת התראות
+    marks: area x 66.9–94.9%, y 20–23.5%
+[L1] Permissions (j-settings-1) #3
+  MUST FIX: גישה להודעות וואטספ, sms ומייל
+    marks: area x 35.8–97.1%, y 42.2–47.6%
+[L1] Permissions (j-settings-1) #4
+  MUST FIX: גישה להודעות קוליות ולתמונות
+    marks: area x 49.7–95.4%, y 49.3–55.9%
+[L1] Permissions (j-settings-1) #5
+  MUST FIX: האפליקציה תמשיך לנטר ולסכם שיחות והתכתבויות גם כשהיא סגורה
+    marks: area x 56.5–94.4%, y 58.6–62.8%
+[L2] About me, calls (j-settings-2) #1
+  MUST FIX: כאן מגדירים כמה ממשך כל שיחה נתמלל ונסכם.
+    marks: area x 43–92.4%, y 77.6–94.3%
+[L2] About me, calls (j-settings-2) #2
+  MUST FIX: כדי שנוכל לזהות את הקול שלך בשיחות
+    marks: area x 59.6–94.5%, y 54.9–58.4%
+[L3] WhatsApp (j-settings-4) #1
+  MUST FIX: להעיף
+    marks: area x 0–99.2%, y 56–74.8%
+[L6] Notifications (j-settings-7) #1
+  MUST FIX: תזכורות למשימות
+    marks: area x 40.2–96.3%, y 34.8–39.7%
+[L6] Notifications (j-settings-7)
+  MUST FIX: תזכורות למשימות
+[L6] Notifications (j-settings-7) #3
+  MUST FIX: מתי להזכיר לך על משימה?
+    (רלוונטי רק למשימות שהוגדרה להן שעה)
+    marks: area x 29.1–93.9%, y 40.2–54.8%
+[L6] Notifications (j-settings-7) #4
+  MUST FIX: קבלת התראות על משימות ואירועים חדשים
+    marks: area x 32.6–93.7%, y 57.1–61.3%
+[L6] Notifications (j-settings-7) #5
+  MUST FIX: נעדכן אותך בכל פעם שניצור אירוע או משימה חדשים
+    marks: area x 17.9–94.1%, y 61.7–79.4%
+[L6] Notifications (j-settings-7) #7
+  MUST FIX: כל התקשורת עם אנשי הקשר שהגדרת נשארת על המכשיר שלך
+    marks: area x 2.9–98.4%, y 83.7–92.2%
+[L6] Notifications (j-settings-7) #6
+  MUST FIX: כל האיזור הזה- אם הוא דולק - מעדכנים את המשתמש על אירועים ומשימות חדשות שנוצרו. אם הוא כבוי -לא שולחים למשתמש התראות בכלל
+    marks: area x 2.5–97.5%, y 56.5–80.8%
+[L7] Privacy (j-settings-9) #1
+  MUST FIX: ננתח את המסמך ונשלח לך התראה לפי הצורך
+    marks: area x 16.6–78.3%, y 37.2–45.8%; area x 54.5–94.6%, y 39.5–45.4%
+[L7] Privacy (j-settings-9) #2
+  MUST FIX: שמירת מידע
+    marks: area x 69.3–97.6%, y 48.7–51.8%
+[L7] Privacy (j-settings-9) #3
+  MUST FIX: ההודעות, סיכומי השיחות והתמלולים
+    marks: area x 67–97.2%, y 52.3–54.3%
+[L7] Privacy (j-settings-9) #4
+  MUST FIX: בלבד
+    marks: area x 82.5–98.6%, y 55.4–56.9%
+[L7] Privacy (j-settings-9) #5
+  MUST FIX: להעיף
+    marks: area x 9.7–79.5%, y 54.7–60.2%; area x 72.5–97.3%, y 58.1–60.3%
+[L7] Privacy (j-settings-9) #6
+  MUST FIX: להעיף
+    marks: area x 3.9–98.8%, y 61.7–75.5%
+[L7] Privacy (j-settings-9) #7
+  MUST FIX: מחיקת היסטוריית המידע
+    marks: area x 52–97.6%, y 76–81.2%
+[L8] Data and storage (j-settings-10) #1
+  MUST FIX: כל אזור העזרה בהגדרות - להעיף
+    marks: area x 3.6–98.6%, y 30.2–97%
+[L10] Fix: voice notes and pictures (j-fix-voice-notes) #1
+  MUST FIX: להעיף
+    marks: area x 3.2–16.2%, y 31.7–35.8%; area x 68–97.9%, y 36–39.3%
+[L10] Fix: voice notes and pictures (j-fix-voice-notes) #2
+  MUST FIX: לנטר אותם
+    marks: area x 12.6–39.2%, y 36–39.2%
+[L10] Fix: voice notes and pictures (j-fix-voice-notes) #3
+  MUST FIX: לתת לנו גישה
+    marks: area x 64–75.5%, y 39.6–42.5%; area x 57.4–66.1%, y 39.8–42%
+[L10] Fix: voice notes and pictures (j-fix-voice-notes) #4
+  MUST FIX: לתיקייה
+    marks: area x 44.5–60.5%, y 39.7–41.9%
+[L10] Fix: voice notes and pictures (j-fix-voice-notes) #5
+  MUST FIX: להעיף
+    marks: area x 6.3–43.8%, y 39.7–42.2%; area x 0–95.1%, y 43.4–46.6%
+[L10] Fix: voice notes and pictures (j-fix-voice-notes) #6
+  MUST FIX: צריך ללחוץ
+    marks: area x 7.6–26.1%, y 49.1–53.3%
+[L10] Fix: voice notes and pictures (j-fix-voice-notes) #7
+  MUST FIX: מתן גישה לתיקייה
+    marks: area x 32.2–67.7%, y 61.4–65.7%
+[L11] Fix: background work (j-fix-background) #1
+  MUST FIX: עבודה ברקע
+    marks: area x 49.6–98.9%, y 23.3–30%
+[L11] Fix: background work (j-fix-background) #2
+  MUST FIX: אנחנו זקוקים לאישור שלך כדי שהאפליקציה תמשיך לנטר ולסכם שיחות והתכתבויות גם כשהיא סגורה
+    marks: area x 9.4–95.7%, y 32.1–41.9%
+[L11] Fix: background work (j-fix-background) #3
+  MUST FIX: אישור
+    marks: area x 25.8–68.6%, y 58.1–61.3%
+[L12] How much of each call (j-call-minutes-dialog) #1
+  MUST FIX: להעיף
+    marks: area x 33.8–83.9%, y 28.9–36.5%
+[L12] How much of each call (j-call-minutes-dialog) #2
+  MUST FIX: שנה את הפונקציונליות של חלון זה, במקום שבחירה באחת האפשרויות תסגור את החלון, אצטרך לבחור ואז ללחוץ על כפתור אישור
+    marks: area x 30.4–51.2%, y 73.6–77.7%
+[L13] Record your voice (j-my-voice) #1
+  MUST FIX: שנזהה את הקול שלך?
+    marks: area x 25.9–85.5%, y 20.3–26.4%
+[L13] Record your voice (j-my-voice) #2
+  MUST FIX: פשוט מחזיקים את הטלפון קרוב ומדברים במשך 30 שניות לפחות.
+    marks: area x 13.7–83.7%, y 27.9–36.1%
+[L13] Record your voice (j-my-voice) #3
+  MUST FIX: להעיף
+    marks: area x 13.9–84.9%, y 38.1–70.2%
+[L15] Early alert before an event (j-event-lead-dialog) #1
+  MUST FIX: מתי לשלוח לך תזכורת לאירוע?
+    marks: area x 19.8–84.7%, y 23.7–33.3%
+[L15] Early alert before an event (j-event-lead-dialog) #2
+  MUST FIX: בלי תזכורת
+    marks: area x 33–85.6%, y 35.7–39.5%
+[L15] Early alert before an event (j-event-lead-dialog) #3
+  MUST FIX: גם כאן אני רוצה שהיוזר יצטרך לאשר את הבחירה בלחיצה על כפתור אישור
+    marks: area x 31.8–45.2%, y 71.8–75%
+[L16] Early alert before a timed task (j-task-lead-dialog) #1
+  MUST FIX: בלי תזכורת
+    marks: area x 37.4–85.7%, y 30.6–37.1%
+[L16] Early alert before a timed task (j-task-lead-dialog) #2
+  MUST FIX: גם כאן אני רוצה שהיוזר יצטרך לאשר את הבחירה בלחיצה על כפתור אישור
+    marks: area x 31.6–46.3%, y 75.4–78.9%
+[L16] Early alert before a timed task (j-task-lead-dialog) #3
+  MUST FIX: מתי להזכיר לך על משימה?
+    מתחת לזה לרשום ככותרת משנה-
+    (רלוונטי רק למשימות שהוגדרה להן שעה)
+    marks: area x 24.9–83.9%, y 19.5–28.1%
+[L18] Which calendar? (j-calendar-picker) #1
+  MUST FIX: עם איזה יומן לסנכרן אירועים ומשימות?
+    marks: area x 47.9–86.4%, y 27.8–32.3%
+[L18] Which calendar? (j-calendar-picker) #2
+  MUST FIX: גם כאן היוזר יצטרך ללחוץ על כפתור אישור לאחר הבחירה
+    marks: area x 31.8–49.4%, y 68.1–71%
+[L19] Read WhatsApp directly (j-wa-link) #1
+  MUST FIX: להעיף
+    marks: area x 6.3–17.8%, y 32.6–35.1%
+[L19] Read WhatsApp directly (j-wa-link) #2
+  MUST FIX: להתכתבויות
+    marks: area x 72.9–96.2%, y 35.9–38.6%
+[L19] Read WhatsApp directly (j-wa-link) #3
+  MUST FIX: חיבור לוואטסאפ
+    marks: area x 34.2–96.2%, y 25.7–30.5%
+[L19] Read WhatsApp directly (j-wa-link) #4
+  MUST FIX: הודעות שטרם קראת יישארו בסטטוס ׳טרם נקראו׳
+    marks: area x 8.8–91.5%, y 45.6–58.5%
+[L19] Read WhatsApp directly (j-wa-link) #5
+  MUST FIX: שלחו לי קוד לחיבור וואטסטפ
+    marks: area x 33.6–64.1%, y 73.8–80%
+[L20] Delete all data (j-wipe-confirm) #1
+  MUST FIX: כל המשימות, האירועים ואנשי הקשר שהוגדרו באפליקציה יימחקו, וגם כל התמלולים והסיכומים שיצרנו לשיחות והודעות
+    marks: area x 17.9–83.4%, y 43.7–53.5%
+[L20] Delete all data (j-wipe-confirm) #2
+  MUST FIX: אישור
+    marks: area x 17.4–30.7%, y 57.2–61.5%
+== M · Help and the settings tour ==
+[M1] Help (k-help) #1
+  MUST FIX: פשוט לוחצים על המיקרופון ומבקשים
+    marks: area x 25.2–66.5%, y 24.4–27.5%
+[M1] Help (k-help) #2
+  MUST FIX: למשל: איך יוצרים אירוע חדש?
+    marks: area x 76.4–91.9%, y 18.2–22.5%
+[M1] Help (k-help) #3
+  MUST FIX: הוספת כותרת: שאלות נוספות
+    marks: area x 54.2–97.8%, y 50.4–55%
+[M1] Help (k-help) #4
+  MUST FIX: שאלות בסיסיות
+    marks: area x 78–98.2%, y 55.3–58.2%
+[M1] Help (k-help) #5
+  MUST FIX: אנשי קשר
+    marks: area x 37.3–66.1%, y 47.2–49.9%
+[M1] Help (k-help) #6
+  MUST FIX: היכרות ראשונית עם האפליקציה
+    marks: area x 35.6–94.5%, y 34–38%
+[M3] Asked aloud: thinking (k-help-thinking) #1
+  MUST FIX: מחפשים עבורך את המידע...
+    marks: area x 58.1–92%, y 27.8–32.1%
+[M3] Asked aloud: thinking (k-help-thinking) #2
+  MUST FIX: תוצאות מתאימות
+    marks: area x 62–97.8%, y 33.8–37.3%
+[M3] Asked aloud: thinking (k-help-thinking) #3
+  MUST FIX: קחו אותי לשם
+    marks: area x 66.2–94.7%, y 57.3–61.1%; area x 64.1–96.5%, y 89.1–94%
+[M4] Answer (k-help-answer) #1
+  MUST FIX: מידע נוסף בתוצאות שמצאנו
+    marks: area x 30.1–51.6%, y 36.6–39.1%; area x 20.4–36.2%, y 36.8–38.9%
+== N · What's happening now ==
+[N1] Work screen (l-work) #1
+  MUST FIX: עוברים על
+    marks: area x 67.9–93.6%, y 14.3–17.8%
+== O · Shared into IFocus ==
+[O1] A shared document (o-shared-file-picked)
+  MUST FIX: הסבר ופרט באיזה מצב מופיע מסך זה
+[O2] A shared call recording (o-shared-call)
+  MUST FIX: הסבר ופרט באיזה מצב מופיע מסך זה
+[O3] A WhatsApp chat export (o-chat-import)
+  MUST FIX: הסבר ופרט באיזה מצב מופיע מסך זה
+== P · Notifications ==
+[P1] A task's reminder (p-headsup-1) #1
+  MUST FIX: כשיש תזכורת למשימה או אירוע שהוגדר להם שעה, במקום לכתוב בעוד כמה זמן, תכתוב לאיזו שעה זה הוגדר, למשל ב- 18:00
+    marks: area x 28.3–46.9%, y 15.7–19.4%
+== Messages catalog ==
+[SB1] Snackbar: Voice button: after saving a task or an event (0.9.22: "לערוך" opens it; "תזכורת")
+  MUST FIX: התווסף אירוע ולא נוסף אירוע.
+[SB7] Snackbar: Changing an item's early alert
+  MUST FIX: בכל פעם שמופיעה המילה התראה - צריך להחליף אותה למילה תזכורת
+[SB9] Snackbar: "שינוי מועד לתזכורת" → "ביטול התזכורת"
+  MUST FIX: והמשימה נשארת במשימות - להוריד
+[SB10] Snackbar: Marking a task as a favourite, or not
+  MUST FIX: המשימה התווספה למועדפים/ המשימה הוסרה מהמועדפים
+[SB13] Snackbar: Adding an item to the calendar or removing it
+  MUST FIX: , ויתעדכן איתו - למחוק
+[SB14] Snackbar: Calendar permission refused (Settings, person settings)
+  MUST FIX: אין לנו גישה ליומן. אפשר לתת לנו גישה בהגדרות המכשיר
+[SB21] Snackbar: Summarize again, with WhatsApp linked
+  MUST FIX: עוברים על ההודעות ומסכמים מחדש. נודיע לך כשנסיים.
+[SB23] Snackbar: After stopping a service sender
+  MUST FIX: לא נקרא יותר הודעות מ-{שולח}
+[SB24] Snackbar: Dismissing a "worth remembering" item
+  MUST FIX: המידע נמחק
+[SB25] Snackbar: Transcribing the rest of cut calls
+  MUST FIX: מתמללים את השיחה. אפשר לעקוב אחר ההתקדמות בלחיצה על אייקון
+    (כאן יש להוסיף את האייקון הרלוונטי)
+[SB26] Snackbar: A shared call recording: summarize
+  MUST FIX: נודיע לך כשנסיים
+[SB27] Snackbar: A shared document: read and summarize
+  MUST FIX: הסיכום יופיע בדף של {שם}…
+    ממתינים לסיום תהליך ההורדה, במקום - "נסכם כשההורדה תסתיים, ובינתיים זה מחכה ב״מה קורה עכשיו״."
+[SB29] Snackbar: Work screen: removing from the queue, stopping one, stopping all
+  MUST FIX: לא נסכם את זה, במקום הוצא מהתור.
+[SB34] Snackbar: "להתעלם" on a sign-up sheet's line (0.9.19)
+  MUST FIX: לא צריך כאן בכלל טקסט, להעיף
+[SB36] Snackbar: Sharing: group created
+  MUST FIX: הקבוצה נוצרה
+[SB39] Snackbar: Sharing: joined
+  MUST FIX: הצטרפת ל״{קבוצה}״. אירועים ומשימות שישותפו איתך יתעדכנו באפליקציה"
+[NT4] Notification: An event was cancelled or moved
+  MUST FIX: רלוונטי רק לאירועים ולא למשימות.
+    לא מתקיים {אירוע}
+    מועד {אירוע} השתנה
+
+== From the designer's note (image), app-wide ==
+- כשקופצת הודעת אישור על משימה או פעולה שבוצעה (למשל משימה חדשה נוצרה) – יופיעו שני היפר קישור לצד ההודעה – שינוי, ביטול
+- כשהיוזר בוחר בהגדרות שיישלחו אליו התראות על משימות ואירועים חדשים שנוצרו באפליקציה – הוא יקבל על כך התראות. אם הוא מכבה את האפשרות הזו באפליקציה – הוא לא יקבל התראות על כלום מהאפליקציה
+- תכין לנו קובץ עם כל השאלות והתשובות שמופיעים בעמוד עזרה
+- בכל מקום שמופיעה המילה התראה צריך לשנות למילה תזכורת
