@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 /** What the tour points at. */
-enum class TourSpot { NONE, SOON_LIST, OPEN_TASKS, VOICE, PEOPLE_LIST, TASKS_LIST, TASKS_TAB }
+enum class TourSpot { NONE, SOON_LIST, OPEN_TASKS, VOICE, PEOPLE_LIST, TASKS_LIST, TASKS_TAB, EVENTS_TAB }
 
 /** Where each spot is on screen, as last laid out. */
 private val spots = mutableStateMapOf<TourSpot, Rect>()
@@ -67,7 +67,8 @@ class TourStep(val spot: TourSpot, val tab: Tab, val title: String, val body: St
 
 /** The designer's five steps (Tour1–5). */
 val TOUR = listOf(
-    TourStep(TourSpot.SOON_LIST, Tab.SOON, "אירועים", "אירועים לימים הקרובים יופיעו כאן."),
+    // On the "אירועים" tab, its tab lit: home has only today's (UX review round 3, 27.10.2026: H7).
+    TourStep(TourSpot.EVENTS_TAB, Tab.EVENTS, "אירועים", "אירועים לימים הקרובים יופיעו כאן."),
     // Over the tasks screen, its tab lit (UX review round 2, 24.10.2026: C3); it was home's line about them.
     TourStep(TourSpot.TASKS_TAB, Tab.TASKS, "משימות פתוחות", "משימות עם או בלי תזכורת מחכות לך בטאב משימות. לוחצים כאן כדי לראות את כולן."),
     TourStep(TourSpot.VOICE, Tab.SOON, "יצירת משימה או אירוע", "״צור לי משימה לקנות חלב ביום חמישי״, או ״צור אירוע - חתונה של מירב וירון ב-24.10, ותזכיר לי באותו יום בשעה 17:00״. " +

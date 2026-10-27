@@ -341,7 +341,7 @@ private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
                 Column(
                     Modifier.weight(1f).fillMaxHeight()
                         .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(t) })
-                        .then(if (t == Tab.TASKS) Modifier.tourTarget(TourSpot.TASKS_TAB) else Modifier)
+                        .then(if (t == Tab.TASKS) Modifier.tourTarget(TourSpot.TASKS_TAB) else if (t == Tab.EVENTS) Modifier.tourTarget(TourSpot.EVENTS_TAB) else Modifier)
                         ,
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,

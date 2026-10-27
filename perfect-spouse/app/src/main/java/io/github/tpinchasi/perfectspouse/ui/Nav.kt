@@ -57,9 +57,9 @@ class Nav(
     /** The short tour, at its step (Tour); null when it's not on. */
     val tour: MutableState<Int?> = androidx.compose.runtime.mutableStateOf(null)
 
-    /** Starts the short tour, from בקרוב. */
+    /** Starts the short tour, on its first step's tab. */
     fun startTour() {
-        home(Tab.SOON)
+        home(TOUR[0].tab)
         tour.value = 0
     }
 

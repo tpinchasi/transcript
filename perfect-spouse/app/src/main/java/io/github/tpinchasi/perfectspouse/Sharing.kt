@@ -87,7 +87,8 @@ object Sharing {
                 o.getString("id"), o.getString("name"), o.optBoolean("owner"), o.optString("rule"),
                 (0 until m.length()).map { j -> m.getJSONObject(j).let { SharedSheets.Member(it.getString("email"), it.optString("name"), it.optLong("joined")) } },
                 (o.optJSONArray("invited") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } },
-                o.optLong("syncedAt"), o.optString("error").takeIf { it.isNotEmpty() },
+                // Saved before 0.9.25 in the old words: the new ones (round 3, K1, K2).
+                o.optLong("syncedAt"), o.optString("error").takeIf { it.isNotEmpty() }?.let { if (it.startsWith("אין גישה לגיליון של הקבוצה")) NO_ACCESS else it },
                 o.optLong("closedAt"), o.optString("closedBy"),
             )
         }
