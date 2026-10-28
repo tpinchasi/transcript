@@ -1720,7 +1720,7 @@ workspace's "UX review notes round 3.txt". Besides the wording:
   it's unofficial and WhatsApp may block the account for a while — the
   review's card leaves it out.
 
-## Misheard words (0.9.26)
+## Misheard words (0.9.26–0.9.27)
 
 A task or an event made of words heard wrong is repaired when a word a
 letter away makes sense of it, and left out when nothing does
@@ -1761,6 +1761,31 @@ Mac with the phone's model (`MisheardMacTest`, `misheard-cases.tsv`): of
 155 correct sentences none changed; of 23 misheard lightly, 16 were
 repaired and the rest left as they were; of 10 garbled, 7 were left out;
 of 12 kept aside until the rules were set, 11 came out right.
+
+## A call's tasks: whose, and when (0.9.27)
+
+The summary gave a task the other side asked of the user to them ("חיים
+שלי: …" for her "אתה יכול…?"; on the Mac, 4 of 6 runs of a "תוכל לאסוף את
+נועה מחר?" call), and dated every task of a call that day when "היום" was
+said about anything (the pineapple, 16:20, was late as it was made).
+Worded tighter, the prompt didn't stop either. So `CallTasks.kt`, after
+Misheard, from the sentences each task came from:
+- **Who:** a task the other side said is asked about on its own: "her, or
+  the phone's owner?" (11 of 12 right on the Mac; when it names someone
+  else, the summary's stays).
+- **When:** kept if one of its sentences says a day or an hour, or it's the
+  day of an event of the same call (a cake for Friday's party); otherwise
+  none. Each change goes in the trail.
+
+And a task with a day but no hour isn't late until the day is over, and
+shows the day alone ("היום", not "היום ב-9:00").
+
+## Everything from everyone (0.9.27)
+
+No "what to show" anywhere: "רק מה שביקשתי לדעת", "רק סיכומים" and "רק
+כשיש לי משהו" went for contacts too, as for groups in 0.9.25 (the user,
+28.10.2026). A profile saved with one of them reads as "הכול"
+(`Profiles.load`); the friend and colleague kinds no longer start with one.
 
 ## Not done yet
 

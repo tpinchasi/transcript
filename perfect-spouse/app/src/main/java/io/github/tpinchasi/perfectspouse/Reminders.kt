@@ -43,6 +43,17 @@ object Reminders {
         )
     }
 
+    /** A task past its time: at its hour, or — one with a day and no hour —
+     *  once its day is over. A call at 16:20 made a task "for today" (9:00, by
+     *  default) late as it was made (28.10.2026). */
+    fun late(t: ChatTask, now: Long = System.currentTimeMillis(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Boolean {
+        val due = t.due ?: return false
+        if (t.done || t.at != null) return false
+        if (t.timed) return due < now
+        val dayOver = java.time.Instant.ofEpochMilli(due).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return dayOver <= now
+    }
+
     /** Whether a reminder is the user's to do: theirs by name ("אני", "Me",
      *  their own name), or nobody's in particular; and every event. */
     fun isMine(t: ChatTask, owner: String): Boolean = t.event || isMine(t.who, owner)

@@ -43,9 +43,9 @@ object Kinds {
         Kind("הבן שלי", "הבן שלי", focus = CHILD, family = true),
         Kind("אח", "אח שלי", focus = FAMILY, family = true),
         Kind("אחות", "אחותי", focus = FAMILY, family = true),
-        Kind("חבר", "חבר קרוב", show = Show.MINE, focus = FRIEND),
-        Kind("חברה", "חברה קרובה", show = Show.MINE, focus = FRIEND),
-        Kind("עמית/ה לעבודה", "מישהו מהעבודה", show = Show.MINE, focus = WORK, remind = "משימות שביקשו ממני, פגישות ודדליינים"),
+        Kind("חבר", "חבר קרוב", focus = FRIEND),
+        Kind("חברה", "חברה קרובה", focus = FRIEND),
+        Kind("עמית/ה לעבודה", "מישהו מהעבודה", focus = WORK, remind = "משימות שביקשו ממני, פגישות ודדליינים"),
         Kind("מנהל/ת", "המנהל/ת שלי בעבודה", focus = "משימות, עדיפויות, פגישות ודדליינים"),
     )
 

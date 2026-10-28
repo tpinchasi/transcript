@@ -302,7 +302,7 @@ fun SoonScreen(padding: PaddingValues) {
                 SectionTitle("משימות קרובות", Modifier.padding(top = 8.dp))
                 if (data.tasks.isEmpty()) QuietNote("אין משימות להיום")
                 val now = System.currentTimeMillis()
-                data.tasks.forEach { item -> SoonRow(item, if (whenOf(item)!! < now) Day.LATE else Day.TODAY, data.owner) { sheet = item } }
+                data.tasks.forEach { item -> SoonRow(item, if (io.github.tpinchasi.perfectspouse.Reminders.late(item.task, now)) Day.LATE else Day.TODAY, data.owner) { sheet = item } }
                 MoreLink("לכל המשימות") { nav.home(Tab.TASKS) }
             }
         }

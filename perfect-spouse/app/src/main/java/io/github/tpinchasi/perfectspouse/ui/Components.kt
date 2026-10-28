@@ -190,7 +190,7 @@ fun ReminderRow(
 ) {
     val t = item.task
     val now = System.currentTimeMillis()
-    val late = !t.done && t.due != null && t.due < now && t.at == null
+    val late = io.github.tpinchasi.perfectspouse.Reminders.late(t, now)
     val repeatText = when {
         t.event -> null
         t.repeat != null -> io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeat)?.text
@@ -199,7 +199,8 @@ fun ReminderRow(
     }
     val whenText = when {
         t.at != null -> if (t.timed) Dates.dayAndTime(t.at) else Dates.day(t.at)
-        t.due != null -> (if (late) "באיחור · " else "") + Dates.dayAndTime(t.due)
+        // A day with no hour: the day alone ("היום", not "היום ב-9:00").
+        t.due != null -> (if (late) "באיחור · " else "") + if (t.timed) Dates.dayAndTime(t.due) else Dates.day(t.due)
         else -> null
     }?.let { w -> repeatText?.let { "$w · $it" } ?: w } ?: repeatText
     val origin = if (showPerson) Reminders.origin(item.person, t, item.via) else null

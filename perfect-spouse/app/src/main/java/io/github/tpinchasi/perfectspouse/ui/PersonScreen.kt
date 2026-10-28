@@ -178,18 +178,8 @@ fun PersonScreen(name: String) {
                                 modifier = Modifier.clickable { nav.fix(SetupStep.CALLS) },
                             )
                         }
-                        // Anything but "הכול", said where it shows (17.10.2026): an
-                        // alert-only chat looked like one that had gone quiet.
-                        val mode = when (d.profile.show) {
-                            // A group's is always "הכול" (round 3, E9b), and its line stays (H8).
-                            ContactProfile.Show.ALL -> if (d.group) io.github.tpinchasi.perfectspouse.Kinds.outcome(d.profile, true, true).first { it.first == io.github.tpinchasi.perfectspouse.Kinds.Line.NOTIFY }.second else null
-                            ContactProfile.Show.SUMMARIES -> "רק סיכומים, בלי תזכורות"
-                            // No tasks from them: said, so it doesn't look like none were asked for (22.10.2026).
-                            ContactProfile.Show.ALERT -> d.profile.focus.trim().replace('\n', ' ').let { f ->
-                                if (f.isEmpty()) "רק מה שביקשת לדעת, בלי משימות ואירועים" else "רק מה שנאמר על ״$f״, בלי משימות ואירועים"
-                            }
-                            else -> io.github.tpinchasi.perfectspouse.Kinds.outcome(d.profile, d.group, true).first { it.first == io.github.tpinchasi.perfectspouse.Kinds.Line.NOTIFY }.second
-                        }
+                        // Everyone's is "הכול" (28.10.2026); a group's line stays (round 3, H8).
+                        val mode = if (d.group) io.github.tpinchasi.perfectspouse.Kinds.outcome(d.profile, true, true).first { it.first == io.github.tpinchasi.perfectspouse.Kinds.Line.NOTIFY }.second else null
                         // A group's only: a contact's choice went (UX review round 2, 24.10.2026: E21).
                         if (!service && d.group && mode != null) Text(
                             mode, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
@@ -338,9 +328,9 @@ private fun channelsOf(chat: Chat?): List<String> {
 @Composable
 private fun TodoRow(item: People.Item, owner: String, onDone: (Boolean) -> Unit, onOpen: () -> Unit) {
     val t = item.task
-    val late = t.due != null && t.due < System.currentTimeMillis()
+    val late = io.github.tpinchasi.perfectspouse.Reminders.late(t)
     Column(Modifier.clickable(onClickLabel = "לפתוח", onClick = onOpen).semantics(mergeDescendants = true) {
-        contentDescription = listOfNotNull(taskText(t, owner), t.due?.let { Dates.dayAndTime(it) }, if (late) "באיחור" else null).joinToString(". ")
+        contentDescription = listOfNotNull(taskText(t, owner), t.due?.let { if (t.timed) Dates.dayAndTime(it) else Dates.day(it) }, if (late) "באיחור" else null).joinToString(". ")
     }) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             TickBox(t.done, Modifier.clickable(onClickLabel = "סימון כבוצע") { onDone(!t.done) })

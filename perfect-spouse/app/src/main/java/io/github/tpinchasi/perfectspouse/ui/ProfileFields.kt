@@ -47,7 +47,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.tpinchasi.perfectspouse.CalendarSync
 import io.github.tpinchasi.perfectspouse.ContactProfile
-import io.github.tpinchasi.perfectspouse.ContactProfile.Show
 import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.Jobs
 import io.github.tpinchasi.perfectspouse.Family
@@ -127,13 +126,8 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             )
         }
 
-        // What to show, and what will come of it: a WhatsApp group's choice, not a contact's (UX review round 2,
-        // 24.10.2026: E2–E4). A contact goes by its kind; one set to "רק מה שביקשתי לדעת" before can go back.
-        if (!group && p.show == Show.ALERT) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("מוגדר: רק מה שביקשת לדעת", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { onChange(p.copy(show = kind?.let { Kinds.apply(p, it).show } ?: Show.ALL)) }) { Text("להראות הכול") }
-        }
-        // A group shows everything: its choice of what to show went too (UX review round 3, 27.10.2026: E9b).
+        // Everyone shows everything: no choice of what to show, a contact's (the user, 28.10.2026) or a
+        // group's (UX review round 3, 27.10.2026: E9b). What comes of a group's, said.
         if (group) Outcome(Kinds.outcome(p, group, notifySummaries))
 
         // The rest (UX review round 2, 24.10.2026: E6), in a drawer, closed until its title is
@@ -148,18 +142,16 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             Icon(if (advanced) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (advanced) {
-        val alert = p.show == Show.ALERT
         OutlinedTextField(
             p.focus, { onChange(p.copy(focus = it)) }, Modifier.fillMaxWidth().spot("person:focus"), minLines = 2,
             label = {
                 Text(
                     // Round 3 (E9b): "במידה" in the note, read as "במיוחד".
-                    if (alert) "מה חשוב לך לדעת?" else if (group) "נושאים שחשוב שנשים לב אליהם במיוחד בהתכתבויות הקבוצה"
+                    if (group) "נושאים שחשוב שנשים לב אליהם במיוחד בהתכתבויות הקבוצה"
                     else "נושאים שחשוב שנשים לב אליהם בתקשורת שלך עם איש הקשר",
                 )
             },
-            placeholder = { Text(if (alert) "למשל: שיח אלים, מי מוכר אופניים" else "למשל: הבית, הילדים וקניות") },
-            isError = alert && p.focus.isBlank(),
+            placeholder = { Text("למשל: הבית, הילדים וקניות") },
         )
 
         // "על מה להזכיר לך" went (UX review, 21.10.2026: "מיותר"); a kind's own (עמית/ה לעבודה) still applies, as "מה יגיע אליך" says.

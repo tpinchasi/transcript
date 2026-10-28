@@ -76,12 +76,17 @@ class MisheardMacTest {
         val t = Transcript.fromJson(JSONObject(File(call).readText()))
         val said = Misheard.sentences(t, "תומר")
         val out = File(System.getenv("MISHEARD_OUT") ?: "build/misheard-call.txt").apply { parentFile?.mkdirs(); writeText("") }
+        val day = java.time.LocalDate.of(2026, 10, 27)
+        val today = day.atTime(9, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         for (item in listOf(
-            ParsedTask("חיים שלי", "להספיק מה שנשאר מהאננה לקניון איילון", due = 0, event = false),
+            ParsedTask("חיים שלי", "להספיק מה שנשאר מהאננה לקניון איילון", due = today, event = false),
             ParsedTask("חיים שלי", "לחסוך מהאננה", event = false),
             ParsedTask("", "לשבת עם חיים שלי", event = true),
         )) {
-            val (got, trail) = Misheard.item(Server(url), words, item, said)
+            val (fixed, trail) = Misheard.item(Server(url), words, item, said)
+            val got = fixed?.let { f -> CallTasks.doer(Server(url), f, said)?.let { f.copy(who = it) } ?: f }
+                ?.let { f -> CallTasks.undated(listOf(f), said, day).single() }
+            out.appendText("[due: ${got?.due?.let { java.time.Instant.ofEpochMilli(it) } ?: "none"}] ")
             out.appendText("${item.who}: ${item.what}  ->  ${got?.let { "${it.who}: ${it.what}" } ?: "left out"}\n" + trail.joinToString("\n") + "\n\n")
         }
     }

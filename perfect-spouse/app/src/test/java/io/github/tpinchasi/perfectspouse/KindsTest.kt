@@ -14,7 +14,8 @@ class KindsTest {
         val p = Kinds.apply(ContactProfile(), kind("עמית/ה לעבודה"))
         assertEquals("עמית/ה לעבודה", p.relationship)
         assertEquals("מישהו מהעבודה", p.about)
-        assertEquals(Show.MINE, p.show)
+        // Everything, whatever the kind (28.10.2026: no "what to show" choice left).
+        assertEquals(Show.ALL, p.show)
         assertEquals("משימות, פגישות ודדליינים", p.focus)
         assertEquals("משימות שביקשו ממני, פגישות ודדליינים", p.remind)
         assertFalse(Kinds.changed(p, kind("עמית/ה לעבודה")))

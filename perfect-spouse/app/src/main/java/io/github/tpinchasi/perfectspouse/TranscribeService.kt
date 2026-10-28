@@ -972,8 +972,12 @@ class TranscribeService : Service() {
             val (text, read) = Chats.parseTasks(r.text)
             // What I said is background, not mine to do.
             val said = Chats.withoutSaid(read, transcript.segments, transcript.speakers, MyVoice.load(this).name)
-            // Misheard words: repaired, written again from what was said, or left out (Misheard).
-            val parsed = Misheard.items(this, s, said, Misheard.sentences(transcript, MyVoice.load(this).name), recording.fileName)
+            // Misheard words: repaired, written again from what was said, or left out (Misheard);
+            // then who's to do each, and whether a time was said for it (CallTasks).
+            val sentences = Misheard.sentences(transcript, MyVoice.load(this).name)
+            val parsed = CallTasks.check(
+                this, s, Misheard.items(this, s, said, sentences, recording.fileName), sentences, recording.time.toLocalDate(), recording.fileName,
+            )
             // A cancellation only if the call says one.
             val words = transcript.segments.joinToString(" ") { it.text }
             changes = Chats.parseChanges(r.text, open).filter { !it.cancelled || Chats.saysCancelled(words) }
@@ -1118,7 +1122,7 @@ class TranscribeService : Service() {
      *  under it (`part`: "◦", indented, in a list of items, so it isn't taken for one of them). */
     private fun itemLine(t: ChatTask, all: List<ChatTask>, part: String = "\n• "): String = t.what + when {
         t.at != null -> " · " + (if (t.timed) Dates.dayAndTime(t.at) else Dates.day(t.at))
-        t.due != null -> " · עד " + Dates.dayAndTime(t.due)
+        t.due != null -> " · עד " + if (t.timed) Dates.dayAndTime(t.due) else Dates.day(t.due)
         else -> ""
     } + Chats.parts(t, all).filter { !it.done }.joinToString("") { part + it.what }
 
