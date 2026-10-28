@@ -1720,6 +1720,48 @@ workspace's "UX review notes round 3.txt". Besides the wording:
   it's unofficial and WhatsApp may block the account for a while — the
   review's card leaves it out.
 
+## Misheard words (0.9.26)
+
+A task or an event made of words heard wrong is repaired when a word a
+letter away makes sense of it, and left out when nothing does
+(`Misheard.kt`, `Words.kt`; asked for on 28.10.2026, after a call with the
+user's wife made "חיים שלי: להספיק מה שנשאר מהאננה לקניון איילון" of "אתה
+יכול לחסוך את מה שנותר מהאננה, בבקשה?", and the voice button saved
+"להחליף את השואב הידני הארחוטי"). Gemma can't repair a word itself (it
+copies the transcript back, or guesses "אננה" → "איילון"); it can tell a
+word that doesn't fit, and which of a few sentences makes sense. So:
+- **Suspects:** words a Hebrew word list lacks, or has as much rarer than
+  a word a letter away ("אננה" 75 times, "אננס" 462), or known only with a
+  prefix taken off and a sound-alike letter from a word ("שולכן"); and a
+  word the model says doesn't fit and confirms when asked about it alone.
+  A word the model takes for a name, a place or a brand ("הירקון",
+  "סלקום", "עומרי") isn't one.
+- **Repairs:** the real words a letter away (sound-alike letters first —
+  ת/ט/ס, ס/ש/צ/ז, כ/ח/ק, ב/ו/פ, א/ע/ה, ד/ט, מ/נ, ל/ר, ג/ק, י/ו) and the
+  model's own spelling of the sentence; each sentence scored by how sure
+  the model is it makes sense (the chance it answers "כן",
+  `LlamaLib.nativeFirstTokenProbability`), the best kept only if it wins
+  — for a word that may be real, only if a second question agrees.
+- **Left out:** only if a word that isn't one is left, the model says it's
+  wrong, the sentence makes no sense, and it can't be a name ("מטרנה").
+- **A call's item** is traced to the sentences it came from; when they
+  were misheard, or it mixes sentences, or has words none of them has
+  (the summary's own), it's written again from the sentence, repaired,
+  with who's to do it — the pineapple became "אני: לחסוך את מה שנותר
+  מהאננס". Each one goes in the trail file with why.
+- **Where:** a call's items; a chat's when its messages have voice notes,
+  pictures or videos (typed text isn't misheard); what the voice button
+  heard (repaired only — the user sees it).
+
+The word list is FrequencyWords' Hebrew (Hermit Dave, from OpenSubtitles
+2018, CC BY-SA 4.0), downloaded with the models (19MB, pinned to its
+commit); words said fewer than 20 times are left out, and the words of the
+user's typed messages and the names followed are known too. Tried on the
+Mac with the phone's model (`MisheardMacTest`, `misheard-cases.tsv`): of
+155 correct sentences none changed; of 23 misheard lightly, 16 were
+repaired and the rest left as they were; of 10 garbled, 7 were left out;
+of 12 kept aside until the rules were set, 11 came out right.
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -36,7 +37,26 @@ struct Model {
     mtmd_context *vision = nullptr;  // see nativeLoadVision
     bool hebrew_only = false;        // see nativeSetHebrewOnly
     std::vector<llama_logit_bias> foreign;  // its tokens, worked out once
+    std::map<std::string, std::vector<llama_token>> starting;  // see starting_with
 };
+
+// The vocabulary's tokens that begin with `prefix`, spaces before it aside
+// ("כן", " כן", "כן,"), worked out once per prefix.
+const std::vector<llama_token> &starting_with(Model *m, const std::string &prefix) {
+    auto it = m->starting.find(prefix);
+    if (it != m->starting.end()) return it->second;
+    std::vector<llama_token> found;
+    const llama_vocab *vocab = llama_model_get_vocab(m->model);
+    char buf[256];
+    for (llama_token t = 0; t < llama_vocab_n_tokens(vocab); ++t) {
+        const int n = llama_token_to_piece(vocab, t, buf, sizeof buf, 0, false);
+        if (n <= 0) continue;
+        std::string piece(buf, static_cast<size_t>(n));
+        const size_t start = piece.find_first_not_of(' ');
+        if (start != std::string::npos && piece.compare(start, prefix.size(), prefix) == 0) found.push_back(t);
+    }
+    return m->starting.emplace(prefix, std::move(found)).first->second;
+}
 
 // A letter of a script other than Hebrew and Latin: Greek, Cyrillic,
 // Armenian, Arabic and its neighbours, the Indic scripts, Thai, CJK, Hangul.
@@ -339,6 +359,69 @@ Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeChat(
         JNIEnv *env, jclass, jlong handle, jbyteArray system, jbyteArray user,
         jint max_tokens, jint n_ctx, jint threads, jfloat temperature, jobject listener) {
     return chat(env, reinterpret_cast<Model *>(handle), system, user, 0, 0, nullptr, max_tokens, n_ctx, threads, temperature, listener);
+}
+
+// How sure the model is of a one-word answer: the chance, 0..1, that its
+// reply to one system+user turn begins with `prefix` ("כן"), the next
+// token's probabilities summed over the tokens that begin with it. The
+// prompt is read and nothing is written. -1 if cancelled.
+JNIEXPORT jfloat JNICALL
+Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeFirstTokenProbability(
+        JNIEnv *env, jclass, jlong handle, jbyteArray system, jbyteArray user, jbyteArray prefix, jint n_ctx, jint threads) {
+    auto *m = reinterpret_cast<Model *>(handle);
+    m->cancel = false;
+    const llama_vocab *vocab = llama_model_get_vocab(m->model);
+    common_chat_templates_inputs inputs;
+    inputs.messages.push_back({"system", to_string(env, system)});
+    inputs.messages.push_back({"user", to_string(env, user)});
+    inputs.add_generation_prompt = true;
+    inputs.use_jinja = true;
+    inputs.enable_thinking = false;
+    common_chat_params chat;
+    try {
+        chat = common_chat_templates_apply(m->templates.get(), inputs);
+    } catch (const std::exception &e) {
+        throw_java(env, std::string("chat template failed: ") + e.what());
+        return -1;
+    }
+    std::vector<llama_token> tokens = common_tokenize(vocab, chat.prompt, false, true);
+    if (llama_vocab_get_add_bos(vocab) && (tokens.empty() || tokens[0] != llama_vocab_bos(vocab))) {
+        tokens.insert(tokens.begin(), llama_vocab_bos(vocab));
+    }
+    if (static_cast<int>(tokens.size()) + 1 > n_ctx) {
+        throw_java(env, "prompt too long: " + std::to_string(tokens.size()) + " tokens");
+        return -1;
+    }
+    llama_context_params cparams = llama_context_default_params();
+    cparams.n_ctx = n_ctx;
+    cparams.n_batch = 512;
+    cparams.n_threads = threads;
+    cparams.n_threads_batch = threads;
+    llama_context *ctx = llama_init_from_model(m->model, cparams);
+    if (!ctx) {
+        throw_java(env, "couldn't create a llama context (out of memory?)");
+        return -1;
+    }
+    bool ok = true;
+    for (size_t i = 0; i < tokens.size() && ok; i += cparams.n_batch) {
+        if (m->cancel) { ok = false; break; }
+        const int n = std::min<int>(cparams.n_batch, static_cast<int>(tokens.size() - i));
+        if (llama_decode(ctx, llama_batch_get_one(tokens.data() + i, n)) != 0) ok = false;
+    }
+    float p = -1;
+    if (ok) {
+        const float *logits = llama_get_logits_ith(ctx, -1);
+        const int n_vocab = llama_vocab_n_tokens(vocab);
+        float top = -INFINITY;
+        for (int i = 0; i < n_vocab; ++i) top = std::max(top, logits[i]);
+        double all = 0, these = 0;
+        for (int i = 0; i < n_vocab; ++i) all += std::exp(static_cast<double>(logits[i] - top));
+        for (llama_token t : starting_with(m, to_string(env, prefix))) these += std::exp(static_cast<double>(logits[t] - top));
+        p = static_cast<float>(these / all);
+    }
+    llama_free(ctx);
+    if (!ok && !m->cancel) throw_java(env, "reading the prompt failed");
+    return p;
 }
 
 // Loads the model's vision part (an mmproj file) for nativeChatImage;

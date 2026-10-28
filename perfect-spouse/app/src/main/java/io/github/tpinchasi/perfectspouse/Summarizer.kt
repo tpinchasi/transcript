@@ -409,6 +409,23 @@ class Summarizer(
         }
     }
 
+    /** How sure the model is that its answer to a yes/no question starts with
+     *  `word` ("כן"): 0..1, from the prompt alone (Misheard). */
+    fun yes(system: String, user: String, word: String = "כן", contextTokens: Int = ASK_CONTEXT_TOKENS): Float {
+        val (h, _) = SummaryModel.acquire(context, modelFile)
+        handle = h
+        try {
+            val p = LlamaLib.nativeFirstTokenProbability(
+                h, system.toByteArray(), user.toByteArray(), word.toByteArray(), contextTokens, Device.limit(threads),
+            )
+            if (p < 0) throw CancellationException("cancelled")
+            return p
+        } finally {
+            handle = 0L
+            SummaryModel.release(context)
+        }
+    }
+
     private fun run(
         style: Style,
         header: String,

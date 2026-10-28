@@ -745,8 +745,12 @@ class TranscribeService : Service() {
             read
         }
         // A service's: only what its message asks (ServiceTasks), not its buttons and options.
-        val parsed = Chats.withoutSent(all, messages, MyVoice.load(this).name)
+        val sent = Chats.withoutSent(all, messages, MyVoice.load(this).name)
             .let { if (chat.service && !profile.noReminders) ServiceTasks.check(s, lines, it) else it }
+        // Words heard or read rather than typed (voice notes, pictures, videos):
+        // misheard ones repaired, or the item left out (Misheard).
+        val heardOrRead = messages.any { it.voice?.transcript != null || it.media?.text != null || !it.media?.speech.isNullOrEmpty() }
+        val parsed = if (heardOrRead) Misheard.items(this, s, sent, emptyList(), name) else sent
         // A cancellation only if the messages say one (the model may see one that isn't).
         val changes = Chats.parseChanges(r.text, open).filter { !it.cancelled || Chats.saysCancelled(messages) }
         Chats.applyChanges(this, name, changes)
@@ -967,7 +971,9 @@ class TranscribeService : Service() {
             val r = s.summarize(recording, transcript, profile, MyVoice.load(this).name, progressFor(recording, summarizing = true), open)
             val (text, read) = Chats.parseTasks(r.text)
             // What I said is background, not mine to do.
-            val parsed = Chats.withoutSaid(read, transcript.segments, transcript.speakers, MyVoice.load(this).name)
+            val said = Chats.withoutSaid(read, transcript.segments, transcript.speakers, MyVoice.load(this).name)
+            // Misheard words: repaired, written again from what was said, or left out (Misheard).
+            val parsed = Misheard.items(this, s, said, Misheard.sentences(transcript, MyVoice.load(this).name), recording.fileName)
             // A cancellation only if the call says one.
             val words = transcript.segments.joinToString(" ") { it.text }
             changes = Chats.parseChanges(r.text, open).filter { !it.cancelled || Chats.saysCancelled(words) }

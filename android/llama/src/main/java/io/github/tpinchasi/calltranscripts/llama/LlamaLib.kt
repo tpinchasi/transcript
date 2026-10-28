@@ -49,6 +49,19 @@ object LlamaLib {
         listener: ProgressListener?,
     ): ByteArray?
 
+    /** How sure the model is of a one-word answer: the chance (0..1) that its
+     *  reply to one system+user turn begins with `prefix` (UTF-8, e.g. "כן"),
+     *  from the prompt alone — nothing is written. -1 if cancelled. Throws
+     *  RuntimeException on failure, like [nativeChat]. */
+    @JvmStatic external fun nativeFirstTokenProbability(
+        handle: Long,
+        system: ByteArray,
+        user: ByteArray,
+        prefix: ByteArray,
+        nCtx: Int,
+        threads: Int,
+    ): Float
+
     /** One system+user chat turn; returns the reply (UTF-8), or null if cancelled.
      *  Throws RuntimeException on failure (e.g. prompt longer than the context). */
     @JvmStatic external fun nativeChat(

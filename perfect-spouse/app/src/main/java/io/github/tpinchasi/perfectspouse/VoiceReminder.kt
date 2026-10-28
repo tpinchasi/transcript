@@ -53,6 +53,12 @@ object VoiceReminder {
         }
     }
 
+    /** What was heard, misheard words repaired where they can be (Misheard); as heard without the models. */
+    fun repaired(context: Context, heard: String): String {
+        val file = Models.summaryModelFile(context) ?: return heard
+        return Misheard.heard(context, Summarizer(context, file, Device.summaryThreads()), heard)
+    }
+
     /** What was said, read for a reminder by the summary model; without
      *  it (still downloading), the words as they are, to fix by hand. */
     fun understand(context: Context, heard: String, now: ZonedDateTime = ZonedDateTime.now()): Draft {

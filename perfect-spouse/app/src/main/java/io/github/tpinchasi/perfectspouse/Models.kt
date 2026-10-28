@@ -45,6 +45,8 @@ object Models {
     /** Pinned: the revisions tested (the files' SHA-256: df0fd4ee…a4de3, 197f49a9…6edd1). */
     private const val UNSLOTH = "https://huggingface.co/unsloth/gemma-4-E4B-it-qat-GGUF/resolve/8c5a9e4fd5482e2be20fe0bf013b4c262a8f4265"
     private const val GGML = "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/b8093469224f83f5c38f691eb906c380e9e63114"
+    /** Pinned: the list's last commit (the file's SHA-256: a69a3f39…f773). */
+    private const val FREQUENCY_WORDS = "https://raw.githubusercontent.com/hermitdave/FrequencyWords/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/he"
 
     /** Unsloth's build of Google's quantization-aware E4B: the same weights
      *  as Google's Q4_0, packed in 4.2GB instead of 5.15GB. On the phone's
@@ -61,8 +63,13 @@ object Models {
     /** The Hebrew speech model, unless it's built in (the full flavor). */
     val speechModel = ModelInfo(SPEECH, 809_970_795, "$IVRIT/$SPEECH")
 
+    /** Hebrew words and how often each was said in films' subtitles (Words,
+     *  for Misheard): FrequencyWords, Hermit Dave, CC BY-SA 4.0. Not a model,
+     *  but downloaded with them; the app works without it meanwhile. */
+    val wordList = ModelInfo("he_full.txt", 19_215_890, "$FREQUENCY_WORDS/he_full.txt")
+
     /** The speech model first: it's the smallest, and calls wait for it. */
-    private val all = listOf(speechModel, summaryModel, visionModel)
+    private val all = listOf(speechModel, summaryModel, visionModel, wordList)
 
     /** What to download: all of them, but the speech model when it's built in
      *  (the full flavor, deploy.sh). An install of a version that had it in
@@ -88,6 +95,7 @@ object Models {
     /** The summary model and the vision part, or until they're downloaded, the ones they replaced. */
     fun summaryModelFile(context: Context): File? = inUse(dir(context), summaryModel)
     fun visionModelFile(context: Context): File? = inUse(dir(context), visionModel)
+    fun wordListFile(context: Context): File? = ready(context, wordList)
 
     internal fun inUse(dir: File, m: ModelInfo): File? = ready(dir, m) ?: replaced[m].orEmpty().firstNotNullOfOrNull { ready(dir, it) }
 

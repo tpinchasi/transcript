@@ -14,7 +14,9 @@ import java.time.format.DateTimeFormatter
  * couldn't be told). One file a day in the app's own folder on shared
  * storage — Android/data/<the app>/files/trail/yyyy-MM-dd.txt, which a
  * computer can read over USB and other apps can't — kept for two weeks.
- * Recordings' names and lengths only, nothing that was said.
+ * Recordings' names and lengths; and, since 28.10.2026, a task or event
+ * that seemed to come of misheard words, with the sentences it came from
+ * and what was done (Misheard): asked for, to look into why.
  */
 object Trail {
     private const val DAYS = 14L
