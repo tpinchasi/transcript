@@ -297,6 +297,21 @@ The group's messages from before the fix weren't saved; they can be brought in a
 - Built 17.10.2026, not yet tried in the app on a phone (ROADMAP.md §8): on such phones, copy only as many layers as fit, up to 28 of the 42 (`Device.layersToCopy`, `LlamaLib.nativeLoadCopying`). With 28 copied, the S24 killed no visible app and read chats twice as fast as with all 42. On every phone, the model stays loaded until available memory falls below 1.5GB, which the app checks itself every 5 seconds (`SummaryModel`).
 - Found on the way: "free it when memory runs low" (`TranscribeService.onTrimMemory`, `TRIM_MEMORY_RUNNING_LOW`) never fires on Android 14 and later. Android stopped sending that level, so only the 30-second timer frees the model.
 
+## 25. "לסכם מחדש" of a week gave only its last 5 messages
+
+**Seen:** on the S25 Ultra (0.9.30, 30.10), "לסכם מחדש ← השבוע" on כיתה ד3 הורים, asked again a few times, came out a summary of 5 messages; the week has many more. The last time, nothing was summarized.
+
+**Cause (from the phone's log and the code):**
+- The first time failed: "prompt too long: 7264 tokens". A chat went in one pass when its messages alone were under 5,500 tokens (`SINGLE_PASS_TOKENS`). The instructions around them have grown, and with the reply's 1,100 tokens it didn't fit the 8,192 of the context, so it failed instead of being split.
+- That failed run had already taken the week's summaries away (`Chats.redo`). They came back only if it was stopped, not if it failed. Once something else was written, they were gone.
+- A redo summarizes what no summary covers after the chat's mark (`Chat.watermark`), which includes `skippedTo`: where a job of the chat was once taken off the queue. A redo didn't move it back, so only the messages after it were summarized (5, then none). That's the likely reading of the log; the chat's saved state can't be read from a Play build.
+
+**Fix:**
+- A pass has to fit the context with its instructions and the reply; otherwise it's split, and parts are sized to fit (`Summarizer.run`).
+- A failed "לסכם מחדש" puts back what it took away (`TranscribeService.chat`, `Chats.undoRedo`).
+- A redo moves `skippedTo` back to before its period, and undoing it puts it back (`Chats.redone`, `Chats.redo`, `Chats.undoRedo`). Test: `RedoTest.aJobTakenOffBeforeDoesntCutItShort`.
+- Not tried on the phone yet. The week's earlier summaries there are gone; "לסכם מחדש ← השבוע" writes them again once this is installed.
+
 ## Found on the way
 
 - **A weekday after its date** ("25/10/2026, יום א'"): see bug 3.

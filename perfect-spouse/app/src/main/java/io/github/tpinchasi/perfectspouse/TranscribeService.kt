@@ -567,6 +567,9 @@ class TranscribeService : Service() {
             Log.i(TAG, "cancelled WhatsApp ${job.chat}")
         } catch (e: Throwable) {
             Log.e(TAG, "failed WhatsApp ${job.chat}", e)
+            // A "לסכם מחדש" that failed: what it took away is back, rather than
+            // that time left with no summary (a week of a group's, 30.10.2026).
+            job.chat?.let { if (Chats.undoRedo(this, it)) Log.i(TAG, "${job.chat}: the summaries from before are back") }
         } finally {
             pipeline = null
             summarizer = null

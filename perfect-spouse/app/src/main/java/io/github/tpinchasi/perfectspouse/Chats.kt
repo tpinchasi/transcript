@@ -550,6 +550,10 @@ object Chats {
         return chat.copy(
             messages = (chat.messages.filter { it.time !in from..to } + now).sortedBy { it.time },
             summaries = chat.summaries - stale.toSet(),
+            // Asked for again: not left out because a job of theirs was once
+            // taken off the queue (skip). Left marked, a week asked for again
+            // came to its last 5 messages, or to none (30.10.2026).
+            skippedTo = minOf(chat.skippedTo, from - 1),
             // Written again from the messages: left, the summary copied them as
             // they were (in English, from before the summaries were all Hebrew).
             tasks = chat.tasks.filterNot { !it.done && it.source.isEmpty() && within(it.from, it.to) },
@@ -587,6 +591,7 @@ object Chats {
             summaries = earlier?.summaries.orEmpty() + (chat.summaries - again.summaries.toSet()),
             tasks = earlier?.tasks.orEmpty() + chat.tasks.filter { t -> again.tasks.none { it.id == t.id } },
             notes = earlier?.notes.orEmpty() + (chat.notes - again.notes.toSet()),
+            skippedTo = maxOf(earlier?.skippedTo ?: 0L, chat.skippedTo),
         )
         redoBackup(context, name).writeText(removed.toJson().toString())
         val kept = again.messages.mapNotNull { it.voice?.file ?: it.media?.file }.toSet()
@@ -622,6 +627,7 @@ object Chats {
                 summaries = (c.summaries + removed.summaries.filter { s -> c.summaries.none { it.from == s.from && it.to == s.to } }).sortedBy { it.to },
                 tasks = c.tasks + removed.tasks.filter { t -> c.tasks.none { it.id == t.id } },
                 notes = c.notes + removed.notes.filter { n -> c.notes.none { it.id == n.id && it.text == n.text } },
+                skippedTo = maxOf(c.skippedTo, removed.skippedTo),
             )
         }.tasks
         Reminders.sync(context, name, before, after)

@@ -39,6 +39,8 @@ class Summarizer(
         /** Inputs up to this size go in one pass (leaves room for prompt + reply). */
         private const val SINGLE_PASS_TOKENS = 5500
         private const val PART_TOKENS = 3000
+        /** What the chat template adds around the system and user text (llama_jni). */
+        private const val TEMPLATE_TOKENS = 64
         private const val TEMPERATURE = 0.2f
         /** One speaker talking longer than this (in characters, ~500 tokens)
          *  goes on several lines, so a long call can always be split into
@@ -455,21 +457,32 @@ class Summarizer(
                 return String(out, Charsets.UTF_8).trim()
             }
 
-            val text = if (tokens(all) <= SINGLE_PASS_TOKENS) {
-                chat(p.single(all), "מסכמים…", 0f, 1f)
+            // A pass has to fit the context with the instructions and the
+            // reply: a week of a parents' group, under SINGLE_PASS_TOKENS by
+            // itself, came to 7264 tokens with them and failed (30.10.2026).
+            val systemTokens = tokens(p.system)
+            fun fits(user: String) = systemTokens + tokens(user) + TEMPLATE_TOKENS + MAX_OUTPUT_TOKENS <= CONTEXT_TOKENS
+            val partTokens = minOf(PART_TOKENS, CONTEXT_TOKENS - TEMPLATE_TOKENS - MAX_OUTPUT_TOKENS - systemTokens - tokens(p.part(1, 1, "")))
+            val single = p.single(all)
+            val text = if (tokens(all) <= SINGLE_PASS_TOKENS && fits(single)) {
+                chat(single, "מסכמים…", 0f, 1f)
             } else {
                 // Map: summarize each ~PART_TOKENS part of the call.
-                val parts = split(lines, PART_TOKENS)
+                val parts = split(lines, partTokens)
                 var notes = parts.mapIndexed { i, part ->
                     p.part(i + 1, parts.size, part.joinToString("\n")).let { user ->
                         p.labelPart(i + 1, chat(user, "מסכמים…", 0.8f * i / parts.size, 0.8f / parts.size))
                     }
                 }
                 // Reduce: merge part notes until they fit one final pass.
-                while (tokens(notes.joinToString("\n\n")) > SINGLE_PASS_TOKENS && notes.size > 1) {
-                    notes = split(notes, PART_TOKENS).map { group ->
+                while (notes.size > 1 && notes.joinToString("\n\n").let { tokens(it) > SINGLE_PASS_TOKENS || !fits(p.combine(it)) }) {
+                    val merged = split(notes, partTokens).map { group ->
                         chat(p.merge(group.joinToString("\n\n")), "מסכמים…", 0.8f, 0f)
                     }
+                    // Each note a group of its own: merging more wouldn't make them fewer.
+                    val stuck = merged.size >= notes.size
+                    notes = merged
+                    if (stuck) break
                 }
                 chat(p.combine(notes.joinToString("\n\n")), "מסכמים…", 0.8f, 0.2f)
             }

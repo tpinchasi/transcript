@@ -180,6 +180,18 @@ class RedoTest {
         assertTrue(redone.summaries.map { it.text } == listOf("ישן"))
     }
 
+    /** As on 30.10.2026: a job of the chat once taken off the queue (skippedTo) left a week asked
+     *  for again to its last 5 messages, or none. Asked for again, the whole period is summarized. */
+    @Test
+    fun aJobTakenOffBeforeDoesntCutItShort() {
+        val skipped = chat.copy(skippedTo = 250)
+        val redone = Chats.redone(skipped, 150, 400, null)
+        assertTrue(redone.skippedTo == 149L)
+        assertTrue(redone.unsummarized.map { it.time } == listOf(200L, 300L))
+        // Before the period, what was taken off stays taken off.
+        assertTrue(Chats.redone(chat.copy(skippedTo = 120), 150, 400, null).skippedTo == 120L)
+    }
+
     @Test
     fun fromNotificationsTheTextSaysWhatItIs() {
         val notified = Chat("ד3", messages = listOf(ChatMessage(200, "נועה", "🎥 Video")), summaries = listOf(ChatSummary("היום", "", 0, 1, 200, 200, 1)))
