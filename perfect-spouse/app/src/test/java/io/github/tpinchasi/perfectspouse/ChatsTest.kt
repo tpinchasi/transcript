@@ -206,11 +206,12 @@ class ChatsTest {
     fun dateWordsGetTheirDates() {
         val thursday = java.time.LocalDate.parse("2026-10-08")
         assertEquals("עד יום שלישי [2026-10-13] ומחר [2026-10-09] בבוקר", Chats.annotateDates("עד יום שלישי ומחר בבוקר", thursday))
-        assertEquals("ביום ה' [2026-10-15], בשבת [2026-10-10], מחרתיים [2026-10-10]", Chats.annotateDates("ביום ה', בשבת, מחרתיים", thursday))
+        assertEquals("ביום ה' [2026-10-08 או 2026-10-15], בשבת [2026-10-10], מחרתיים [2026-10-10]", Chats.annotateDates("ביום ה', בשבת, מחרתיים", thursday))
         assertEquals("by Tuesday [2026-10-13], the day after tomorrow [2026-10-10]", Chats.annotateDates("by Tuesday, the day after tomorrow", thursday))
         // Not inside other words, and a weekday named on that day is next week's.
         assertEquals("ממחרת, שבתון", Chats.annotateDates("ממחרת, שבתון", thursday))
-        assertEquals("יום חמישי [2026-10-15]", Chats.annotateDates("יום חמישי", thursday))
+        // A day's name on that very day: it, or a week on (Chats.both).
+        assertEquals("יום חמישי [2026-10-08 או 2026-10-15]", Chats.annotateDates("יום חמישי", thursday))
     }
 
     @Test
@@ -218,9 +219,9 @@ class ChatsTest {
         val saturday = java.time.LocalDate.parse("2026-10-24")
         // A flyer's "מסיבת סיום שבת" (read for "שכבת ו'") isn't next Saturday, nor are "שבת שלום" or "לשבת" (to sit).
         for (text in listOf("הכנסו לתוך מסיבת סיום שבת! ❤️", "שבת שלום לכולם", "אין איפה לשבת")) assertEquals(text, Chats.annotateDates(text, saturday))
-        assertEquals("בשבת [2026-10-31], השבת [2026-10-31], ביום שבת [2026-10-31], עד שבת [2026-10-31], במוצאי שבת [2026-10-31]",
+        assertEquals("בשבת [2026-10-24 או 2026-10-31], השבת [2026-10-24 או 2026-10-31], ביום שבת [2026-10-24 או 2026-10-31], עד שבת [2026-10-24 או 2026-10-31], במוצאי שבת [2026-10-24 או 2026-10-31]",
             Chats.annotateDates("בשבת, השבת, ביום שבת, עד שבת, במוצאי שבת", saturday))
-        assertEquals("שבת [2026-10-31] בבוקר נפגשים", Chats.annotateDates("שבת בבוקר נפגשים", saturday))
+        assertEquals("שבת [2026-10-24 או 2026-10-31] בבוקר נפגשים", Chats.annotateDates("שבת בבוקר נפגשים", saturday))
     }
 
     @Test
@@ -437,7 +438,7 @@ class ChatsTest {
         // The weekday gets no date of its own; the date gets its year.
         assertEquals("שתתקיים ביום שני, 26 באוקטובר [2026-10-26]", Chats.annotateDates("שתתקיים ביום שני, 26 באוקטובר", monday))
         assertEquals("on Monday 26.10 [2026-10-26]", Chats.annotateDates("on Monday 26.10", monday))
-        assertEquals("ביום שני [2026-10-19] בערב", Chats.annotateDates("ביום שני בערב", monday))
+        assertEquals("ביום שני [2026-10-12 או 2026-10-19] בערב", Chats.annotateDates("ביום שני בערב", monday))
     }
 
     @Test

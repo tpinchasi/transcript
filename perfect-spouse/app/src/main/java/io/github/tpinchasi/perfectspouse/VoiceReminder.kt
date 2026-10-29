@@ -188,7 +188,7 @@ object VoiceReminder {
  - משימה: משהו שאני צריך לעשות — להתקשר, לקנות, לשלוח, לשלם, להזמין, לקבוע, להביא, לסדר, להחזיר, לבדוק, להזכיר למישהו. גם כשנאמרה שעה להזכיר בה, או עד מתי, זו משימה.
  - "לקבוע תור לרופא" — משימה; "יש לי תור לרופא ביום שלישי" — אירוע. "לקנות מתנה ליום ההולדת של דנה" — משימה; "יום ההולדת של דנה בשישי" — אירוע. בספק — משימה.
 מה: מה אני צריך לעשות, או מה האירוע, בקצרה וכמו שנאמר (למשל "להתקשר לרופא", "להגיד לדנה ש…", "אסיפת הורים"), בלי המועד.
-מתי: YYYY-MM-DD HH:MM; או YYYY-MM-DD אם נאמר יום בלי שעה; או 0 אם לא נאמר מתי — לא השעה של עכשיו. ליד מילים כמו "מחר", "ביום שלישי" או "בעוד שעה" כתוב בסוגריים מרובעים המועד שלהן — העתק אותו משם. שעה בלי "בבוקר" או "בערב" — לפי ההיגיון: "מחר בשמונה" הוא 08:00, ו"היום בשמונה" כשהשעה כבר אחרי שמונה בבוקר הוא 20:00.
+מתי: YYYY-MM-DD HH:MM; או YYYY-MM-DD אם נאמר יום בלי שעה; או 0 אם לא נאמר מתי — לא השעה של עכשיו. ליד מילים כמו "מחר", "ביום שלישי" או "בעוד שעה" כתוב בסוגריים מרובעים המועד שלהן — העתק אותו משם; כשכתובים שם שני תאריכים, המילה יכולה להתכוון לשניהם — בחר את זה שמתאים למה שנאמר. שעה בלי "בבוקר" או "בערב" — לפי ההיגיון: "מחר בשמונה" הוא 08:00, ו"היום בשמונה" כשהשעה כבר אחרי שמונה בבוקר הוא 20:00.
 מי: השם, כפי שהוא ברשימת האנשים שלי, של מי שהתזכורת עליו או בשבילו; או 0 אם אף אחד מהרשימה.
 
 לדוגמה, ל"תזכיר לי מחר בשמונה [$tomorrow] לקנות לחם":
@@ -301,7 +301,14 @@ object VoiceReminder {
             )?.trim()?.trim('"', '״', ' ')
         val what = field("מה", 0)?.takeIf { it.isNotBlank() && !Chats.isNothing(it) } ?: heard
         val whenText = field("מתי", 1).orEmpty()
-        val m = DUE.find(whenText)
+        // Both days of a day's name said on that day (Chats.annotateDates), as Chats.settle settles
+        // them: that day only if it's still ahead and what was said speaks of the day itself.
+        val both = DUE.findAll(whenText).toList().takeIf { it.size == 2 && whenText.substring(it[0].range.last + 1, it[1].range.first).trim() == "או" }
+        val m = both?.let { two ->
+            val hour = two[0].groupValues[2].takeIf { it.isNotEmpty() }?.let { runCatching { LocalTime.parse(it.padStart(5, '0')) }.getOrNull() }
+            val passed = hour != null && LocalDate.parse(two[0].groupValues[1]) == now.toLocalDate() && hour.isBefore(now.toLocalTime())
+            if (!passed && Chats.saysToday(heard)) two[0] else two[1]
+        } ?: DUE.find(whenText)
         val date = m?.let { runCatching { LocalDate.parse(it.groupValues[1]) }.getOrNull() }
         val time = m?.groupValues?.get(2)?.takeIf { it.isNotEmpty() }?.let { runCatching { LocalTime.parse(it.padStart(5, '0')) }.getOrNull() }
         // "כל יום ראשון בשמונה": from the words, not the model (Repeat.parse).

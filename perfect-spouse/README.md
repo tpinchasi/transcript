@@ -1780,7 +1780,7 @@ Misheard, from the sentences each task came from:
 And a task with a day but no hour isn't late until the day is over, and
 shows the day alone ("היום", not "היום ב-9:00").
 
-## The messages' tasks too: whose, and when (0.9.28)
+## The messages' tasks too: whose, and when (0.9.28–0.9.29)
 
 Two of the S25's on 28.10.2026: a parent's question to the class's group
 ("מישהו יודע במקרה … מהיכן הם אמורים להביא את חלקי המדידה???") became
@@ -1796,7 +1796,17 @@ tasks get their messages (Chats.withSources), as CallTasks does for calls:
   day of an event of these messages or a saved one; otherwise none. A
   call's tasks keep the day of a saved event too.
 
-And "היום יום רביעי" is today (`Chats.DATE_WORDS`), not the next Wednesday.
+**A day's name said on that very day** (0.9.29) may mean it or the same day
+a week on: "היום יום רביעי" is today, "נתראה ביום רביעי" most likely next
+week. Until then, a weekday always became the next one, and the model
+copied it: the ultrasound. Now both are given ("יום רביעי [2026-10-28 או
+2026-11-04]", `Chats.annotateDates`), and the prompts say to pick the one
+that fits what was said; on the Mac the model did, from the whole
+conversation, in 3 of 4 cases (12 of 12 runs). Left with both, the item
+is settled by how people speak (`Chats.settle`): on the day itself they
+say "היום", "הערב", "הבוקר", so that day only if its hour hadn't passed
+when it was said and what it came from speaks of the day itself; else the
+week after. The voice button does the same.
 
 ## Everything from everyone (0.9.27)
 

@@ -61,9 +61,12 @@ object MessageTasks {
     fun check(context: Context, s: Summarizer, items: List<ParsedTask>, chat: Chat, saved: List<ChatTask>, owner: String, day: LocalDate, zone: ZoneId = ZoneId.systemDefault()): List<ParsedTask> {
         if (items.isEmpty()) return items
         val notes = mutableListOf<String>()
-        val whose = if (!chat.group) items else {
+        // A day's name said on that day, left by the model with both days.
+        val saidAt = chat.messages.lastOrNull()?.time ?: System.currentTimeMillis()
+        val settled = items.map { t -> Chats.settle(t, saidAt, t.sources.map { split(it).second }) }
+        val whose = if (!chat.group) settled else {
             val a = Misheard.asker(s)
-            items.map { t ->
+            settled.map { t ->
                 try {
                     doer(a, t, chat.name, owner)?.let { who -> notes += "«${t.what}»: ${who}'s, not the user's"; t.copy(who = who) } ?: t
                 } catch (e: CancellationException) {

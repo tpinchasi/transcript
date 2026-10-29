@@ -66,11 +66,16 @@ object CallTasks {
         return if (OWNER in r) "אני" else null
     }
 
-    fun check(context: Context, s: Summarizer, items: List<ParsedTask>, said: List<Misheard.Said>, day: LocalDate, where: String, saved: List<ChatTask> = emptyList()): List<ParsedTask> {
+    fun check(
+        context: Context, s: Summarizer, items: List<ParsedTask>, said: List<Misheard.Said>, day: LocalDate, where: String,
+        saved: List<ChatTask> = emptyList(), saidAt: Long = System.currentTimeMillis(),
+    ): List<ParsedTask> {
         if (items.isEmpty() || said.isEmpty()) return items
         val a = Misheard.asker(s)
         val notes = mutableListOf<String>()
-        val whose = items.map { t ->
+        // A day's name said on that day, left by the model with both days.
+        val settled = items.map { t -> Chats.settle(t, saidAt, Misheard.traced(t.what, said).first.map { it.turn }) }
+        val whose = settled.map { t ->
             try {
                 doer(a, t, said)?.let { me -> notes += "«${t.who}: ${t.what}»: asked of the user — mine"; t.copy(who = me) } ?: t
             } catch (e: CancellationException) {

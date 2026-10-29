@@ -981,6 +981,7 @@ class TranscribeService : Service() {
             val sentences = Misheard.sentences(transcript, MyVoice.load(this).name)
             val parsed = CallTasks.check(
                 this, s, Misheard.items(this, s, said, sentences, recording.fileName), sentences, recording.time.toLocalDate(), recording.fileName, open,
+                recording.time.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
             )
             // A cancellation only if the call says one.
             val words = transcript.segments.joinToString(" ") { it.text }

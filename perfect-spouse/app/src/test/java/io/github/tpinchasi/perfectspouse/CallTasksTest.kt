@@ -65,11 +65,13 @@ class CallTasksTest {
     }
 
     @Test
-    fun todayIsWednesdayIsToday() {
-        // Said on Wednesday 28.10: today, not the 4th.
+    fun aDaysNameOnThatDayMayBeEither() {
+        // Said on Wednesday 28.10, "יום רביעי" may be today or the 4th: both, for the model to pick.
         val wed = LocalDate.of(2026, 10, 28)
-        assertEquals("היום יום רביעי [2026-10-28]", Chats.annotateDates("היום יום רביעי", wed))
-        assertEquals("נתראה ביום רביעי [2026-11-04]", Chats.annotateDates("נתראה ביום רביעי", wed))
+        assertEquals("היום [2026-10-28] יום רביעי [2026-10-28 או 2026-11-04]", Chats.annotateDates("היום יום רביעי", wed))
+        assertEquals("נתראה ביום רביעי [2026-10-28 או 2026-11-04]", Chats.annotateDates("נתראה ביום רביעי", wed))
+        // Any other day: the next one only.
+        assertEquals("נתראה ביום רביעי [2026-10-28]", Chats.annotateDates("נתראה ביום רביעי", LocalDate.of(2026, 10, 26)))
     }
 
     @Test
@@ -90,5 +92,25 @@ class CallTasksTest {
         assertEquals(dated, MessageTasks.undated(listOf(dated), day, emptySet(), zone).single())
         // For a saved event of that day: kept.
         assertEquals(q, MessageTasks.undated(listOf(q), day, setOf(day), zone).single())
+    }
+
+    @Test
+    fun bothDaysLeftAreSettledByHowPeopleSpeak() {
+        val wed = LocalDate.of(2026, 10, 28)
+        val next = wed.plusDays(7)
+        val reply = "**אירועים:**\n- מסיבה של דנה | $wed או $next | להביא משהו מתוק"
+        val e = Chats.parseTasks(reply, zone).second.single()
+        assertEquals(at(wed), e.due)
+        assertEquals(at(next), e.other)
+        val noon = wed.atTime(13, 0).atZone(zone).toInstant().toEpochMilli()
+        // Its name alone, on that day: the week after.
+        assertEquals(at(next), Chats.settle(e, noon, listOf("נתראה ביום רביעי במסיבה של דנה")).due)
+        // The day itself spoken of: that day.
+        assertEquals(at(wed), Chats.settle(e, noon, listOf("תזכורת: היום יום רביעי, יש מסיבה")).due)
+        // An hour already past when it was said: the week after, whatever was said.
+        val dentist = e.copy(due = at(wed, 8), other = at(next, 8), timed = true)
+        assertEquals(at(next, 8), Chats.settle(dentist, wed.atTime(20, 0).atZone(zone).toInstant().toEpochMilli(), listOf("היום יש לי תור")).due)
+        // The marks are the model's, not the reader's.
+        assertEquals("נתראה ביום רביעי", Chats.parseTasks("נתראה ביום רביעי [$wed או $next]", zone).first)
     }
 }

@@ -155,6 +155,9 @@ data class ParsedTask(
     val why: String? = null,
     /** The messages it came from (Chats.withSources), as ChatTask.sources. */
     val sources: List<String> = emptyList(),
+    /** The same day a week on, when the model left both ("2026-10-28 או 2026-11-04": a day's
+     *  name said on that day, Chats.annotateDates); `due` is the first. Settled by Chats.settle. */
+    val other: Long? = null,
 )
 
 /** A reminder or event already saved that new messages cancel, or move to
@@ -1197,9 +1200,6 @@ object Chats {
         Regex("""(?<!\p{L})[ובל]?מחרתיים(?!\p{L})""") to { d, _ -> d.plusDays(2) },
         Regex("""(?<!\p{L})[ובל]?מחר(?!\p{L})""") to { d, _ -> d.plusDays(1) },
         Regex("""(?<!\p{L})ו?היום(?!\p{L})""") to { d, _ -> d },
-        // "היום יום רביעי": today, not the next one (said on a Wednesday, it became the Wednesday
-        // after, 29.10.2026); longer than "היום" and than "יום רביעי", it wins over both.
-        Regex("""(?<!\p{L})ו?היום\s+(?:זה\s+)?(?:יום\s+)?(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)(?!\p{L})""") to { d, _ -> d },
         Regex("""(?<!\p{L})[ובלמה]?יום\s+(ראשון|שני|שלישי|רביעי|חמישי|שישי)(?!\p{L})$NO_DATE_AFTER""") to { d, m ->
             next(d, DayOfWeek.SUNDAY.plus(HE_WEEKDAYS.indexOf(m.groupValues[1]).toLong()))
         },
@@ -1290,9 +1290,43 @@ object Chats {
             // not the next one: on 13.10 that Sunday became the 18th.
             .filterNot { (r, _) -> r !in explicit && explicit.any { e -> e.last < r.first && text.substring(e.last + 1, r.first).matches(Regex("""[\s,()\-–]{0,4}""")) } }
         val out = StringBuilder(text)
-        for ((r, d) in kept.asReversed()) out.insert(r.last + 1, " [$d]")
+        for ((r, d) in kept.asReversed()) out.insert(r.last + 1, " [${both(text.substring(r), day, d)}]")
         return out.toString()
     }
+
+    private val WEEKDAY_WORD = Regex("""יום\s+(?:ראשון|שני|שלישי|רביעי|חמישי|שישי)|יום\s+[אבגדהו]['׳]|שבת""")
+
+    /**
+     * A day's name on that very day may mean it or the same day a week on:
+     * "היום יום רביעי" is today, "נתראה ביום רביעי" most likely next week.
+     * Which, only what was said tells, so both are given, and the model picks
+     * (the prompts say to). Said on a Wednesday, "היום יום רביעי" had become
+     * the Wednesday after, and an ultrasound that day an event then (28.10.2026).
+     */
+    private fun both(word: String, day: LocalDate, d: LocalDate): String =
+        if (d == day.plusDays(7) && WEEKDAY_WORD.containsMatchIn(word)) "$day או $d" else "$d"
+
+    /** Words for the day itself, as people say it on that day. */
+    private val TODAY_WORDS = Regex("""(?<!\p{L})(?:ו?היום|הערב|הבוקר|הצהריים|הלילה|עכשיו|עוד מעט)(?!\p{L})""")
+
+    /**
+     * An item the model left with both days (`other`): settled by how people
+     * speak. On the day itself they say "היום", "הערב"; its name alone means
+     * the week after. So: the later day if the earlier one's hour had passed
+     * when it was said (`saidAt`); else that day if what it came from
+     * (`texts`: its messages or sentences) speaks of the day itself; else the
+     * later. On the Mac, the summary model settled most itself from the whole
+     * conversation, and left "נתראה ביום רביעי" (said on a Wednesday) open.
+     */
+    fun settle(t: ParsedTask, saidAt: Long, texts: List<String>): ParsedTask {
+        val other = t.other ?: return t
+        val first = t.due ?: return t.copy(other = null)
+        val later = (t.timed && first < saidAt) || texts.none(::saysToday)
+        return t.copy(due = if (later) other else first, other = null)
+    }
+
+    /** Whether `text` speaks of the day itself ("היום", "הערב", "הבוקר"…). */
+    fun saysToday(text: String) = TODAY_WORDS.containsMatchIn(text)
 
     /** Of a document read as text, this much goes into a summary (Documents.condense). */
     private const val DOCUMENT_CHARS = 4000
@@ -1551,7 +1585,7 @@ object Chats {
             heading(lines[it], HEADINGS) || heading(lines[it], EVENT_HEADINGS) || heading(lines[it], NOTE_HEADINGS) || heading(lines[it], CHANGE_HEADINGS)
         }
         // The dates annotateDates added are for the model, not the reader.
-        val annotation = Regex(""" ?[\[(]\d{4}-\d{2}-\d{2}[\])]""")
+        val annotation = Regex(""" ?[\[(]\d{4}-\d{2}-\d{2}(?: או \d{4}-\d{2}-\d{2})?[\])]""")
         if (starts.isEmpty()) return reply.replace(annotation, "").trim() to emptyList()
         val summary = lines.take(starts.first()).joinToString("\n").replace(annotation, "").trim()
         val tasks = starts.filter { !heading(lines[it], NOTE_HEADINGS) && !heading(lines[it], CHANGE_HEADINGS) }.flatMap { start ->
@@ -1567,7 +1601,11 @@ object Chats {
                     val asked = pick(DUE.findAll(raw.substringAfter("|", ""))) ?: pick(DUE.findAll(what))
                     val m = asked ?: pick(DUE.findAll(annotate(raw, LocalDate.now(zone), EXPLICIT_DATES)))
                     val time = timeOf(m?.groupValues?.get(2)?.ifEmpty { if (asked == null) TIME.find(raw)?.value.orEmpty() else "" }.orEmpty())
-                    val due = m?.let { due(it.groupValues[1], time, zone) }
+                    // Both days of a day's name said on that day, left for us to settle (settle).
+                    val whenField = raw.split('|').getOrNull(1).orEmpty()
+                    val two = DUE.findAll(whenField).toList().takeIf { it.size == 2 && whenField.substring(it[0].range.last + 1, it[1].range.first).trim() == "או" }
+                    val due = (two?.first() ?: m)?.let { due(it.groupValues[1], time, zone) }
+                    val other = two?.last()?.let { due(it.groupValues[1], time, zone) }
                     val timed = m != null && time.isNotEmpty()
                     val line = what.replace(DUE, "").replace(NO_DUE, "").trim().trimEnd('|', ' ', ',', '.')
                     val who = line.substringBefore(":", "").trim()
@@ -1581,9 +1619,9 @@ object Chats {
                     val firstTimed = timed || hour != null
                     val why = whyOf(raw)
                     when {
-                        event -> ParsedTask("", line, due, timed, event = true, why = why)
-                        who.isNotEmpty() && who.length <= 30 -> ParsedTask(everyone(who), line.substringAfter(":").trim(), first, firstTimed, repeat = repeat, why = why)
-                        else -> ParsedTask("", line, first, firstTimed, repeat = repeat, why = why)
+                        event -> ParsedTask("", line, due, timed, event = true, why = why, other = other)
+                        who.isNotEmpty() && who.length <= 30 -> ParsedTask(everyone(who), line.substringAfter(":").trim(), first, firstTimed, repeat = repeat, why = why, other = other.takeIf { first == due })
+                        else -> ParsedTask("", line, first, firstTimed, repeat = repeat, why = why, other = other.takeIf { first == due })
                     }
                 }
                 .filter { it.what.isNotEmpty() && !isNothing(it.what) }
