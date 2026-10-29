@@ -292,14 +292,10 @@ class ListenService : Service() {
                 var sq = 0.0
                 for (i in at until at + Listen.FRAME) sq += ring[i].toDouble() * ring[i]
                 val rms = sqrt(sq / Listen.FRAME)
-                if (rms >= GATE) hang = HANG else if (hang > 0) hang--
-                if (rms < GATE && hang == 0) continue
-                val from = maxOf(lastFed + 1, index - PRE + 1)
-                if (from > lastFed + 1) h.restart()
-                for (j in from..index) {
-                    val sentence = h.feed(ring, ((j % RING) * Listen.FRAME).toInt(), j) ?: continue
-                    if (sentence.lastFrame == sent) continue  // caught again, late: handled already
-                    if (!sentence.spotted && !Listen.addressed(sentence.text, heardFor)) continue
+                /** A sentence heard: to VoiceRequests if it opens with the name (or the spotter caught it), with its sound. */
+                fun take(sentence: Listen.Hearing.Sentence) {
+                    if (sentence.lastFrame == sent) return  // caught again, late: handled already
+                    if (!sentence.spotted && !Listen.addressed(sentence.text, heardFor)) return
                     sent = sentence.lastFrame
                     val first = maxOf(sentence.firstFrame, sentence.lastFrame - MAX_FRAMES + 1, index - RING + 1)
                     val audio = ShortArray(((sentence.lastFrame - first + 1) * Listen.FRAME).toInt())
@@ -308,6 +304,15 @@ class ListenService : Service() {
                     }
                     requests.execute { heard(sentence, audio) }
                 }
+                if (rms >= GATE) hang = HANG else if (hang > 0) hang--
+                if (rms < GATE && hang == 0) {
+                    // The sound stopped: what was said is finished now, not dropped by the next sound.
+                    if (lastFed == index - 1) h.finish(lastFed).forEach(::take)
+                    continue
+                }
+                val from = maxOf(lastFed + 1, index - PRE + 1)
+                if (from > lastFed + 1) h.restart()
+                for (j in from..index) h.feed(ring, ((j % RING) * Listen.FRAME).toInt(), j)?.let(::take)
                 lastFed = index
             }
         } catch (e: InterruptedException) {

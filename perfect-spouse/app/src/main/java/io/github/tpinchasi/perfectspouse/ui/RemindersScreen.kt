@@ -526,13 +526,22 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 t.why?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 if (t.sources.isNotEmpty()) {
-                    Text(if (t.source.startsWith("call:")) "מהשיחה:" else "מההודעות:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // Said out loud at home (VoiceRequests): not from messages, and no messages to go to.
+                    val label = when {
+                        t.source.startsWith("call:") -> "מהשיחה:"
+                        t.source == Reminders.VOICE -> "נאמר בקול:"
+                        else -> "מההודעות:"
+                    }
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     t.sources.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { whyOpen = false; openSource() }) { Text(if (t.source.startsWith("call:")) "לשיחה" else "לכל ההודעות") } },
-        dismissButton = { TextButton(onClick = { whyOpen = false }) { Text("סגירה") } },
+        confirmButton = {
+            if (t.source == Reminders.VOICE) TextButton(onClick = { whyOpen = false }) { Text("סגירה") }
+            else TextButton(onClick = { whyOpen = false; openSource() }) { Text(if (t.source.startsWith("call:")) "לשיחה" else "לכל ההודעות") }
+        },
+        dismissButton = { if (t.source != Reminders.VOICE) TextButton(onClick = { whyOpen = false }) { Text("סגירה") } },
     )
     if (picking) {
         DueTimePicker(t.at ?: t.due, onDismiss = { picking = false }) { at ->

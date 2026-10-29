@@ -206,8 +206,34 @@ object Listen {
          * nothing said since).
          */
         fun feed(samples: ShortArray, offset: Int, index: Long): Sentence? {
-            if (first < 0) first = index
             for (i in 0 until FRAME) f[i] = samples[offset + i] / 32768f
+            return step(index)
+        }
+
+        /**
+         * The sound stopped (the gate shut): the sentence said is finished, quiet
+         * fed after it for its end to come ([FLUSH] frames: the model's last
+         * chunk, and the spotter's), else what was written so far; then the
+         * streams start afresh. Until then (30.10.2026, the emulator), a sentence
+         * whose end came after the gate shut was dropped with the next sound.
+         */
+        fun finish(index: Long): List<Sentence> {
+            val out = mutableListOf<Sentence>()
+            java.util.Arrays.fill(f, 0f)
+            repeat(FLUSH) { step(index)?.let { out += it } }
+            if (first >= 0) {
+                writing.inputFinished()
+                while (recognizer.isReady(writing)) recognizer.decode(writing)
+                val text = recognizer.getResult(writing).text.trim()
+                if (text.isNotEmpty() || spotted) out += Sentence(text, spotted, first, index)
+            }
+            restart()
+            return out
+        }
+
+        /** The frame in `f`, as frame `index`. */
+        private fun step(index: Long): Sentence? {
+            if (first < 0) first = index
             var late: Sentence? = null
             spotting.acceptWaveform(f, 16000)
             while (spotter.isReady(spotting)) {
@@ -251,4 +277,6 @@ object Listen {
     const val FRAME = 1280
     /** How late the spotter may catch a sentence's greeting and name, in frames (2 s: the transcription's 1.28-s chunks). */
     const val LATE = 25
+    /** Quiet fed when the sound stops, for the sentence's end to come (1.6 s: more than a chunk). */
+    const val FLUSH = 20
 }
