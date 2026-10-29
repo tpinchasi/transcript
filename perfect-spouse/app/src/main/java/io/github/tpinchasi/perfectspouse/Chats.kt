@@ -709,13 +709,13 @@ object Chats {
     fun via(chat: Chat?, t: ChatTask): String {
         if (t.source.startsWith("call:")) return "בשיחה"
         if (t.source == Reminders.MANUAL) return ""
+        if (t.source == Reminders.VOICE) return "בקול"
         if (chat == null) return "בהודעות"
         val those = chat.messages.filter { it.time in t.from..t.to }
         if (those.isNotEmpty() && those.all { it.email }) return "במייל"
         val sms = chat.service && those.none { it.email } || those.isNotEmpty() && those.all { it.sms }
         val mixed = !sms && those.any { it.sms || it.email }
         return when {
-        if (t.source == Reminders.VOICE) return "בקול"
             sms -> "ב-SMS"
             mixed -> "בהודעות"
             else -> "בוואטסאפ"
@@ -1980,12 +1980,6 @@ object Chats {
         return task
     }
 
-    /** Makes a reminder repeat (`rule`), or not (null); a suggestion from the
-     *  messages is answered either way. One without a time gets its first. */
-    fun setRepeat(context: Context, name: String, task: ChatTask, rule: Repeat?) {
-        val now = System.currentTimeMillis()
-        var before = emptyList<ChatTask>()
-        val after = update(context, name) { chat ->
     /** A task asked of the user out loud by `name` (VoiceRequests): theirs to do, on `name`'s
      *  page, with what was said (`said`, "who: what") as its source; returns it. */
     fun addVoiceTask(context: Context, name: String, what: String, due: Long?, timed: Boolean, said: String): ChatTask {
@@ -2000,6 +1994,12 @@ object Chats {
         return task
     }
 
+    /** Makes a reminder repeat (`rule`), or not (null); a suggestion from the
+     *  messages is answered either way. One without a time gets its first. */
+    fun setRepeat(context: Context, name: String, task: ChatTask, rule: Repeat?) {
+        val now = System.currentTimeMillis()
+        var before = emptyList<ChatTask>()
+        val after = update(context, name) { chat ->
             before = chat.tasks
             chat.copy(tasks = chat.tasks.map {
                 when {
