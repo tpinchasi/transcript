@@ -89,6 +89,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_ASK = "ask"
         /** Open the fix-it screen for this Health.Item. */
         const val EXTRA_FIX = "fix"
+        /** Open Settings (the listening notification). */
+        const val EXTRA_SETTINGS = "settings"
         /** Record a voice reminder (VoiceReminderWidget). */
         const val EXTRA_VOICE_REMINDER = "voice_reminder"
 
@@ -156,6 +158,8 @@ class MainActivity : ComponentActivity() {
         // A call that came out shorter than it was, and wasn't repaired yet (before 0.9.23, or missed): repaired now.
         val app = applicationContext
         Thread({ runCatching { CutCalls.repairRecent(app) } }, "repair").start()
+        // Listening for requests out loud, if it's on: only the app on screen may start it (after a restart, an update).
+        ListenService.start(this)
     }
 
     private fun handle(intent: Intent?) {
@@ -224,6 +228,7 @@ private fun App(pending: MutableState<Intent?>) {
                 nav.call(recording.fileName)
             }
             intent.getBooleanExtra(MainActivity.EXTRA_TRANSCRIBE_PENDING, false) -> nav.home(Tab.SOON)
+            intent.getBooleanExtra(MainActivity.EXTRA_SETTINGS, false) -> nav.settings()
             intent.getBooleanExtra(MainActivity.EXTRA_WORK, false) -> {
                 nav.home(Tab.SOON)
                 nav.work()

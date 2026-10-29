@@ -18,3 +18,9 @@
 # that goes into the bundle; line numbers kept for them.
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# sherpa-onnx's Kotlin API (Listen: its keyword spotter and streaming
+# recognizer): its native code makes the result objects and reads the config
+# objects' fields by name (KeywordSpotterResult's constructor, 30.10.2026:
+# NoSuchMethodError once shrunk), so none of it is renamed or stripped.
+-keep class com.k2fsa.sherpa.onnx.** { *; }

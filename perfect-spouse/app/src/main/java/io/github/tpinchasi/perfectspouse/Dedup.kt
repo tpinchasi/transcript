@@ -144,6 +144,7 @@ object Dedup {
         fun source(sources: List<String>, fallback: String) = (sources.firstOrNull() ?: fallback).let { if (it.length > SOURCE_CHARS) it.take(SOURCE_CHARS).trimEnd() + "…" else it }
         val from = when {
             o.task.source == Reminders.MANUAL -> "הוספתי בעצמי"
+            o.task.source == Reminders.VOICE -> "${o.person} ביקש/ה בקול"
             o.task.source.startsWith("call:") -> "שיחה עם ${o.person}"
             else -> "הודעות עם ${o.person}"
         }
@@ -196,6 +197,7 @@ object Dedup {
         val lines = old.mapIndexed { i, (person, t) ->
             val from = when {
                 t.source == Reminders.MANUAL -> "הוספתי בעצמי"
+                t.source == Reminders.VOICE -> "$person ביקש/ה בקול"
                 t.source.startsWith("call:") -> "שיחה עם $person"
                 else -> "הודעות עם $person"
             }

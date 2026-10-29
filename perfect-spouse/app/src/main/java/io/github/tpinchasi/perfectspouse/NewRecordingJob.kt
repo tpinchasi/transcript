@@ -144,5 +144,7 @@ class BootReceiver : BroadcastReceiver() {
         if (Sharing.groups(context).isNotEmpty()) SharingJob.schedule(context)
         WhatsAppLink.start(context)
         if (Models.wanted(context)) runCatching { Models.ensureDownloads(context) }
+        // Listening for requests can't start by itself after a restart or an update: ask to open the app.
+        ListenService.notifyStopped(context)
     }
 }

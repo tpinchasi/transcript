@@ -55,6 +55,11 @@ data class Settings(
     /** A heads-up this many minutes before a task whose time was said, besides
      *  the one at its time; 0, none (asked for, 19.10.2026: 15 by default). */
     val taskLeadMinutes: Int = 15,
+    /** Requests said out loud become tasks (ListenService, VoiceRequests): the microphone listens. */
+    val listen: Boolean = false,
+    /** Listening only between these, in minutes from midnight (-1: always); `listenFrom` > `listenTo`: overnight. */
+    val listenFrom: Int = -1,
+    val listenTo: Int = -1,
 ) {
     /** Whether a service's messages (not followed) are read at all: by SMS or by email. */
     val serviceReminders: Boolean get() = smsReminders || emailReminders
@@ -147,6 +152,9 @@ data class Settings(
                 callMinutes = p.getInt("callMinutes", DEFAULT_CALL_MINUTES),
                 eventLeadMinutes = p.getInt("eventLead", 60),
                 taskLeadMinutes = p.getInt("taskLead", 15),
+                listen = p.getBoolean("listen", false),
+                listenFrom = p.getInt("listenFrom", -1),
+                listenTo = p.getInt("listenTo", -1),
             )
         }
 
@@ -167,6 +175,9 @@ data class Settings(
                 .putInt("callMinutes", s.callMinutes)
                 .putInt("eventLead", s.eventLeadMinutes)
                 .putInt("taskLead", s.taskLeadMinutes)
+                .putBoolean("listen", s.listen)
+                .putInt("listenFrom", s.listenFrom)
+                .putInt("listenTo", s.listenTo)
                 .apply()
         }
 

@@ -74,7 +74,8 @@ object Models {
     /** What to download: all of them, but the speech model when it's built in
      *  (the full flavor, deploy.sh). An install of a version that had it in
      *  its bundle loses it with the update and downloads it, once. */
-    private fun downloads(context: Context): List<ModelInfo> = if (builtIn(context)) all - speechModel else all
+    private fun downloads(context: Context): List<ModelInfo> =
+        (if (builtIn(context)) all - speechModel else all) + if (Settings.load(context).listen) Listen.files else emptyList()
 
     private fun builtIn(context: Context) = context.assets.list("models")?.any { it.endsWith(".bin") } == true
 

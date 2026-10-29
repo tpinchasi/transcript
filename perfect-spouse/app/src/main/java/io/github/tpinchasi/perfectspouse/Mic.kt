@@ -20,6 +20,10 @@ import kotlin.math.sqrt
 object Mic {
     private const val TAG = "Mic"
 
+    /** Recording now: ListenService lets go of the microphone meanwhile. */
+    @Volatile var busy = false
+        private set
+
     /** Records into `pcm` (16kHz) for up to `maxSeconds`, or until
      *  `shouldStop`; `onProgress` gets the seconds so far and the level (0..1).
      *  `source`: VOICE_COMMUNICATION, processed as calls are (a voice sample
@@ -46,6 +50,7 @@ object Mic {
         val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .build()
+        busy = true
         audio.requestAudioFocus(focus)
         val headset = if (bluetooth && Build.VERSION.SDK_INT >= 31) runCatching { toBluetooth(audio) }.getOrNull() else null
         try {
@@ -77,6 +82,7 @@ object Mic {
         } finally {
             if (headset != null && Build.VERSION.SDK_INT >= 31) runCatching { audio.clearCommunicationDevice() }
             audio.abandonAudioFocusRequest(focus)
+            busy = false
         }
     }
 

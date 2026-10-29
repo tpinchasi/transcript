@@ -466,6 +466,42 @@ never ticked off stays where it is. "לבטל" puts it back.
   their hour 5 times of 6; a class's weekly book 2 of 3; a chat with
   nothing repeating, never.
 
+## Requests said aloud
+
+Turned on in Settings (״בקשות בקול״), the phone listens at home for a
+sentence that opens with the owner's name — ״היי תומר, אני צריכה שתוריד את
+הזבל״ — in the voice of someone they chose, and makes it their task, on that
+person's page, with a notification (״משימה חדשה: להוריד את הזבל · בקשה
+בקול״). ״תומר איפה אתה״, ״בוא לאכול״ or talk that names him make nothing.
+
+- **Listening** (`ListenService`, `Listen`): a microphone foreground service
+  (Android's notice and green dot), with a sound gate: ivrit.ai's Hebrew
+  streaming model (zipformer2-66m-streaming-he, 73MB, CC BY 4.0, downloaded
+  when it's turned on) runs only on sound, the 2.5 s before it replayed. Its
+  keyword spotter listens for a greeting and the name, its transcription for
+  the name within a sentence's first words; either wakes it. Paused outside
+  the hours chosen, during calls, while the app records, and with no voice
+  chosen. Android lets a background app open the microphone only from a
+  service started on screen: after a restart, a notification asks to open
+  the app.
+- **Whose voice** (`Voices`): each person chosen says ״היי <name>״ five times
+  and a sentence (Settings): each try is checked as the service would hear it,
+  and their voiceprint kept (the speaker model calls use). A sentence in
+  another voice is dropped, its words not kept.
+- **A request?** (`VoiceRequests`): Gemma, asked first only whether it's a
+  request (P(״כן״)), then what and when, as a voice reminder is read; a time
+  only if one was said.
+
+Tried on the S25 Ultra (29.10.2026, a test app, the owner's voice from across
+the room): English keyword models don't hear the Israeli ״היי תומר״ at all;
+the Hebrew model's spotter and transcription together caught it said
+naturally 7 of 10, ״שלום/אהלן תומר״ 5 of 5, with no false alarm on ״היי
+עומר״, ״הייתי אומר״, ״היי לידור״ or ״תומר״ alone; 0.57–0.67% of the battery
+an hour with the gate (the microphone most of it). Gemma on the Mac: 15 of
+15 sentences right (`VoiceRequestsMacTest`). On the emulator, the app itself
+on the same recording: the requests' voice recognized, every ״היי תומר״
+alone left, ״אז תומר, אתה יכול להביא את המפתחות…״ made a task.
+
 ## Finding a task or an event
 
 The magnifier on אירועים and משימות (`ui/SearchScreen.kt`, `Search.kt`). Typed

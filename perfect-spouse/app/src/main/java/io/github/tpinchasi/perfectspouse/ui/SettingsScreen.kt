@@ -143,6 +143,9 @@ fun SettingsScreen() {
                 }) { Text("למחוק את הקול שלי") }
             }
 
+            SectionTitle("בקשות בקול", Modifier.spot("settings:listen"))
+            VoiceRequestsSection(settings) { settings = it }
+
             SectionTitle("שיחות", Modifier.spot("settings:calls"))
             ListItem(
                 headlineContent = { Text("כמה מכל שיחה לתמלל") },

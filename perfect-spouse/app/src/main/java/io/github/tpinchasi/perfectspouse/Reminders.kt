@@ -158,6 +158,8 @@ object Reminders {
     }
 
     const val MANUAL = "manual"
+    /** Asked of the user out loud, at home (VoiceRequests). */
+    const val VOICE = "voice"
 
     /** The user's own reminders, about no one followed (VoiceReminder): kept
      *  as a chat of their own, not shown among the people. */

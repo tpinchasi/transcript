@@ -715,6 +715,7 @@ object Chats {
         val sms = chat.service && those.none { it.email } || those.isNotEmpty() && those.all { it.sms }
         val mixed = !sms && those.any { it.sms || it.email }
         return when {
+        if (t.source == Reminders.VOICE) return "בקול"
             sms -> "ב-SMS"
             mixed -> "בהודעות"
             else -> "בוואטסאפ"
@@ -1985,6 +1986,20 @@ object Chats {
         val now = System.currentTimeMillis()
         var before = emptyList<ChatTask>()
         val after = update(context, name) { chat ->
+    /** A task asked of the user out loud by `name` (VoiceRequests): theirs to do, on `name`'s
+     *  page, with what was said (`said`, "who: what") as its source; returns it. */
+    fun addVoiceTask(context: Context, name: String, what: String, due: Long?, timed: Boolean, said: String): ChatTask {
+        val now = System.currentTimeMillis()
+        val task = ChatTask("", what.trim(), now, now, due = due, id = now * 100, source = Reminders.VOICE, timed = timed && due != null, sources = listOf(said))
+        var before = emptyList<ChatTask>()
+        val after = update(context, name) { chat ->
+            before = chat.tasks
+            chat.copy(tasks = chat.tasks + task)
+        }.tasks
+        Reminders.sync(context, name, before, after)
+        return task
+    }
+
             before = chat.tasks
             chat.copy(tasks = chat.tasks.map {
                 when {
