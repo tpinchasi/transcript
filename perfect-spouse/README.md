@@ -1808,6 +1808,19 @@ say "היום", "הערב", "הבוקר", so that day only if its hour hadn't pa
 when it was said and what it came from speaks of the day itself; else the
 week after. The voice button does the same.
 
+## A sign-up list with no headings (0.9.30)
+
+A picnic's list in the class's group had no heading row: its first row
+was "פיתות חצי | עילם רויזמן". The app took that row for headings, found
+no word in it for names ("מי מביא", "שם"…) and no dates, so nothing to
+sign up in, and the list was never offered. Now a list is also told by
+its shape (`SignUps.shaped`): one column of things filled in almost every
+row, and beside it columns filled in some rows and empty in others, their
+filled cells like names (a few words, no digits). Its first row is a
+heading only if its thing reads as one ("פריט", "מה מביאים"). A phone list
+(digits) or a table with nothing empty isn't one. Read again within a day,
+the lists already there are offered.
+
 ## Everything from everyone (0.9.27)
 
 No "what to show" anywhere: "רק מה שביקשתי לדעת", "רק סיכומים" and "רק

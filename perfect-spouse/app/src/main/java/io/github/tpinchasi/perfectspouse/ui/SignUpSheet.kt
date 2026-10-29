@@ -333,7 +333,8 @@ fun SignUpSheet(chat: String, message: ChatMessage, replacing: ChatTask? = null,
                         if (!all && days.size > SHOWN) TextButton(onClick = { all = true }) { Text("עוד ${days.size - SHOWN}") }
                         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("מה לכתוב") })
                         picked?.let {
-                            SmallNote("נכתוב ״${text.trim()}״ בעמודה ״${it.heading}״, בשורה של ״${it.label}״ — רק אם האפשרות עדיין קיימת.")
+                            // A list with no headings (SignUps.shaped): its row alone.
+                            SmallNote("נכתוב ״${text.trim()}״ " + (if (it.heading.isBlank()) "" else "בעמודה ״${it.heading}״, ") + "בשורה של ״${it.label}״ — רק אם האפשרות עדיין קיימת.")
                         }
                     }
                     problem?.let { Pending(it, error = true) }

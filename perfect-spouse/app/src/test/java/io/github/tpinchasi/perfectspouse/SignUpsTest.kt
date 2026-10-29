@@ -191,4 +191,44 @@ class SignUpsTest {
         assertTrue(g.isMerged(7, 2))
         assertFalse(g.isMerged(7, 0))
     }
+
+    /** A picnic's list with no heading row (the class's group, 29.10.2026): told by its shape. */
+    @Test
+    fun aListWithNoHeadings() {
+        val g = grid(
+            listOf("פיתות חצי", "עילם רויזמן"),
+            listOf("פיתות חצי", "תום"),
+            listOf("חצי קילו חומוס", "גולי"),
+            listOf("סלט", "אייל"),
+            listOf("ירקות חתוכים", ""),
+            listOf("גבינות", ""),
+            listOf("חמוצים", "שי צפנת"),
+            listOf("גחנון", "זוהר"),
+            listOf("בורקסים", ""),
+            listOf("ביצים קשות", ""),
+            listOf("פירות חתוכים", ""),
+        )
+        val found = SignUps.find(listOf(g), today, listOf("זוהר"), "פינחסי")
+        assertEquals(listOf("ירקות חתוכים", "גבינות", "בורקסים", "ביצים קשות", "פירות חתוכים"), SignUps.rows(found).map { it.label })
+        assertEquals(listOf("זוהר — גחנון"), found.mine)
+        assertEquals("", SignUps.rows(found).first().heading)
+    }
+
+    /** The same with a heading for its things, but none for names ("פריט | ילד"): the heading isn't a row. */
+    @Test
+    fun aListWithAHeadingForItsThingsOnly() {
+        val g = grid(listOf("פריט", "ילד"), listOf("עוגה", "נועה"), listOf("שתייה", ""), listOf("צלחות", "רון"), listOf("מפיות", ""))
+        val found = SignUps.find(listOf(g), today, emptyList())
+        assertEquals(listOf("שתייה", "מפיות"), SignUps.rows(found).map { it.label })
+        assertEquals("ילד", SignUps.rows(found).first().heading)
+    }
+
+    /** Not a list to sign up in: a phone list (digits), and a table with nothing empty. */
+    @Test
+    fun notEveryTableIsAList() {
+        val phones = grid(listOf("רון", "050-1234567"), listOf("תמר", "052-7654321"), listOf("גיל", ""), listOf("דנה", "054-1111111"))
+        assertTrue(SignUps.find(listOf(phones), today, emptyList()).free.isEmpty())
+        val full = grid(listOf("עוגה", "נועה"), listOf("שתייה", "רון"), listOf("צלחות", "גיל"), listOf("מפיות", "דנה"))
+        assertTrue(SignUps.find(listOf(full), today, emptyList()).free.isEmpty())
+    }
 }

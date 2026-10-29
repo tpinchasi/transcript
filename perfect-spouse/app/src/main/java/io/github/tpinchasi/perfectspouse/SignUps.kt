@@ -62,7 +62,48 @@ object SignUps {
     /** A row to sign up in: its number, its cells, and what it is: its date, or its words. */
     private class Row(val n: Int, val cells: Map<Int, String>, val label: String, val date: LocalDate?)
 
-    private fun layout(g: Documents.Grid, today: LocalDate): Layout? {
+    private fun layout(g: Documents.Grid, today: LocalDate): Layout? = headed(g, today) ?: shaped(g)
+
+    /** Words a list's heading for its things may be, not a first row of them ("פריט | ילד"). */
+    private val THINGS = Regex("""^(?:ה?פריט(?:ים)?|ה?מוצר(?:ים)?|מה|מה מביאים|מה להביא|רשימה|items?|what)\s*[:?]?$""", RegexOption.IGNORE_CASE)
+
+    /** A name, as written in a list: a few words, no digits. */
+    private fun nameLike(cell: String) = cell.trim().let { c -> c.length in 2..30 && c.split(Regex("""\s+""")).size <= 4 && c.none { it.isDigit() } }
+
+    /**
+     * A list with no heading for its names — and no dates: told by its shape
+     * (29.10.2026: a picnic's "פיתות חצי | עילם רויזמן" in its first row, no
+     * headings, and nothing found, so it was never offered). One column of
+     * things filled in almost every row, and beside it columns filled in some
+     * rows and empty in others, their filled cells like names. Its first row
+     * is a heading only if its thing reads as one ("פריט", "מה מביאים").
+     */
+    private fun shaped(g: Documents.Grid): Layout? {
+        val all = g.rows.filterValues { r -> r.values.any { it.isNotBlank() } }
+        if (all.size < 4) return null
+        val columns = all.values.flatMap { it.keys }.toSortedSet()
+        if (columns.size < 2) return null
+        fun filled(rows: Map<Int, Map<Int, String>>, c: Int) = rows.values.count { !it[c].isNullOrBlank() }
+        val key = columns.maxByOrNull { c -> filled(all, c) * 100 - c } ?: return null
+        val first = all.entries.first()
+        val heading = first.value[key]?.let { THINGS.matches(it.trim()) } == true
+        val rows = if (heading) all.filterKeys { it != first.key } else all
+        if (rows.size < 4 || filled(rows, key) * 10 < rows.size * 9) return null
+        val names = columns.filter { c ->
+            if (c == key) return@filter false
+            val cells = rows.values.mapNotNull { it[c]?.takeIf { v -> v.isNotBlank() } }
+            val empty = rows.values.count { !it[key].isNullOrBlank() && it[c].isNullOrBlank() }
+            cells.isNotEmpty() && empty > 0 && cells.count(::nameLike) * 10 >= cells.size * 8
+        }.associateWith { c -> if (heading) first.value[c].orEmpty() else "" }
+        if (names.isEmpty() || names.size > MAX_NAME_COLUMNS) return null
+        return Layout(names, rows.mapNotNull { (n, r) ->
+            val thing = r[key]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            Row(n, r, (listOf(thing) + r.filterKeys { it != key && it !in names }.values).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · "), null)
+        })
+    }
+
+    /** A tab whose headings say where names go, or a sheet of dates. */
+    private fun headed(g: Documents.Grid, today: LocalDate): Layout? {
         // Its headings: the first row with two cells or more.
         val (headingRow, headings) = g.rows.entries.firstOrNull { it.value.values.count { c -> c.isNotBlank() } >= 2 }?.toPair() ?: return null
         val below = g.rows.filterKeys { it > headingRow }
