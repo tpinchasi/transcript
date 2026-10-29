@@ -766,7 +766,11 @@ class TranscribeService : Service() {
         val tasks = if (profile.noReminders) emptyList() else kept
         // Each with the messages it came from; an event the same as one saved
         // on its day (anyone's) isn't made again (Dedup).
-        val checked = Dedup.run(this, s, name, Chats.withSources(tasks, messages, MyVoice.load(this).name), progress = { progress(it, 0.97f) }) {
+        val sourced = Chats.withSources(tasks, messages, MyVoice.load(this).name)
+        // Who's to do each, in a group, and whether a time was said for it (MessageTasks).
+        val day = java.time.Instant.ofEpochMilli(messages.last().time).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        val sure = MessageTasks.check(this, s, sourced, chat, open, MyVoice.load(this).name, day)
+        val checked = Dedup.run(this, s, name, sure, progress = { progress(it, 0.97f) }) {
             it.person == name && it.task.source == "" && it.task.from >= messages.first().time && it.task.to <= messages.last().time
         }
         Dedup.apply(this, checked.changed)
@@ -976,7 +980,7 @@ class TranscribeService : Service() {
             // then who's to do each, and whether a time was said for it (CallTasks).
             val sentences = Misheard.sentences(transcript, MyVoice.load(this).name)
             val parsed = CallTasks.check(
-                this, s, Misheard.items(this, s, said, sentences, recording.fileName), sentences, recording.time.toLocalDate(), recording.fileName,
+                this, s, Misheard.items(this, s, said, sentences, recording.fileName), sentences, recording.time.toLocalDate(), recording.fileName, open,
             )
             // A cancellation only if the call says one.
             val words = transcript.segments.joinToString(" ") { it.text }

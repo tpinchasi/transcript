@@ -20,8 +20,8 @@ import kotlin.coroutines.cancellation.CancellationException
  *   phone's owner?" (11 of 12 right on the Mac; a third person named keeps
  *   the summary's).
  * - When: kept if a sentence it came from has a day or an hour in it, or
- *   it's the day of an event of the same call (a cake for Friday's party);
- *   otherwise none.
+ *   it's the day of an event of the same call or one saved (a cake for
+ *   Friday's party); otherwise none.
  */
 object CallTasks {
     private const val TAG = "CallTasks"
@@ -40,8 +40,11 @@ object CallTasks {
         Chats.annotateDates(sentence, day) != sentence || HOUR.containsMatchIn(sentence)
 
     /** The tasks with no time said for them, undated (see the object). Events as they are. */
-    internal fun undated(items: List<ParsedTask>, said: List<Misheard.Said>, day: LocalDate, zone: ZoneId = ZoneId.systemDefault(), log: (String) -> Unit = {}): List<ParsedTask> {
-        val eventDays = items.filter { it.event }.mapNotNull { e -> e.due?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } }.toSet()
+    internal fun undated(
+        items: List<ParsedTask>, said: List<Misheard.Said>, day: LocalDate, zone: ZoneId = ZoneId.systemDefault(),
+        saved: Set<LocalDate> = emptySet(), log: (String) -> Unit = {},
+    ): List<ParsedTask> {
+        val eventDays = saved + items.filter { it.event }.mapNotNull { e -> e.due?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } }
         return items.map { t ->
             if (t.event || t.due == null) return@map t
             val (from, _) = Misheard.traced(t.what, said)
@@ -63,7 +66,7 @@ object CallTasks {
         return if (OWNER in r) "אני" else null
     }
 
-    fun check(context: Context, s: Summarizer, items: List<ParsedTask>, said: List<Misheard.Said>, day: LocalDate, where: String): List<ParsedTask> {
+    fun check(context: Context, s: Summarizer, items: List<ParsedTask>, said: List<Misheard.Said>, day: LocalDate, where: String, saved: List<ChatTask> = emptyList()): List<ParsedTask> {
         if (items.isEmpty() || said.isEmpty()) return items
         val a = Misheard.asker(s)
         val notes = mutableListOf<String>()
@@ -77,7 +80,9 @@ object CallTasks {
                 t
             }
         }
-        val out = undated(whose, said, day) { notes += it }
+        val zone = ZoneId.systemDefault()
+        val savedDays = saved.filter { it.event }.mapNotNull { e -> (e.at ?: e.due)?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } }.toSet()
+        val out = undated(whose, said, day, zone, savedDays) { notes += it }
         if (notes.isNotEmpty()) Trail.note(context, "a call's tasks ($where):\n" + notes.joinToString("\n") { "  $it" })
         return out
     }

@@ -1780,6 +1780,24 @@ Misheard, from the sentences each task came from:
 And a task with a day but no hour isn't late until the day is over, and
 shows the day alone ("היום", not "היום ב-9:00").
 
+## The messages' tasks too: whose, and when (0.9.28)
+
+Two of the S25's on 28.10.2026: a parent's question to the class's group
+("מישהו יודע במקרה … מהיכן הם אמורים להביא את חלקי המדידה???") became
+the user's task "לבדוק מה להביא לשיעורי בית", dated that day and late at
+once; and "היום יום רביעי" (said on a Wednesday: today) made an ultrasound
+that day an event on the Wednesday after. So `MessageTasks.kt`, after the
+tasks get their messages (Chats.withSources), as CallTasks does for calls:
+- **Who, in a group:** a task made the user's is asked about the message
+  it came from — "the phone's owner, whoever wrote it, or everyone?" (8 of
+  8 on the Mac; the owner named by name counts as the owner, after the
+  writer, whose name may have it: "עינת אמא של תומר").
+- **When:** kept if one of its messages says a day or an hour, or it's the
+  day of an event of these messages or a saved one; otherwise none. A
+  call's tasks keep the day of a saved event too.
+
+And "היום יום רביעי" is today (`Chats.DATE_WORDS`), not the next Wednesday.
+
 ## Everything from everyone (0.9.27)
 
 No "what to show" anywhere: "רק מה שביקשתי לדעת", "רק סיכומים" and "רק

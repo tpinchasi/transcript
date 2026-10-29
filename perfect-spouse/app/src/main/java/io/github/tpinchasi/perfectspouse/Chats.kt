@@ -1197,6 +1197,9 @@ object Chats {
         Regex("""(?<!\p{L})[ובל]?מחרתיים(?!\p{L})""") to { d, _ -> d.plusDays(2) },
         Regex("""(?<!\p{L})[ובל]?מחר(?!\p{L})""") to { d, _ -> d.plusDays(1) },
         Regex("""(?<!\p{L})ו?היום(?!\p{L})""") to { d, _ -> d },
+        // "היום יום רביעי": today, not the next one (said on a Wednesday, it became the Wednesday
+        // after, 29.10.2026); longer than "היום" and than "יום רביעי", it wins over both.
+        Regex("""(?<!\p{L})ו?היום\s+(?:זה\s+)?(?:יום\s+)?(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)(?!\p{L})""") to { d, _ -> d },
         Regex("""(?<!\p{L})[ובלמה]?יום\s+(ראשון|שני|שלישי|רביעי|חמישי|שישי)(?!\p{L})$NO_DATE_AFTER""") to { d, m ->
             next(d, DayOfWeek.SUNDAY.plus(HE_WEEKDAYS.indexOf(m.groupValues[1]).toLong()))
         },

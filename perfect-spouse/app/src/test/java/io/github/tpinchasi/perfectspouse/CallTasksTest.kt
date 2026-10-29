@@ -63,4 +63,32 @@ class CallTasksTest {
         // Mine already, or an event: not asked.
         assertNull(CallTasks.doer(Says("בעל הטלפון"), t.copy(who = "אני"), said))
     }
+
+    @Test
+    fun todayIsWednesdayIsToday() {
+        // Said on Wednesday 28.10: today, not the 4th.
+        val wed = LocalDate.of(2026, 10, 28)
+        assertEquals("היום יום רביעי [2026-10-28]", Chats.annotateDates("היום יום רביעי", wed))
+        assertEquals("נתראה ביום רביעי [2026-11-04]", Chats.annotateDates("נתראה ביום רביעי", wed))
+    }
+
+    @Test
+    fun aGroupQuestionToEveryoneIsntMine() {
+        val q = ParsedTask("אני", "לבדוק מה להביא לשיעורי בית", sources = listOf("עינת אמא של תומר (זוהר): מישהו יודע במקרה מהיכן להביא את חלקי המדידה???"))
+        assertEquals(Chats.EVERYONE, MessageTasks.doer(Says("כולם"), q, "כיתה ד3 הורים", "תומר"))
+        assertEquals("עינת אמא של תומר (זוהר)", MessageTasks.doer(Says("עינת אמא של תומר (זוהר)"), q, "כיתה ד3 הורים", "תומר"))
+        // The owner by name, or as "the phone's owner": as it is.
+        assertNull(MessageTasks.doer(Says("תומר"), q, "כיתה ד3 הורים", "תומר"))
+        assertNull(MessageTasks.doer(Says("בעל הטלפון"), q, "כיתה ד3 הורים", "תומר"))
+    }
+
+    @Test
+    fun aMessageTaskWithNoTimeSaidIsUndated() {
+        val q = ParsedTask("אני", "לבדוק מה להביא", due = at(day), sources = listOf("עינת: מישהו יודע מהיכן להביא את חלקי המדידה???"))
+        assertNull(MessageTasks.undated(listOf(q), day, emptySet(), zone).single().due)
+        val dated = q.copy(sources = listOf("עינת: צריך להביא את חלקי המדידה מחר"))
+        assertEquals(dated, MessageTasks.undated(listOf(dated), day, emptySet(), zone).single())
+        // For a saved event of that day: kept.
+        assertEquals(q, MessageTasks.undated(listOf(q), day, setOf(day), zone).single())
+    }
 }
