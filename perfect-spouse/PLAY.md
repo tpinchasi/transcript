@@ -451,6 +451,24 @@ progress notification and a stop button: `specialUse` on Android 14+,
   a demo chat on the emulator: the progress notification with its "לעצור"
   button while on the home screen, then the summary). Upload it to YouTube as
   Unlisted and give its link in both.
+- **microphone** (0.9.31, `ListenService`; the declaration form asks for it
+  once the bundle has `FOREGROUND_SERVICE_MICROPHONE`): "Only when the user
+  turns on 'Requests said aloud' (בקשות בקול) in Settings, the app listens at
+  home for sentences that start with the user's name, said by family members
+  the user chose and enrolled, and turns their requests into the user's
+  tasks, entirely on the device with a local speech model. It has to go on
+  in the background, because requests come at any moment. A persistent
+  notification shows it, with a 'Stop listening' button; it can be limited
+  to set hours, and it pauses during calls. Audio is processed in memory and
+  is never stored or sent." Task type: the user's own, user-initiated
+  feature (not media playback or a call).
+- **Video for the microphone:** Settings → בקשות בקול turned on, the standing
+  notification ("בקשות בקול · מקשיב", "להפסיק להקשיב") on the home screen, a
+  request said, and the "משימה חדשה" notification it makes. The emulator's
+  microphone is silent: made with a WAV played into the service instead (a
+  temporary patch, as for the other emulator captures), or on a phone.
+- **Data safety:** no change. Audio and voiceprints never leave the phone,
+  so nothing is "collected" in Play's sense.
 
 ### Closed testing (Test and release → Testing → Closed testing)
 1. Create a track (or use "Closed testing – Alpha"); countries: Israel.
