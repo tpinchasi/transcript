@@ -80,6 +80,7 @@ In `~/Desktop/PerfectSpouse-Play/` (made on 14–15.10.2026; not in the repo):
 | `screenshots/1-…5-….png` | Phone screenshots (1080×1920), of made-up demo data on the emulator |
 | `listing/*.txt` | App name, short and full description, release notes (Hebrew): `release-notes.txt` is the latest version's (0.9.17), each earlier one in `release-notes-<version>.txt` |
 | `foreground-service-video.mp4` | The foreground service declaration's video (40 s, demo data on the emulator): upload to YouTube as Unlisted |
+| `microphone-service-video.mp4` | The microphone service's video for the same declaration (46 s, 0.9.34 on the emulator, English captions, the request's sound): upload to YouTube as Unlisted |
 | `privacy.html` | The privacy policy, as published at https://github.com/tpinchasi/general/blob/main/perfect-spouse/privacy.md |
 
 **The upload key:** `~/.android/perfect-spouse-upload.jks`, alias `upload`;
@@ -460,13 +461,19 @@ progress notification and a stop button: `specialUse` on Android 14+,
   in the background, because requests come at any moment. A persistent
   notification shows it, with a 'Stop listening' button; it can be limited
   to set hours, and it pauses during calls. Audio is processed in memory and
-  is never stored or sent." Task type: the user's own, user-initiated
-  feature (not media playback or a call).
-- **Video for the microphone:** Settings → בקשות בקול turned on, the standing
-  notification ("בקשות בקול · מקשיב", "להפסיק להקשיב") on the home screen, a
-  request said, and the "משימה חדשה" notification it makes. The emulator's
-  microphone is silent: made with a WAV played into the service instead (a
-  temporary patch, as for the other emulator captures), or on a phone.
+  is never stored or sent; only a request's words are kept, as the task."
+  On 30.10.2026 the form asked only for the task and a video (the
+  description wasn't required). **Task: "Background audio input"** (the
+  other choice is "Other").
+- **Video for the microphone:** `microphone-service-video.mp4`. It shows Settings → בקשות
+  בקול turned on, the standing notification ("בקשות בקול · מקשיב",
+  "להפסיק להקשיב"), and a request said by an enrolled voice (the sound is in
+  the video). Then the "משימה חדשה" notification and the task sheet, and
+  listening stopped from the notification. The emulator's microphone is
+  silent, so the capture APK plays a WAV into the service instead: macOS's
+  Carmit saying "היי יונתן, אני צריכה שתוריד את הזבל" (a temporary patch,
+  never committed, as for the other emulator captures). The video's first
+  caption says so.
 - **Data safety:** no change. Audio and voiceprints never leave the phone,
   so nothing is "collected" in Play's sense.
 
