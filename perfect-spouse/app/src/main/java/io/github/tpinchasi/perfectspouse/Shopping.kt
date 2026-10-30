@@ -367,7 +367,7 @@ object Shopping {
         val said = words(m).flatMap { w -> listOfNotNull(stem(w), w.takeIf { it.length > 3 && it[0] in "והלבמשכ" }?.let { stem(it.substring(1)) }) }.toSet()
         val things = r.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().split(',', '،').map { bare(it).trim('"', '״', ' ') }.filter { it.isNotEmpty() }
         val named = things.filter { stems(it).let { s -> s.isNotEmpty() && said.containsAll(s) } }.take(OPEN_LINES)
-        log("«$m»: ${"%.2f".format(p)}, \"$r\" → $named")
+        log("${"%.2f".format(p)}, \"$r\" → $named")
         return named
     }
 
@@ -375,7 +375,9 @@ object Shopping {
      * `person`'s messages in `messages` (a chat being summarized) that the
      * rules left while their list was open: each asked of the model (toAsk,
      * inSentence) — "ואולי קצת יותר בננות ואז נוכל להוסיף לשייק", 29.10.2026.
-     * Only recent ones, as fromTasks. Returns what went on the list.
+     * Only recent ones, as fromTasks. Returns what went on the list. The
+     * trail has each message's time, not its words: it's kept two weeks, a
+     * message one (PRIVACY.md).
      */
     fun fromSentences(context: Context, s: Summarizer, person: String, messages: List<ChatMessage>): List<ShoppingItem> {
         if (!Profiles.load(context, person).shopping) return emptyList()
@@ -389,7 +391,7 @@ object Shopping {
         for (m in asked) {
             if (!toAsk(m, chat.filter { it.time < m.time }, load(context), person)) continue
             val things = try {
-                inSentence(a, person, m.text) { notes += it }
+                inSentence(a, person, m.text) { notes += "${java.time.Instant.ofEpochMilli(m.time).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withNano(0)}: $it" }
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: Exception) {

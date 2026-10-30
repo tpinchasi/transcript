@@ -574,7 +574,8 @@ What comes onto it:
       requests went on, and 22 of 24 other sentences stayed off. The two that
       went on were complaints about something bought ("החלב שקנית אתמול היה
       מקולקל"). Each goes in the day's trail file ("shopping, …'s
-      sentences").
+      sentences") by the message's time, not its words: the trail is kept
+      two weeks, messages one.
 
     Tried on that morning's 27 messages (`ShoppingTest.aListStaysOpen`,
     `theModelIsAskedAboutSentences`): the rules put 6 of the 7 things on
