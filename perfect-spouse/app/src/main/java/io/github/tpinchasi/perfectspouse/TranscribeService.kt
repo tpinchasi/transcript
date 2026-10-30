@@ -757,6 +757,8 @@ class TranscribeService : Service() {
         // A cancellation only if the messages say one (the model may see one that isn't).
         val changes = Chats.parseChanges(r.text, open).filter { !it.cancelled || Chats.saysCancelled(messages) }
         Chats.applyChanges(this, name, changes)
+        // Their sentences while their shopping list is open: what they add to it (Shopping.fromSentences).
+        if (!chat.group && !chat.service) Shopping.fromSentences(this, s, name, messages)
         // What one of the user's lists takes, on it; things to buy, if
         // they're marked, on the shopping list; both instead of tasks.
         val listed = if (profile.noReminders) Chats.withoutChanged(parsed, changes)

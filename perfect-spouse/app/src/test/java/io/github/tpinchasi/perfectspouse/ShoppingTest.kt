@@ -178,4 +178,104 @@ class ShoppingTest {
         )
         assertEquals("- חלב\n- לחם\n\nפירות וירקות\n- תפוא 8", Shopping.text(items))
     }
+
+    /** The same thing in another number is one item; its amount stays (asked for, 30.10.2026). */
+    @Test
+    fun oneItemWhateverItsNumber() {
+        assertEquals(Shopping.key("בננה 3"), Shopping.key("בננות"))
+        assertEquals(Shopping.key("עגבנייה"), Shopping.key("עגבניות"))
+        assertEquals(Shopping.key("תפוח"), Shopping.key("תפוחים"))
+        assertEquals(Shopping.key("מלפפון"), Shopping.key("ומלפפונים"))
+        assertEquals(Shopping.key("זית"), Shopping.key("זיתים"))
+        assertEquals(Shopping.key("ביצה"), Shopping.key("ביצים"))
+        assertEquals(Shopping.key("חלב"), Shopping.key("עוד חלב"))
+        assertEquals(Shopping.key("בננות"), Shopping.key("קצת יותר בננות"))
+        assertTrue(Shopping.key("תותים קפואים") != Shopping.key("תותים"))
+        assertTrue(Shopping.key("חלה") != Shopping.key("חלב"))
+        assertTrue(Shopping.key("וניל") != Shopping.key("ניל"))
+        val (list, added) = Shopping.merge(listOf(item("בננה 3")), listOf(Shopping.Entry("בננות")), "חיים שלי", 200)
+        assertEquals(listOf("בננה 3"), list.map { it.text })
+        assertTrue(added.isEmpty())
+        // Crossed off whatever the number: "קניתי בננות".
+        assertEquals(listOf(1L), Shopping.matching("בננות", listOf(item("בננה 3"))).map { it.id })
+    }
+
+    private val her = "חיים שלי"
+    private fun at(t: String) = java.time.LocalTime.parse(t).toSecondOfDay() * 1000L
+
+    /** 29.10.2026, the morning after her list (her messages "1:", mine "0:"). */
+    private val morning by lazy {
+        listOf(
+            "09:16:06" to "1:תפוא שק", "09:27:18" to "1:שמנת מתוקה\nפדישור", "09:47:41" to "1:זיתים",
+            "10:09:58" to "0:למה צריוס?", "10:10:04" to "0:חשבתי שיש קורנפלקס", "10:10:22" to "1:לא יודעת איזה יש",
+            "10:10:27" to "1:כמה פיטנס שוקולד קנית?", "10:15:07" to "0:יש מפה, למה עוד?", "10:15:25" to "1:אין לבנה",
+            "10:15:32" to "1:זה בשביל שיתחפש בשבת לרוח רפאים...", "10:18:17" to "0:שניצל תירס? חלבון?", "10:18:27" to "1:חלבון אפשר..",
+            "10:18:56" to "0:חלבון אין אני רואה", "10:19:09" to "1:אז לא", "10:19:30" to "0:יש כזה", "10:19:45" to "0:לקנות?",
+            "10:20:10" to "1:לא צריך", "10:20:12" to "1:יש לי עוד קצת", "10:20:23" to "0:כמה גחנון?", "10:20:27" to "0:6 או 12?",
+            "10:21:05" to "1:6 שלמים ונחצה אותם", "10:21:40" to "0:פירות קפואים?", "10:22:22" to "0:יש אננס, תותים",
+            "10:22:23" to "1:שנ", "10:22:23" to "1:שניה", "10:24:25" to "1:כן תביא תותים קפואים",
+            "10:24:41" to "1:ואולי קצת יותר בננות ואז נוכל להוסיף לשייק",
+        ).map { (t, s) -> ChatMessage(at(t), if (s[0] == '1') her else null, s.substring(2)) }
+    }
+
+    /** What each of her messages that morning added by rules (none of mine do). */
+    @Test
+    fun aListStaysOpen() {
+        val chat = morning
+        val added = chat.mapIndexed { i, m -> m.text to Shopping.addsToOpenList(m, chat.take(i)) }.filter { it.second.isNotEmpty() }
+        assertEquals(
+            listOf(
+                "תפוא שק" to listOf("תפוא שק"),
+                "שמנת מתוקה\nפדישור" to listOf("שמנת מתוקה", "פדישור"),
+                "זיתים" to listOf("זיתים"),
+                "אין לבנה" to listOf("לבנה"),
+                "כן תביא תותים קפואים" to listOf("תותים קפואים"),
+            ),
+            added,
+        )
+    }
+
+    /** Not things to buy, with a list open. */
+    @Test
+    fun talkIsntAdded() {
+        fun adds(text: String) = Shopping.addsToOpenList(ChatMessage(1_000_000, "חיים שלי", text), emptyList())
+        for (t in listOf("אין בעיה", "אוהבת אותך", "איפה אתה", "אני בדרך", "תביא את נועה מהגן", "שכחתי", "בסדר", "חח", "מתי אתה חוזר", "👍"))
+            assertEquals(t, emptyList<String>(), adds(t))
+        assertEquals(listOf("במבה"), adds("גם במבה"))
+        assertEquals(listOf("חלב", "לחם"), adds("חלב, לחם"))
+        // Open: for 24 hours after the last thing on it from her, 3 days while something from her is to buy.
+        val hour = 3600_000L
+        val bought = listOf(ShoppingItem(1, "חלב", from = her, time = 0, bought = hour))
+        assertTrue(Shopping.openList(bought, her, 23 * hour))
+        assertTrue(!Shopping.openList(bought, her, 25 * hour))
+        val toBuy = listOf(ShoppingItem(1, "חלב", from = her, time = 0))
+        assertTrue(Shopping.openList(toBuy, her, 71 * hour))
+        assertTrue(!Shopping.openList(toBuy, her, 73 * hour))
+        assertTrue(!Shopping.openList(toBuy, "מישהו", 1000))
+    }
+
+    /** That morning, the model is asked about one message: the bananas. The rest the rules took, or are a word, or answer me. */
+    @Test
+    fun theModelIsAskedAboutSentences() {
+        val list = listOf(ShoppingItem(1, "תפוא 8", from = her, time = at("09:16:06") - 15 * 3600_000L))
+        val asked = morning.filterIndexed { i, m -> Shopping.toAsk(m, morning.take(i), list, her) }.map { it.text }
+        assertEquals(listOf("ואולי קצת יותר בננות ואז נוכל להוסיף לשייק"), asked)
+        // No list open: none.
+        assertTrue(morning.none { Shopping.toAsk(it, emptyList(), emptyList(), her) })
+    }
+
+    /** Only what the message names goes on: not a thing the model adds of its own. */
+    @Test
+    fun onlyWhatItNames() {
+        class Fixed(val p: Float, val answer: String) : Misheard.Asker {
+            override fun ask(system: String, user: String, maxTokens: Int) = answer
+            override fun yes(system: String, user: String) = p
+        }
+        val bananas = "ואולי קצת יותר בננות ואז נוכל להוסיף לשייק"
+        assertEquals(listOf("בננות"), Shopping.inSentence(Fixed(0.9f, "בננות, תותים"), her, bananas))
+        assertEquals(listOf("סבון כלים"), Shopping.inSentence(Fixed(0.9f, "סבון כלים."), her, "נראה לי שנגמר לנו הסבון כלים"))
+        assertEquals(listOf("קוטג'"), Shopping.inSentence(Fixed(0.9f, "\"קוטג'\""), her, "היה טוב אם תיקח גם קוטג' לילדים"))
+        assertEquals(listOf("לחם"), Shopping.inSentence(Fixed(0.9f, "לחם"), her, "תעבור גם במאפייה ותיקח לחם"))
+        assertEquals(emptyList<String>(), Shopping.inSentence(Fixed(0.3f, "בננות"), her, bananas))
+    }
 }

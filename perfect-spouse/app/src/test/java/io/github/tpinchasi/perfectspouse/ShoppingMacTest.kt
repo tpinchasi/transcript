@@ -1,0 +1,98 @@
+package io.github.tpinchasi.perfectspouse
+
+import org.json.JSONObject
+import org.junit.Test
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.exp
+
+/**
+ * Shopping.inSentence on the Mac, with the phone's model under llama-server:
+ * her sentences while her list is open, and what each adds. Runs only with
+ * SHOP_LLAMA (the server, e.g. http://localhost:8111) set; writes each case
+ * to SHOP_OUT (build/shopping-sentences.txt).
+ */
+class ShoppingMacTest {
+    private class Server(private val url: String) : Misheard.Asker {
+        private fun post(system: String, user: String, maxTokens: Int, probs: Boolean): JSONObject {
+            val body = JSONObject()
+                .put("messages", listOf(mapOf("role" to "system", "content" to system), mapOf("role" to "user", "content" to user)))
+                .put("temperature", 0).put("max_tokens", maxTokens)
+                .put("chat_template_kwargs", mapOf("enable_thinking" to false))
+            if (probs) body.put("logprobs", true).put("top_logprobs", 8)
+            val c = URL("$url/v1/chat/completions").openConnection() as HttpURLConnection
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            return JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("choices").getJSONObject(0)
+        }
+
+        override fun ask(system: String, user: String, maxTokens: Int) = post(system, user, maxTokens, false).getJSONObject("message").getString("content").trim()
+
+        override fun yes(system: String, user: String): Float {
+            val top = post(system, user, 2, true).getJSONObject("logprobs").getJSONArray("content").getJSONObject(0).getJSONArray("top_logprobs")
+            return (0 until top.length()).map { top.getJSONObject(it) }
+                .filter { it.getString("token").trim().startsWith("כן") }.sumOf { exp(it.getDouble("logprob")) }.toFloat()
+        }
+    }
+
+    /** Her message; what it adds (the things, by key), or "" for nothing. */
+    private val cases = listOf(
+        "ואולי קצת יותר בננות ואז נוכל להוסיף לשייק" to "בננות",
+        "נראה לי שנגמר לנו הסבון כלים" to "סבון כלים",
+        "היה טוב אם תיקח גם קוטג' לילדים" to "קוטג",
+        "תעבור גם במאפייה ותיקח לחם" to "לחם",
+        "שכחתי לכתוב גם חלב" to "חלב",
+        "אפשר גם שתי חבילות פסטה?" to "פסטה",
+        "הילדים ביקשו במבה לגן מחר" to "במבה",
+        "בא לי גלידה, אם יש במבצע" to "גלידה",
+        "תסתכל אם יש אבטיח טוב" to "אבטיח",
+        "נגמרו לנו המגבונים" to "מגבונים",
+        "לא לשכוח שמן זית" to "שמן זית",
+        "ואם אתה כבר שם, עוד כמה עגבניות" to "עגבניות",
+        "כמה פיטנס שוקולד קנית?" to "",
+        "קנית כבר את הלחם?" to "",
+        "אני אקנה את הלחם בדרך הביתה" to "",
+        "אני אאסוף את נועה מהגן היום" to "",
+        "תזכיר לי מחר להתקשר לאמא" to "",
+        "אכלתי את כל השוקולד אתמול חחח" to "",
+        "אל תשכח את המפתחות" to "",
+        "הילדים כבר ישנים" to "",
+        "אני בסופר עכשיו, קניתי חלב" to "",
+        "תגיד לי כשאתה יוצא מהעבודה" to "",
+        "יש לנו מספיק ביצים למחר" to "",
+        "זה בשביל שיתחפש בשבת לרוח רפאים..." to "",
+        "לא יודעת איזה יש" to "",
+        "יש לי עוד קצת" to "",
+        "6 שלמים ונחצה אותם" to "",
+        "החלב שקנית אתמול היה מקולקל" to "",
+        "תודה אהוב שלי, אתה הכי" to "",
+        "הבננות שקנית היו מעולות" to "",
+        "הקוטג' שקנית פג תוקף" to "",
+        "קנית את הלחם הנכון?" to "",
+        "תשאיר את החלב על השיש" to "",
+        "אמא שלי קנתה לנו ביצים" to "",
+        "מה אתה רוצה לאכול בערב?" to "",
+        "אני מכינה שקשוקה" to "",
+    )
+
+    @Test
+    fun onTheMac() {
+        val url = System.getenv("SHOP_LLAMA") ?: return
+        val server = Server(url)
+        val out = File(System.getenv("SHOP_OUT") ?: "build/shopping-sentences.txt").apply { parentFile?.mkdirs(); writeText("") }
+        var asks = 0
+        var others = 0
+        for ((said, want) in cases) {
+            val steps = mutableListOf<String>()
+            val got = Shopping.inSentence(server, "חיים שלי", said) { steps += it }
+            val ok = if (want.isEmpty()) got.isEmpty() else got.map(Shopping::key) == listOf(Shopping.key(want))
+            if (ok && want.isEmpty()) others++ else if (ok) asks++
+            out.appendText("${if (ok) "OK " else "BAD"} $said -> ${got.ifEmpty { listOf("(none)") }.joinToString(", ")}\n")
+            steps.forEach { out.appendText("      $it\n") }
+        }
+        out.appendText("requests $asks/${cases.count { it.second.isNotEmpty() }}, others $others/${cases.count { it.second.isEmpty() }}\n")
+    }
+}

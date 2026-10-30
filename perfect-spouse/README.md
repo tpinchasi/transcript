@@ -551,13 +551,47 @@ What comes onto it:
     reminders.
   - **"קניתי כבר", "אל תקנה לחם", "בלי ביצים"** in a message, from either
     side, ticks the item off (`Shopping.crossedOff`).
+  - **More after the list, one message at a time** (`Shopping.addsToOpenList`;
+    30.10.2026: the morning after a list, "תפוא שק", "זיתים" and "אין לבנה"
+    went nowhere). Their list stays open for 24 hours after the last thing
+    it got from them, and for up to 3 days while something from them is
+    still to buy, so a list sent early is still open the next morning
+    (`Shopping.openList`). Meanwhile, as each of their messages arrives:
+    - **Asked for in words, even as an answer:** "כן תביא תותים קפואים",
+      "אין לבנה". "אין", "נגמר", "חסר", "צריך" add only groceries, or what
+      was on their list before ("אין בעיה" doesn't).
+    - **Short lines of things:** up to three words each, no question, not
+      talk ("אז לא", "שניה", "אוהבת אותך"). One word alone counts
+      ("זיתים"); more words count only with a grocery among them.
+    - **Not an answer** to the user's question of the last 2 minutes ("חלבון
+      אפשר.." to "שניצל תירס? חלבון?").
+    - **A sentence goes to the summary model** when the chat is summarized
+      ("ואולי קצת יותר בננות ואז נוכל להוסיף לשייק"; `Shopping.fromSentences`).
+      These are their messages that the rules took nothing from, more than
+      a word long, and not answers. The model gets two questions: does it
+      ask to buy something ("כן", by its probability), and what. Only things
+      the message names go on. On the Mac (`ShoppingMacTest`), 12 of 12
+      requests went on, and 22 of 24 other sentences stayed off. The two that
+      went on were complaints about something bought ("החלב שקנית אתמול היה
+      מקולקל"). Each goes in the day's trail file ("shopping, …'s
+      sentences").
+
+    Tried on that morning's 27 messages (`ShoppingTest.aListStaysOpen`,
+    `theModelIsAskedAboutSentences`): the rules put 6 of the 7 things on
+    and nothing else, and the model is asked about one message, the
+    bananas, which it puts on.
 - **By hand:** a line, a line with commas, or a pasted list.
 - **By voice:** "להוסיף בקול" on the tab, or "תוסיף לרשימה …" with the
   voice reminder. The summary model writes one thing per line ("חלב לחם
   ושתי חבילות ביצים" has no commas to go by), to confirm or fix.
 
 The same thing twice is one item ("ביצים", "ביצים 2" and "שתי חבילות
-ביצים"); the newer wording wins. Something bought and asked for again is
+ביצים"), in any number ("בננה 3" and "בננות", "עגבנייה" and "עגבניות"),
+and after "עוד", "גם" or "קצת יותר" (`Shopping.stem`). Things that only
+start the same stay apart ("תותים קפואים" and "תותים", "חלה" and "חלב").
+The newer wording wins, but not without an amount over one with ("בננות"
+leaves "בננה 3"). Crossing off matches the same way ("קניתי בננות").
+Something bought and asked for again is
 back on the list. The summary's notification says what was added
 ("לרשימת הקניות: חלב, לחם ועוד 27"); the list has no notifications of its
 own. "לשלוח" shares what's left as text; bought items go after a day.

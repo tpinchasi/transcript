@@ -114,10 +114,11 @@ object Shopping {
     }
 
     /**
-     * `entries` added to `items`. The same thing already on the list (key):
-     * its newer wording replaces the old ("ביצים 2" after "ביצים"), and if it
-     * was bought, it's back, as asked for again — unless asked for before it
-     * was bought (the same messages summarized again).
+     * `entries` added to `items`. The same thing already on the list (key:
+     * "בננות" is "בננה 3"): its newer wording replaces the old ("ביצים 2"
+     * after "ביצים"), but not an amount with none; and if it was bought,
+     * it's back, as asked for again — unless asked for before it was bought
+     * (the same messages summarized again).
      */
     internal fun merge(items: List<ShoppingItem>, entries: List<Entry>, from: String, time: Long): Pair<List<ShoppingItem>, List<ShoppingItem>> {
         val out = items.toMutableList()
@@ -135,7 +136,9 @@ object Shopping {
             val old = out[i]
             val bought = old.bought
             if (bought != null && bought >= time) continue
-            out[i] = old.copy(text = text, section = e.section.trim().ifEmpty { old.section }, from = from, time = maxOf(time, old.time), bought = null)
+            // Its amount stays: "בננות" after "בננה 3" (asked for, 30.10.2026).
+            val wording = if (!hasAmount(text) && hasAmount(old.text)) old.text else text
+            out[i] = old.copy(text = wording, section = e.section.trim().ifEmpty { old.section }, from = from, time = maxOf(time, old.time), bought = null)
             if (bought != null) added += out[i]
         }
         return out to added
@@ -194,11 +197,11 @@ object Shopping {
      *  not "מלפפון חמוצ"); else the one item it begins ("חלב": "חלב 1 נטול ו 2
      *  רגיל"); else items all of whose words it has. */
     internal fun matching(phrase: String, open: List<ShoppingItem>): List<ShoppingItem> {
-        val p = words(phrase)
+        val p = stems(phrase)
         if (p.isEmpty()) return emptyList()
-        open.filter { words(it.text) == p }.takeIf { it.isNotEmpty() }?.let { return it }
-        open.filter { words(it.text).let { w -> w.size > p.size && w.take(p.size) == p } }.takeIf { it.size == 1 }?.let { return it }
-        return open.filter { words(it.text).let { w -> w.isNotEmpty() && p.containsAll(w) } }
+        open.filter { stems(it.text) == p }.takeIf { it.isNotEmpty() }?.let { return it }
+        open.filter { stems(it.text).let { w -> w.size > p.size && w.take(p.size) == p } }.takeIf { it.size == 1 }?.let { return it }
+        return open.filter { stems(it.text).let { w -> w.isNotEmpty() && p.containsAll(w) } }
     }
 
     /** What's left to buy, as text to send: by headline, as it came. */
@@ -216,15 +219,187 @@ object Shopping {
     // ---- From messages and summaries.
 
     /** New messages in `person`'s chat (Chats.add): a list they sent goes
-     *  on the shopping list; "קניתי", "אל תקנה…" (from either side) cross off. */
+     *  on the shopping list; "קניתי", "אל תקנה…" (from either side) cross
+     *  off; and while their list is open (openList), what they add to it in
+     *  short messages goes on too (addsToOpenList). */
     fun messagesArrived(context: Context, person: String, added: List<ChatMessage>) {
         if (added.isEmpty() || !Profiles.load(context, person).shopping) return
+        val chat by lazy { Chats.load(context, person)?.messages.orEmpty() }
         for (m in added.sortedBy { it.time }) {
             if (m.voice != null || m.media != null) continue
             val list = if (m.sender != null) readList(m.text) else null
-            if (list != null) add(context, list.items, person, m.time)
-            else crossOff(context, crossedOff(m.text), m.time)
+            val off = crossedOff(m.text)
+            when {
+                list != null -> add(context, list.items, person, m.time)
+                off.isNotEmpty() -> crossOff(context, off, m.time)
+                m.sender != null -> {
+                    val items = load(context)
+                    if (!openList(items, person, m.time)) continue
+                    val more = addsToOpenList(m, chat.filter { it.time < m.time }, knownTo(items, person))
+                    if (more.isNotEmpty()) add(context, more.map { Entry(it) }, person, m.time)
+                }
+            }
         }
+    }
+
+    /**
+     * A list stays open for 24 hours after the last thing it got from
+     * `person` (a list, or an item added to it), and for up to 3 days while
+     * something from them is still to buy: her shopping list on 28.10.2026
+     * went on, but the next morning's "תפוא שק", "זיתים" and "אין לבנה", one
+     * by one, didn't (30.10.2026). A list sent early is still open the next
+     * morning.
+     */
+    internal fun openList(items: List<ShoppingItem>, person: String, at: Long): Boolean =
+        items.any { it.from == person && it.time <= at && at - it.time <= if (it.bought == null) OPEN_TO_BUY_MS else OPEN_MS }
+
+    /** What's been on the list from `person`, as stems: "אין X" adds X if it's one of them, or groceries. */
+    private fun knownTo(items: List<ShoppingItem>, person: String): Set<String> =
+        items.filter { it.from == person }.flatMap { stems(it.text) }.toSet()
+
+    /**
+     * What `m`, from someone whose list is open, adds to it, by rules
+     * (`before`: the chat's messages before it; `known`: stems of their
+     * items). As tried on the 29.10.2026 morning's messages:
+     * - **Asked for in words**, even as an answer: "כן תביא תותים קפואים",
+     *   "אין לבנה" (out of: groceries, or what was on their list).
+     * - **Short lines of things**, each of up to three words, no question,
+     *   not talk ("אז לא", "שניה"): "תפוא שק", "שמנת מתוקה / פדישור"; one
+     *   word alone too ("זיתים"); more only with a grocery among them.
+     * - **Not an answer** to the user's question of the last 2 minutes:
+     *   "חלבון אפשר.." to "שניצל תירס? חלבון?", "6 שלמים ונחצה אותם" to
+     *   "כמה גחנון?".
+     * A sentence ("ואולי קצת יותר בננות ואז נוכל להוסיף לשייק") is the
+     * model's, when the chat is summarized (fromSentences).
+     */
+    internal fun addsToOpenList(m: ChatMessage, before: List<ChatMessage>, known: Set<String> = emptySet()): List<String> {
+        if (m.sender == null || m.voice != null || m.media != null) return emptyList()
+        val t = clean(m.text)
+        if (t.isEmpty() || '?' in t) return emptyList()
+        askedFor(t, known).takeIf { it.isNotEmpty() }?.let { return it }
+        if (before.any { it.sender == null && '?' in it.text && it.time in m.time - ANSWER_MS..m.time }) return emptyList()
+        val lines = t.lines().map(::bare).filter { it.isNotEmpty() }
+        if (lines.isEmpty() || lines.size > OPEN_LINES) return emptyList()
+        val items = lines.flatMap(::split).map { it.replace(OPENER, "").trim() }.filter { it.isNotEmpty() }
+        val ws = items.map(::words)
+        if (ws.isEmpty() || ws.any { it.isEmpty() || it.size > 3 || talk(it) }) return emptyList()
+        if (!ws.any { w -> w.any(::isGrocery) } && !(items.size == 1 && ws[0].size == 1)) return emptyList()
+        return items
+    }
+
+    /** "כן תביא תותים קפואים": תותים קפואים; "אין לבנה": לבנה. */
+    private fun askedFor(text: String, known: Set<String>): List<String> {
+        fun ok(item: String) = words(item).let { w -> w.isNotEmpty() && w.size <= 3 && (isGrocery(w[0]) || stem(w[0]) in known) }
+        val out = mutableListOf<String>()
+        for (clause in text.split(Regex("""[\n.!]+"""))) {
+            ASK_FOR.find(clause)?.let { m ->
+                val what = m.groupValues[1]
+                val person = Regex("""^(?:את|לי)\s""").containsMatchIn(what)
+                out += itemsIn(what).filter { !person || ok(it) }
+            }
+            OUT_OF.find(clause)?.let { m -> out += itemsIn(m.groupValues[1]).filter(::ok) }
+        }
+        return out.distinct()
+    }
+
+    private const val OPEN_MS = 24 * 3600_000L
+    private const val OPEN_TO_BUY_MS = 3 * 24 * 3600_000L
+    private const val ANSWER_MS = 2 * 60_000L
+    private const val OPEN_LINES = 6
+    /** "תביא X", "תקני X": asked to buy or bring, not after "אל" or "לא". */
+    private val ASK_FOR = Regex("""(?<![\p{L}])(?<!אל )(?<!לא )ו?(?:תביא|תביאי|תביאו|תקנה|תקני|תקנו)\s+(.+)""")
+    /** "אין לבנה", "נגמר החלב", "חסר לחם", "צריך עוד ביצים". */
+    private val OUT_OF = Regex("""(?:^|(?<=[\s,]))(?<!לא )(?:אין|נגמר|נגמרה|נגמרו|חסר|חסרה|חסרים|חסרות|צריך|צריכה|צריכים)\s+(?:עוד\s+|גם\s+)?(.+)""")
+    /** "גם במבה", "ועוד חלב", "קצת יותר בננות": the thing comes after. */
+    private val OPENER = Regex("""^(?:(?:ו?גם|ו?עוד|קצת|יותר|תוסיף|תוסיפי)\s+)+""")
+    /** A message's first word that makes it talk, not a thing to buy. */
+    private val TALK_FIRST = setOf(
+        "כן", "לא", "אוקי", "אוקיי", "סבבה", "תודה", "בסדר", "טוב", "יופי", "מעולה", "מצוין", "אחלה", "שניה", "שנייה", "רגע",
+        "נכון", "בדיוק", "אולי", "בטח", "ברור", "חח", "חחח", "וואו", "וואי", "אוי", "יאללה", "בדרך", "הגעתי", "מגיע", "מגיעה",
+        "אוהבת", "אוהב", "מתגעגעת", "נשיקות", "לילה", "בוקר", "ערב", "שלום", "היי", "הי", "ביי", "מה", "למה", "איפה", "מתי",
+        "איך", "כמה", "מי", "אני", "אתה", "את", "אנחנו", "הוא", "היא", "זה", "זאת", "ככה", "כנראה", "אין", "יש", "אז", "די",
+        "ממש", "קיבלתי", "ראיתי", "שלחתי", "עשיתי", "סיימתי", "הולכת", "הולך", "חוזרת", "חוזר", "עסוקה", "עסוק", "מותק", "נשמה",
+    )
+
+    /** Talk, not things: it starts so, has a word of talk (TALK: "תאסוף", "לי"), its words are all a letter
+     *  or two ("שנ"), or it's one "…תי" ("שכחתי"). */
+    private fun talk(ws: List<String>) =
+        ws[0] in TALK_FIRST || ws.any { it in TALK } || ws.all { it.length < 3 } || (ws.size == 1 && ws[0].length > 3 && ws[0].endsWith("תי"))
+
+    private val GROCERY_STEMS by lazy { GROCERIES.map(::stem).toSet() }
+    private fun isGrocery(word: String) = word in GROCERIES || stem(word) in GROCERY_STEMS
+
+    // ---- Sentences, while a list is open: the model's.
+
+    private const val SENTENCE_SYSTEM = "אתה עוזר לנהל רשימת קניות משותפת."
+    /** Tried on the Mac (30.10.2026): 12 of 12 requests, 22 of 24 others;
+     *  "החלב שקנית אתמול היה מקולקל" and "הקוטג' שקנית פג תוקף" are taken too. */
+    private const val ASKS_TO_BUY = "ל{n} ולי יש רשימת קניות משותפת, ו{n} מוסיף/ה לה דברים בהודעות. עכשיו {n} כתב/ה לי:\n\"{m}\"\nהאם {n} מבקש/ת בהודעה הזאת להוסיף משהו לרשימה, כדי שאקנה אותו? ענה רק \"כן\" או \"לא\"."
+    private const val WHAT_TO_BUY = "{n} כתב/ה לי:\n\"{m}\"\nמה {n} מבקש/ת שאקנה? כתוב רק את הדברים, מופרדים בפסיקים, בלי הסברים."
+    private const val SENTENCE_WORDS = 40
+
+    /**
+     * Whether to ask the model about `m` (`before`: the chat's messages
+     * before it): it's from `person`, while their list is open, in words of
+     * their own (not a voice message or a file), more than a word, and the
+     * rules took nothing from it — not a list, a crossing off or an addition
+     * (addsToOpenList). Not an answer to the user's question, as there.
+     */
+    internal fun toAsk(m: ChatMessage, before: List<ChatMessage>, items: List<ShoppingItem>, person: String): Boolean {
+        if (m.sender == null || m.voice != null || m.media != null || !openList(items, person, m.time)) return false
+        val t = clean(m.text)
+        if (words(t).size !in 2..SENTENCE_WORDS) return false
+        if (readList(t) != null || crossedOff(t).isNotEmpty() || addsToOpenList(m, before, knownTo(items, person)).isNotEmpty()) return false
+        return before.none { it.sender == null && '?' in it.text && it.time in m.time - ANSWER_MS..m.time }
+    }
+
+    /**
+     * What `text`, from `person`, asks to buy, by the model: whether it asks
+     * at all ("כן", Summarizer.yes), then what. Only things it names (in a
+     * word's form, or after a letter: "ולחם"): a thing the answer adds of
+     * its own is left.
+     */
+    internal fun inSentence(a: Misheard.Asker, person: String, text: String, log: (String) -> Unit = {}): List<String> {
+        val m = clean(text).replace('\n', ' ')
+        val p = a.yes(SENTENCE_SYSTEM, ASKS_TO_BUY.replace("{n}", person).replace("{m}", m))
+        if (p < 0.5f) return emptyList()
+        val r = a.ask(SENTENCE_SYSTEM, WHAT_TO_BUY.replace("{n}", person).replace("{m}", m), 40)
+        val said = words(m).flatMap { w -> listOfNotNull(stem(w), w.takeIf { it.length > 3 && it[0] in "והלבמשכ" }?.let { stem(it.substring(1)) }) }.toSet()
+        val things = r.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().split(',', '،').map { bare(it).trim('"', '״', ' ') }.filter { it.isNotEmpty() }
+        val named = things.filter { stems(it).let { s -> s.isNotEmpty() && said.containsAll(s) } }.take(OPEN_LINES)
+        log("«$m»: ${"%.2f".format(p)}, \"$r\" → $named")
+        return named
+    }
+
+    /**
+     * `person`'s messages in `messages` (a chat being summarized) that the
+     * rules left while their list was open: each asked of the model (toAsk,
+     * inSentence) — "ואולי קצת יותר בננות ואז נוכל להוסיף לשייק", 29.10.2026.
+     * Only recent ones, as fromTasks. Returns what went on the list.
+     */
+    fun fromSentences(context: Context, s: Summarizer, person: String, messages: List<ChatMessage>): List<ShoppingItem> {
+        if (!Profiles.load(context, person).shopping) return emptyList()
+        val now = System.currentTimeMillis()
+        val asked = messages.filter { now - it.time <= RECENT_MS }.sortedBy { it.time }
+        if (asked.none { it.sender != null }) return emptyList()
+        val chat = Chats.load(context, person)?.messages.orEmpty()
+        val a = Misheard.asker(s)
+        val notes = mutableListOf<String>()
+        val added = mutableListOf<ShoppingItem>()
+        for (m in asked) {
+            if (!toAsk(m, chat.filter { it.time < m.time }, load(context), person)) continue
+            val things = try {
+                inSentence(a, person, m.text) { notes += it }
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "asking about a sentence failed", e)
+                emptyList()
+            }
+            if (things.isNotEmpty()) added += add(context, things.map { Entry(it) }, person, m.time)
+        }
+        if (notes.isNotEmpty()) Trail.note(context, "shopping, $person's sentences:\n" + notes.joinToString("\n") { "  $it" })
+        return added
     }
 
     /**
@@ -486,8 +661,36 @@ object Shopping {
     /** "שתי חבילות", "חצי קילו", "2 קרטונים של": an amount in words, said first (by voice). */
     private val SAID_AMOUNT = Regex("""^(?:\d+(?:[.,]\d+)?|אחד|אחת|שני|שתי|שניים|שתיים|שלוש|שלושה|ארבע|ארבעה|חמש|חמישה|שש|שישה|שבע|שבעה|שמונה|תשע|תשעה|עשר|עשרה|חצי)\s+(?:(?:חבילות|חבילה|קרטונים|קרטון|שקיות|שקית|קופסאות|קופסה|בקבוקים|בקבוק|יחידות|ק"ג|קילו|גרם|ליטר|ליטרים|מגשים|מגש)\s+(?:של\s+)?)?""")
 
-    /** The thing an item is, without amount, marks or "ה": the same thing twice is one item. */
-    internal fun key(text: String): String = words(text).joinToString(" ")
+    /** The thing an item is, without amount, marks, "ה" or "עוד", in one
+     *  form whatever its number (stem): the same thing twice is one item,
+     *  "בננה 3" and "בננות" too. */
+    internal fun key(text: String): String = stems(text).joinToString(" ")
+
+    private fun stems(text: String): List<String> = words(text).dropWhile { it in OPENER_WORDS }.map(::stem)
+
+    private val OPENER_WORDS = setOf("גם", "וגם", "עוד", "ועוד", "קצת", "יותר")
+
+    /** An item said with its amount: "בננה 3", "שתי חבילות ביצים". */
+    private fun hasAmount(text: String): Boolean =
+        text.replace("*", "").trim().let { SAID_AMOUNT.containsMatchIn(it) || AMOUNT.containsMatchIn(it) }
+
+    private val FINAL = mapOf('ך' to 'כ', 'ם' to 'מ', 'ן' to 'נ', 'ף' to 'פ', 'ץ' to 'צ')
+
+    /**
+     * A word in one form, whatever its number: "בננה", "בננות" → "בננ";
+     * "תפוח", "תפוחים" → "תפוח"; "עגבנייה", "עגבניות" → "עגבני"; "ומלפפון" →
+     * "מלפפונ". Different things stay apart: "חלה" is "חל", "חלב" "חלב".
+     */
+    internal fun stem(word: String): String {
+        var w = word.map { FINAL[it] ?: it }.joinToString("")
+        if (w.length > 3 && w.startsWith("ו") && word !in VAV_WORDS) w = w.substring(1)
+        w = when {
+            w.length >= 4 && (w.endsWith("ימ") || w.endsWith("ות")) -> w.dropLast(2)
+            w.length >= 3 && w.endsWith("ה") -> w.dropLast(1)
+            else -> w
+        }
+        return w.replace("יי", "י")
+    }
 
     private fun words(text: String): List<String> =
         text.replace("*", "").trim().replace(SAID_AMOUNT, "").replace(AMOUNT, "").lowercase().split(Regex("""[^\p{L}\p{N}%"']+"""))
