@@ -19,6 +19,14 @@ class DeviceTest {
         assertTrue(Device.summaryThreads() >= 1)
     }
 
+    /** The voice button's threads leave out slow cores: none on the S25 Ultra, the S24's four at 1.96GHz. */
+    @Test
+    fun fastCores() {
+        assertEquals(8, Device.fastCores(List(6) { 3_532_800L } + List(2) { 4_473_600L }))
+        assertEquals(6, Device.fastCores(List(4) { 1_959_000L } + List(3) { 2_592_000L } + List(2) { 2_900_000L } + 3_207_000L))
+        assertEquals(1, Device.fastCores(emptyList()))
+    }
+
     private val mb = 1024L * 1024
     private val gb = 1024 * mb
 

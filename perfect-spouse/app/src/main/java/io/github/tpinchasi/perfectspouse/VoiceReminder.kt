@@ -56,7 +56,7 @@ object VoiceReminder {
     /** What was heard, misheard words repaired where they can be (Misheard); as heard without the models. */
     fun repaired(context: Context, heard: String): String {
         val file = Models.summaryModelFile(context) ?: return heard
-        return Misheard.heard(context, Summarizer(context, file, Device.summaryThreads()), heard)
+        return Misheard.heard(context, Summarizer(context, file, Device.voiceThreads()), heard)
     }
 
     /** What was said, read for a reminder by the summary model; without
@@ -65,7 +65,7 @@ object VoiceReminder {
         val people = people(context)
         val file = Models.summaryModelFile(context) ?: return Draft(heard, null, false, null, heard)
         val (system, user) = prompt(heard, now, people)
-        val reply = Summarizer(context, file, Device.summaryThreads()).ask(system, user)
+        val reply = Summarizer(context, file, Device.voiceThreads()).ask(system, user)
         return parse(reply, people.map { it.first }, heard, now.zone, now)
     }
 
@@ -118,7 +118,7 @@ object VoiceReminder {
     fun listItems(context: Context, heard: String, list: String? = null): List<String> {
         val file = Models.summaryModelFile(context) ?: return Shopping.itemsIn(heard)
         val (system, user) = listPrompt(heard, list)
-        val reply = Summarizer(context, file, Device.summaryThreads()).ask(system, user)
+        val reply = Summarizer(context, file, Device.voiceThreads()).ask(system, user)
         return parseList(reply).ifEmpty { Shopping.itemsIn(heard) }
     }
 

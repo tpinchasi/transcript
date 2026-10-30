@@ -49,6 +49,11 @@ object LlamaLib {
         listener: ProgressListener?,
     ): ByteArray?
 
+    /** Keeps a context between [nativeChat]'s and [nativeFirstTokenProbability]'s
+     *  turns of up to `upTo` tokens of context: a turn that starts as the one
+     *  before reads only the rest. 0 (the default): none kept. */
+    @JvmStatic external fun nativeKeepContext(handle: Long, upTo: Int)
+
     /** How sure the model is of a one-word answer: the chance (0..1) that its
      *  reply to one system+user turn begins with `prefix` (UTF-8, e.g. "כן"),
      *  from the prompt alone — nothing is written. -1 if cancelled. Throws

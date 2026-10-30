@@ -1798,6 +1798,25 @@ Mac with the phone's model (`MisheardMacTest`, `misheard-cases.tsv`): of
 repaired and the rest left as they were; of 10 garbled, 7 were left out;
 of 12 kept aside until the rules were set, 11 came out right.
 
+**Faster on the voice button** (30.10.2026: it had about doubled the
+wait). Measured on the S25 Ultra with the app's engine and the voice
+button's own questions, two recordings:
+- **The questions read only where they differ.** The model keeps its
+  context between turns of up to 2048 tokens (`LlamaLib.nativeKeepContext`,
+  `SummaryModel`). A turn that starts as the one before reads only the
+  rest: the sentence with each candidate word differs in one word. A check
+  went from about 1.4s to 0.2s, and the misheard-word pass from about 20s
+  to 7–9s. That context holds about 156MB, freed with the model. The
+  scores aren't bit-identical: read in other pieces, they moved by up to 3
+  of 100 (the decisions need margins of 5 and more). llama-server, which
+  the rules were tried with on the Mac, reuses prompts the same way.
+- **Three quarters of the cores, the fast ones** (`Device.voiceThreads`):
+  for what the user waits for, the voice button's questions and its task,
+  rather than the summaries' half. 6 on the S25 Ultra, and on the S24 6
+  of its 10 (not measured there).
+- **Together:** a recording's wait after it's heard went from about 40s to
+  about 21s: about 6s of misheard words and 15s for the task.
+
 ## A call's tasks: whose, and when (0.9.27)
 
 The summary gave a task the other side asked of the user to them ("חיים

@@ -48,6 +48,26 @@ object Device {
      */
     fun summaryThreads(): Int = minOf((cores() / 2).coerceAtLeast(1), allowedCores()).coerceAtLeast(1)
 
+    /**
+     * Threads for the summary model on what the user waits for, and is short:
+     * the voice button's misheard words and its task. Three quarters of the
+     * cores, as for whisper, but only the fast ones: 6 on the S25 Ultra
+     * (reading 10% faster than with 4), 6 on the S24, without its 4 slow
+     * cores (asked for, 30.10.2026).
+     */
+    fun voiceThreads(): Int = minOf(threads(), fastCores()).coerceAtLeast(1)
+
+    /** Cores at least 70% as fast as the fastest: all 8 on the S25 Ultra
+     *  (4.47 and 3.53GHz), 6 of 10 on the S24 (its 1.96GHz ones aren't). */
+    fun fastCores(): Int = runCatching {
+        fastCores((0 until cores()).map { File("/sys/devices/system/cpu/cpu$it/cpufreq/cpuinfo_max_freq").readText().trim().toLong() })
+    }.getOrDefault(cores())
+
+    internal fun fastCores(maxFreqs: List<Long>): Int {
+        val top = maxFreqs.maxOrNull() ?: return 1
+        return maxFreqs.count { it * 10 >= top * 7 }.coerceAtLeast(1)
+    }
+
     /** [threads], or [gentleThreads] while [gentle]. */
     fun transcriptionThreads(): Int = limit(threads())
 

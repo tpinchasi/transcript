@@ -24,6 +24,11 @@ import java.io.File
  */
 object SummaryModel {
     private const val WATCH_MS = 5_000L
+    /** Turns of up to this context keep it between them (llama_jni): the
+     *  voice button's questions about misheard words (Misheard), a dozen
+     *  that start the same, read only where they differ. A summary's 8192
+     *  isn't kept: it would hold its memory between summaries. */
+    private const val KEEP_CONTEXT_TOKENS = 2048
 
     private var handle = 0L
     private var path: String? = null
@@ -45,6 +50,7 @@ object SummaryModel {
             val copy = Device.layersToCopy(context)
             val h = if (copy == null) LlamaLib.nativeLoad(file.path) else LlamaLib.nativeLoadCopying(file.path, copy)
             require(h != 0L) { "Couldn't load ${file.name} — is the file complete?" }
+            LlamaLib.nativeKeepContext(h, KEEP_CONTEXT_TOKENS)
             handle = h
             path = file.path
             ms = SystemClock.elapsedRealtime() - t
