@@ -51,7 +51,7 @@ object VoiceRequests {
         val me = owner.trim().substringBefore(' ').ifEmpty { "בעל הטלפון" }
         fun fill(s: String, t: String) = s.replace("{person}", person).replace("{owner}", me).replace("{text}", t)
         val yes = a.yes(SYSTEM, fill(ASKS, text))
-        log("«$text»: a request? P(כן) ${"%.2f".format(yes)}")
+        log("a request? P(כן) ${"%.2f".format(yes)}")
         if (yes < MIN_YES) return null
         val tomorrow = now.toLocalDate().plusDays(1).toString()
         val reply = a.ask(SYSTEM, fill(WHAT, VoiceReminder.annotate(text, now)).replace("{now}", now.format(NOW)).replace("{tomorrow}", tomorrow), 80)
@@ -67,7 +67,8 @@ object VoiceRequests {
     fun handle(context: Context, person: String, text: String, similarity: Float): Boolean {
         val file = Models.summaryModelFile(context) ?: return false.also { Log.i(TAG, "no summary model yet") }
         val owner = Listen.name(context)
-        val notes = mutableListOf("«$text» — $person's voice (${"%.2f".format(similarity)})")
+        val voice = "$person's voice (${"%.2f".format(similarity)})"
+        val notes = mutableListOf<String>()
         val r = try {
             understand(Misheard.asker(Summarizer(context, file, Device.summaryThreads())), person, owner, text) { notes += it }
         } catch (e: Exception) {
@@ -76,12 +77,13 @@ object VoiceRequests {
             null
         }
         if (r == null) {
-            Trail.note(context, "voice request, left:\n" + notes.joinToString("\n") { "  $it" })
+            // Not a request: its words aren't kept, the trail's two weeks included (as PRIVACY.md says).
+            Trail.note(context, "voice request, left: ${text.split(Regex("\\s+")).size} words, $voice\n" + notes.joinToString("\n") { "  $it" })
             return false
         }
         val t = Chats.addVoiceTask(context, person, r.what, r.due, r.timed, "$person: $text")
         Jobs.changes.value++
-        Trail.note(context, "voice request, a task:\n" + notes.joinToString("\n") { "  $it" })
+        Trail.note(context, "voice request, a task: «$text», $voice\n" + notes.joinToString("\n") { "  $it" })
         ListenService.notifyTask(context, person, t)
         return true
     }
