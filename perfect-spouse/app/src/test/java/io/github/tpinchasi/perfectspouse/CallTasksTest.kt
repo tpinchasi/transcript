@@ -54,6 +54,11 @@ class CallTasksTest {
         override fun yes(system: String, user: String) = 0f
     }
 
+    private class Yes(val p: Float) : Misheard.Asker {
+        override fun ask(system: String, user: String, maxTokens: Int) = ""
+        override fun yes(system: String, user: String) = p
+    }
+
     @Test
     fun askedOfTheOwnerIsMine() {
         val said = call(0 to "אתה יכול לחסוך את מה שנותר מהאננה, בבקשה?")
@@ -82,6 +87,18 @@ class CallTasksTest {
         // The owner by name, or as "the phone's owner": as it is.
         assertNull(MessageTasks.doer(Says("תומר"), q, "כיתה ד3 הורים", "תומר"))
         assertNull(MessageTasks.doer(Says("בעל הטלפון"), q, "כיתה ד3 הורים", "תומר"))
+    }
+
+    @Test
+    fun askedOfTheOwnerInAChatIsMine() {
+        // 30.10.2026: from his wife, made hers.
+        val cook = ParsedTask("חיים שלי", "להכין גחנון", sources = listOf("חיים שלי: תכין גחנון היום בארבע"))
+        assertEquals("אני", MessageTasks.doerWith(Yes(0.99f), cook, "חיים שלי", "תומר"))
+        assertNull(MessageTasks.doerWith(Yes(0.68f), cook, "חיים שלי", "תומר"))
+        // Already the owner's, someone else's, or from the owner's own message: not asked.
+        assertNull(MessageTasks.doerWith(Yes(1f), cook.copy(who = "אני"), "חיים שלי", "תומר"))
+        assertNull(MessageTasks.doerWith(Yes(1f), cook.copy(who = "נועה"), "חיים שלי", "תומר"))
+        assertNull(MessageTasks.doerWith(Yes(1f), cook.copy(sources = listOf("אני: אכין גחנון היום בארבע")), "חיים שלי", "תומר"))
     }
 
     @Test

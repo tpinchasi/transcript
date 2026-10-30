@@ -70,14 +70,17 @@ private data class TasksData(
     val lists: List<FixedList> = emptyList(),
     /** Marked as favourites, any time or none: first (UX review, 21.10.2026). */
     val favorites: List<People.Item> = emptyList(),
+    /** Open, with a day: by their day. */
+    val dated: List<People.Item> = emptyList(),
+    /** Open, without a day: newest first. */
     val open: List<People.Item> = emptyList(),
     val done: Int = 0,
     val loaded: Boolean = false,
 )
 
-/** The user's tasks: no day and time, not an event (with one, it's in בקרוב). */
+/** The user's tasks, with a day or without; not events (those are in אירועים). */
 private fun tasks(context: android.content.Context, owner: String) =
-    People.items(context).filter { !it.task.event && it.task.due == null && Reminders.isMine(it.task, owner) }
+    People.items(context).filter { !it.task.event && Reminders.isMine(it.task, owner) }
 
 /** When a task was made: its id is the time of the summary that made it (×100). */
 private fun created(t: io.github.tpinchasi.perfectspouse.ChatTask): Long =
@@ -92,7 +95,8 @@ private fun load(context: android.content.Context): TasksData {
         shopping = Shopping.load(context),
         lists = Lists.all(context),
         favorites = favorites.sortedByDescending { created(it.task) },
-        open = all.filter { !it.task.done && !it.task.favorite }.sortedByDescending { created(it.task) },
+        dated = all.filter { !it.task.done && !it.task.favorite && it.task.due != null }.sortedBy { it.task.due },
+        open = all.filter { !it.task.done && !it.task.favorite && it.task.due == null }.sortedByDescending { created(it.task) },
         done = all.count { it.task.done },
         loaded = true,
     )
@@ -102,10 +106,12 @@ private fun load(context: android.content.Context): TasksData {
  * משימות (was קניות; the designer's, 17.10.2026): the favourites — the
  * shopping list first, then the tasks marked so — then each task group the
  * user made, under its own heading with what's open in it, then "+ קבוצת
- * משימות חדשה", then what there is to do without a day and a time, newest
- * first. Done ones are one line away. UX review round 2, 24.10.2026 (B7):
- * the shopping list among the favourites, no "קבוצות משימות" of cards; more
- * than five groups, each closed until tapped.
+ * משימות חדשה", then what there is to do with a day, by its day, and without
+ * one, newest first. Done ones are one line away. The ones with a day since
+ * 30.10.2026: בית has had only today's and late ones since UX review round 3,
+ * so a task for tomorrow or later was on no tab until its day. UX review
+ * round 2, 24.10.2026 (B7): the shopping list among the favourites, no
+ * "קבוצות משימות" of cards; more than five groups, each closed until tapped.
  */
 @Composable
 fun TasksScreen(padding: PaddingValues) {
@@ -175,12 +181,21 @@ fun TasksScreen(padding: PaddingValues) {
                     Spacer(Modifier.width(6.dp))
                     Text("קבוצת משימות חדשה")
                 }
-                Caption("משימות")
             }
         }
-        if (data.open.isEmpty()) item {
+        // With a day ("עם מועד") above, by their day; then those without. One heading, "משימות", while none has a day.
+        if (data.dated.isNotEmpty()) {
+            item(key = "caption\u0001dated") { Caption("עם מועד", Modifier.padding(horizontal = 20.dp)) }
+            items(data.dated, key = { "${it.person}\u0001${it.task.id}" }) { item ->
+                TaskRow(item, data.owner, Modifier.padding(horizontal = 20.dp), onDone = { on -> markDone(context, nav, item.person, item.task, on) }) { sheet = item }
+            }
+        }
+        if (data.dated.isEmpty() || data.open.isNotEmpty()) item(key = "caption\u0001open") {
+            Caption(if (data.dated.isEmpty()) "משימות" else "בלי מועד", Modifier.padding(horizontal = 20.dp))
+        }
+        if (data.open.isEmpty() && data.dated.isEmpty()) item {
             Text(
-                "אין משימות פתוחות. מה שיבקשו ממך בלי יום ושעה יגיע לכאן, ואפשר גם להוסיף בקול.",
+                "אין משימות פתוחות. מה שיבקשו ממך יגיע לכאן, ואפשר גם להוסיף בקול.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
@@ -265,9 +280,13 @@ fun TaskRow(item: People.Item, owner: String, modifier: Modifier = Modifier, onD
     val t = item.task
     // Added by voice: said so (the designer's "הוספת בקול").
     val origin = if (sourceOf(item) == Source.VOICE) "הוספת בקול" else Reminders.origin(item.person, t, item.via)
+    // Its day, as a reminder's row has it: red, and said, when it's late.
+    val now = System.currentTimeMillis()
+    val whenText = whenLine(t, now)
+    val late = !t.done && Reminders.late(t, now)
     Column(
         modifier.clickable(onClickLabel = "לפתוח", onClick = onOpen).semantics(mergeDescendants = true) {
-            contentDescription = listOf(taskText(t, owner), origin, if (t.done) "בוצע" else "לא בוצע").joinToString(". ")
+            contentDescription = listOfNotNull(taskText(t, owner), origin, whenText, if (t.done) "בוצע" else "לא בוצע").joinToString(". ")
         },
     ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -280,7 +299,11 @@ fun TaskRow(item: People.Item, owner: String, modifier: Modifier = Modifier, onD
                     color = if (t.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 )
                 // Where it came from, in words; not its icon (UX review, 21.10.2026: the item's sheet has it all).
-                Text(origin, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    listOfNotNull(origin, whenText).joinToString("  ·  "), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.labelSmall,
+                    color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (late) FontWeight.Medium else null,
+                )
             }
         }
         Hairline()

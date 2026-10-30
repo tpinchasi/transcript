@@ -175,8 +175,11 @@ mic button is on אירועים and משימות; the gear is on אירועים.
   ones only: going back over old messages fills no list. On the Mac
   (llama.cpp, the app's model, 17.10.2026): 7 tasks and 2 or 3 lists, all
   right in 3 of 3 runs each, the rest left as tasks.
-- **משימות:** what's to do without a day and a time, newest first, with
-  where it came from ("אמא · בשיחה היום"). Ticked off: "N הושלמו ›".
+- **משימות:** what's to do, with where it came from ("אמא · בשיחה היום"):
+  with a day ("עם מועד"), by its day, and when; then without one ("בלי
+  מועד"), newest first. Ticked off: "N הושלמו ›". The ones with a day since
+  0.9.35: בית has only today's and late ones, so a task for tomorrow or
+  later had been on no tab until its day.
 
 **The mic** (`VoiceReminder.kt`):
 - from בקרוב: "מה ליצור?" while it listens, with "משימה" and "תזכורת" to
@@ -1882,6 +1885,14 @@ tasks get their messages (Chats.withSources), as CallTasks does for calls:
   it came from — "the phone's owner, whoever wrote it, or everyone?" (8 of
   8 on the Mac; the owner named by name counts as the owner, after the
   writer, whose name may have it: "עינת אמא של תומר").
+- **Who, with one person** (0.9.35): a task the summary made the writer's
+  is asked about their message — "do they ask the phone's owner to do
+  it?", P("כן") at least 0.8. "תכין גחנון היום בארבע", from his wife, had
+  been made hers: on her page only. On the Mac (`MessageTasksMacTest`), 36
+  of 36: every request at 0.93 or more, what they'll do themselves at 0.68
+  or less. Asked to pick "them or the owner" instead, it gave the owner 6
+  of theirs. Left as they are: a mixed sentence ("אני אסיע ואתה תאסוף")
+  and "תזכיר לי…".
 - **When:** kept if one of its messages says a day or an hour, or it's the
   day of an event of these messages or a saved one; otherwise none. A
   call's tasks keep the day of a saved event too.

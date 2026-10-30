@@ -772,7 +772,7 @@ class TranscribeService : Service() {
         // Each with the messages it came from; an event the same as one saved
         // on its day (anyone's) isn't made again (Dedup).
         val sourced = Chats.withSources(tasks, messages, MyVoice.load(this).name)
-        // Who's to do each, in a group, and whether a time was said for it (MessageTasks).
+        // Who's to do each, and whether a time was said for it (MessageTasks).
         val day = java.time.Instant.ofEpochMilli(messages.last().time).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
         val sure = MessageTasks.check(this, s, sourced, chat, open, MyVoice.load(this).name, day)
         val checked = Dedup.run(this, s, name, sure, progress = { progress(it, 0.97f) }) {

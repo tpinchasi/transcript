@@ -174,6 +174,23 @@ fun SummaryText(text: String, compact: Boolean = false) {
 fun taskText(t: ChatTask, owner: String): String =
     if (t.who.isNotEmpty() && !Reminders.isMine(t, owner)) "${t.who}: ${t.what}" else t.what
 
+/** When a reminder is, as its row says: its day (and hour), "באיחור" first if it's late, and how it repeats. */
+fun whenLine(t: ChatTask, now: Long): String? {
+    val late = io.github.tpinchasi.perfectspouse.Reminders.late(t, now)
+    val repeatText = when {
+        t.event -> null
+        t.repeat != null -> io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeat)?.text
+        t.repeatSuggested != null -> io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeatSuggested)?.let { "חוזר " + it.text + "?" }
+        else -> null
+    }
+    return when {
+        t.at != null -> if (t.timed) Dates.dayAndTime(t.at) else Dates.day(t.at)
+        // A day with no hour: the day alone ("היום", not "היום ב-9:00").
+        t.due != null -> (if (late) "באיחור · " else "") + if (t.timed) Dates.dayAndTime(t.due) else Dates.day(t.due)
+        else -> null
+    }?.let { w -> repeatText?.let { "$w · $it" } ?: w } ?: repeatText
+}
+
 /**
  * A reminder: a 48dp checkbox, what to do, whose and from where, and when
  * (red, with the word, when it's late). The row opens the reminder's
@@ -191,18 +208,7 @@ fun ReminderRow(
     val t = item.task
     val now = System.currentTimeMillis()
     val late = io.github.tpinchasi.perfectspouse.Reminders.late(t, now)
-    val repeatText = when {
-        t.event -> null
-        t.repeat != null -> io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeat)?.text
-        t.repeatSuggested != null -> io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeatSuggested)?.let { "חוזר " + it.text + "?" }
-        else -> null
-    }
-    val whenText = when {
-        t.at != null -> if (t.timed) Dates.dayAndTime(t.at) else Dates.day(t.at)
-        // A day with no hour: the day alone ("היום", not "היום ב-9:00").
-        t.due != null -> (if (late) "באיחור · " else "") + if (t.timed) Dates.dayAndTime(t.due) else Dates.day(t.due)
-        else -> null
-    }?.let { w -> repeatText?.let { "$w · $it" } ?: w } ?: repeatText
+    val whenText = whenLine(t, now)
     val origin = if (showPerson) Reminders.origin(item.person, t, item.via) else null
     val parts = item.parts.filter { !it.done || t.done }
     val label = listOfNotNull(
