@@ -41,9 +41,10 @@ flowchart LR
   subgraph Engines[On the phone]
     W["Whisper: ivrit.ai Hebrew"]
     D["sherpa-onnx: speakers and voiceprints"]
-    G["Gemma 4 E4B: summary, tasks, checks"]
-    V["Gemma vision part: pictures"]
     Z["Streaming Hebrew Zipformer: name spotting"]
+    V["Gemma vision part: pictures, PDFs"]
+    G["Gemma 4 E4B: summary, tasks, checks"]
+    MW["Word correction: Hebrew word list + Gemma's yes/no"]
   end
   subgraph OUT[What comes out]
     T["Tasks and events, per person"]
@@ -53,13 +54,19 @@ flowchart LR
     S["Shared group sheets"]
     L["Shopping list and task groups"]
   end
-  CALL --> W --> D --> G
-  WAN --> G
-  WAL --> G
-  SMS --> G
-  MAIL --> G
-  SHARE --> V --> G
+  CALL --> W
+  W -->|"calls"| D
+  D --> G
+  WAN & WAL & SMS & MAIL --> G
+  WAN & WAL -->|"voice notes"| W
+  W -->|"voice notes"| G
+  WAN & WAL & SHARE -->|"pictures, PDFs"| V
+  V --> G
   BTN --> W
+  W -->|"voice button"| MW
+  MW -->|"voice button"| G
+  G -->|"tasks from calls, voice notes, pictures"| MW
+  MW --> T
   HOME --> Z --> D
   G --> T --> A
   T --> N
@@ -79,6 +86,11 @@ The ground rules everything follows:
   model are never both busy.
 - **The summary model stays loaded** between jobs (`SummaryModel`), and is
   freed when free memory falls under 1.5 GB.
+- **Words the speech model got wrong are corrected** (`Misheard`, §4):
+  a word the Hebrew word list doesn't know, or that doesn't fit, is
+  replaced by a sound-alike that Gemma says fits, before the voice button
+  reads what was said, and in tasks that came from a call, a voice note or
+  a picture.
 - **Hebrew throughout.** Whisper's language is fixed to Hebrew. Gemma may
   write only Hebrew and Latin letters (`nativeSetHebrewOnly`), since it
   slipped Arabic words into Hebrew summaries whatever the prompt said.
