@@ -23,6 +23,9 @@ the same requirements:
   links it, from WhatsApp itself as a linked device
   ([whatsmeow](https://github.com/tulir/whatsmeow), see below).
 
+How it's put together, flow by flow, with the component and the model at
+each step: [ARCHITECTURE.md](ARCHITECTURE.md).
+
 Nothing is uploaded anywhere. What's different is that this app is for
 everyone, not for its developer:
 
@@ -1939,6 +1942,9 @@ The UX review suggested these follow-ups:
 - a home-screen widget
 
 ## Code
+
+The full map, file by file along each flow, is in
+[ARCHITECTURE.md](ARCHITECTURE.md); a few of the files:
 
 - `Settings.kt`: what the user chooses (people, quiet groups, notification
   preference) and the fixed values.
