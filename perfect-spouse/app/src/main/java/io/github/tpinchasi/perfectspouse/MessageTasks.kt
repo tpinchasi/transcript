@@ -24,6 +24,15 @@ import kotlin.coroutines.cancellation.CancellationException
  *   owner", it gave the owner 6 of theirs.) "תכין גחנון היום בארבע", from
  *   his wife, was made hers (30.10.2026): on her page, not on בית or in a
  *   notification.
+ * - Asked to do, with one person: a task of the user's that only their
+ *   messages are behind (none of the user's own) is asked once more: is it
+ *   something to remember and do, not only to answer? (P("כן") at least
+ *   0.5.) With the user's replies missing (notifications only), a question
+ *   became the user's task (3.11.2026): "מה הכוונה השיעור השני שם? איפה?"
+ *   made "להבין את הכוונה של השיעור השני". On the Mac, of 56: every request
+ *   at 0.93 or more, every question or bit of news at 0.28 or less. Asked as
+ *   the who question above, the questions came out yes too (up to 0.99), and
+ *   asked so, the writer's own plans do (0.98): two questions, not one.
  * - When: kept if a message it came from says a day or an hour, or it's the
  *   day of an event (of these messages, or saved); otherwise none — that
  *   task was dated the day of the message, and late as it was made.
@@ -36,6 +45,9 @@ object MessageTasks {
     private const val ASKS = "{sender} כתב/ה לבעל הטלפון: \"{msg}\"\nהאם {sender} מבקש/ת מבעל הטלפון לעשות את זה: \"{what}\"? ענה רק כן או לא."
     /** P("כן") at least this: asked of the owner. */
     private const val MIN_ASKS = 0.8f
+    private const val TO_DO = "{sender} כתב/ה לבעל הטלפון: \"{msg}\"\nהאם {sender} מבקש/ת מבעל הטלפון לעשות את זה: \"{what}\" — משהו שצריך לזכור ולעשות, לא רק לענות בהודעה? ענה רק כן או לא."
+    /** P("כן") under this: not something to do. */
+    private const val MIN_TO_DO = 0.5f
 
     /** A source line ("who: text") split. */
     private fun split(line: String) = line.substringBefore(": ", "").trim() to line.substringAfter(": ", line).trim()
@@ -72,6 +84,37 @@ object MessageTasks {
         return if (p >= MIN_ASKS) "אני" else null
     }
 
+    /** Of a chat with one person, a task of the user's from their messages alone: is it something to do
+     *  (false: leave it out)? null: not asked — the user's own message is behind it, or it isn't theirs. */
+    internal fun toDo(a: Misheard.Asker, t: ParsedTask, owner: String): Boolean? {
+        if (t.event || !Reminders.isMine(t.who, owner) || t.sources.isEmpty()) return null
+        val me = owner.trim()
+        val lines = t.sources.map(::split)
+        if (lines.any { (w, _) -> w.isEmpty() || w == "אני" || w == me }) return null
+        val sender = lines.first().first
+        val msg = lines.joinToString(" ") { it.second }
+        return a.yes(SYSTEM_ONE, TO_DO.replace("{sender}", sender).replace("{msg}", msg).replace("{what}", t.what)) >= MIN_TO_DO
+    }
+
+    /** Who's to do each (a group; one person), and, with one person, whether it's to do at all. */
+    internal fun sure(a: Misheard.Asker, items: List<ParsedTask>, chat: Chat, owner: String, notes: MutableList<String>): List<ParsedTask> =
+        items.mapNotNull { t ->
+            try {
+                if (chat.group) doer(a, t, chat.name, owner)?.let { who -> notes += "«${t.what}»: ${who}'s, not the user's"; t.copy(who = who) } ?: t
+                else {
+                    val mine = doerWith(a, t, chat.name, owner)?.let { me -> notes += "«${t.who}: ${t.what}»: asked of the user — mine"; t.copy(who = me) } ?: t
+                    // A service's are asked by ServiceTasks.
+                    // Its words aren't kept in the trail: left out, they're nowhere else either.
+                    if (!chat.service && toDo(a, mine, owner) == false) null.also { notes += "a task of ${mine.what.split(' ').size} words: only to answer, or news — left out" } else mine
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "asking who failed", e)
+                t
+            }
+        }
+
     /** The tasks with no time said for them, undated. `eventDays`: of these messages' events and the saved ones. */
     internal fun undated(items: List<ParsedTask>, day: LocalDate, eventDays: Set<LocalDate>, zone: ZoneId = ZoneId.systemDefault(), log: (String) -> Unit = {}): List<ParsedTask> {
         val days = eventDays + items.filter { it.event }.mapNotNull { e -> e.due?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } }
@@ -90,18 +133,7 @@ object MessageTasks {
         // A day's name said on that day, left by the model with both days.
         val saidAt = chat.messages.lastOrNull()?.time ?: System.currentTimeMillis()
         val settled = items.map { t -> Chats.settle(t, saidAt, t.sources.map { split(it).second }) }
-        val a = Misheard.asker(s)
-        val whose = settled.map { t ->
-            try {
-                if (chat.group) doer(a, t, chat.name, owner)?.let { who -> notes += "«${t.what}»: ${who}'s, not the user's"; t.copy(who = who) } ?: t
-                else doerWith(a, t, chat.name, owner)?.let { me -> notes += "«${t.who}: ${t.what}»: asked of the user — mine"; t.copy(who = me) } ?: t
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "asking who failed", e)
-                t
-            }
-        }
+        val whose = sure(Misheard.asker(s), settled, chat, owner, notes)
         val eventDays = saved.filter { it.event }.mapNotNull { e -> (e.at ?: e.due)?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } }.toSet()
         val out = undated(whose, day, eventDays, zone) { notes += it }
         if (notes.isNotEmpty()) Trail.note(context, "messages' tasks (${chat.name}):\n" + notes.joinToString("\n") { "  $it" })

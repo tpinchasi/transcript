@@ -16,6 +16,31 @@ import java.time.ZonedDateTime
  * runs each (5) at the phone's temperature (0.2), seeded.
  */
 class ChatSummaryMacTest {
+    /** Gemma's yes/no as on the phone (P("כן") of the first token), for MessageTasks' questions. */
+    private class Yes(private val url: String) : Misheard.Asker {
+        private fun post(system: String, user: String, maxTokens: Int, probs: Boolean): JSONObject {
+            val body = JSONObject()
+                .put("messages", listOf(mapOf("role" to "system", "content" to system), mapOf("role" to "user", "content" to user)))
+                .put("temperature", 0).put("max_tokens", maxTokens)
+                .put("chat_template_kwargs", mapOf("enable_thinking" to false))
+            if (probs) body.put("logprobs", true).put("top_logprobs", 8)
+            val c = URL("$url/v1/chat/completions").openConnection() as HttpURLConnection
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            return JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("choices").getJSONObject(0)
+        }
+
+        override fun ask(system: String, user: String, maxTokens: Int) = post(system, user, maxTokens, false).getJSONObject("message").getString("content").trim()
+
+        override fun yes(system: String, user: String): Float {
+            val top = post(system, user, 2, true).getJSONObject("logprobs").getJSONArray("content").getJSONObject(0).getJSONArray("top_logprobs")
+            return (0 until top.length()).map { top.getJSONObject(it) }
+                .filter { it.getString("token").trim().startsWith("כן") }.sumOf { kotlin.math.exp(it.getDouble("logprob")) }.toFloat()
+        }
+    }
+
     private fun ask(url: String, system: String, user: String, seed: Int): String {
         val body = JSONObject()
             .put("messages", listOf(mapOf("role" to "system", "content" to system), mapOf("role" to "user", "content" to user)))
@@ -70,7 +95,11 @@ class ChatSummaryMacTest {
             for (seed in 1..runs) {
                 val reply = ask(url, system, user, seed)
                 val tasks = Chats.parseTasks(reply, zone).second
-                out.appendText("--- seed $seed\n$reply\n  tasks: " + tasks.joinToString(" / ") { "«${it.who}: ${it.what}»" + (it.due?.let { d -> " @" + java.time.Instant.ofEpochMilli(d).atZone(zone).toLocalDate() } ?: "") } + "\n")
+                fun show(l: List<ParsedTask>) = l.joinToString(" / ") { "«${it.who}: ${it.what}»" + (it.due?.let { d -> " @" + java.time.Instant.ofEpochMilli(d).atZone(zone).toLocalDate() } ?: "") }
+                // Then as the phone goes on: each with its messages, and MessageTasks' who and to-do questions.
+                val notes = mutableListOf<String>()
+                val sure = MessageTasks.sure(Yes(url), Chats.withSources(tasks, c.messages, "קרן"), c, "קרן", notes)
+                out.appendText("--- seed $seed\n$reply\n  tasks: ${show(tasks)}\n  after MessageTasks: ${show(sure)}\n" + notes.joinToString("") { "    $it\n" })
             }
         }
     }

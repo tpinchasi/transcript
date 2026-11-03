@@ -1896,6 +1896,21 @@ tasks get their messages (Chats.withSources), as CallTasks does for calls:
   or less. Asked to pick "them or the owner" instead, it gave the owner 6
   of theirs. Left as they are: a mixed sentence ("אני אסיע ואתה תאסוף")
   and "תזכיר לי…".
+- **To do, or only to answer** (0.9.36): with one person, a task of the
+  user's that only their messages are behind (none of the user's own) is
+  asked once more — "something to remember and do, not only to answer?" —
+  and left out under P("כן") 0.5. A user's chat read from notifications
+  (so without the user's replies) made "להבין את הכוונה של השיעור השני"
+  of a forwarded question. On the Mac, 56 of 56: requests at 0.93 or more,
+  questions and news at 0.28 or less; the who question gave those
+  questions yes (up to 0.99), so it's a second question. Run as the phone
+  does on that chat (`ChatSummaryMacTest`), 5 of 5 runs leave the user no
+  task from the notifications alone, and keep "לבקש קבלה על שם לידור
+  יעקב" with both sides. A task left out leaves only its length in the
+  trail. The same chat's "11.2026" was the parser's: "03.11.2026" opening
+  the line lost "03." as a list's number; now a list's number has no digit
+  after it, a date before the colon is the when, and a task without words
+  isn't one.
 - **When:** kept if one of its messages says a day or an hour, or it's the
   day of an event of these messages or a saved one; otherwise none. A
   call's tasks keep the day of a saved event too.

@@ -102,6 +102,22 @@ class CallTasksTest {
     }
 
     @Test
+    fun onlyToAnswerIsNoTask() {
+        // 3.11.2026: their question, the user's replies missing.
+        val q = ParsedTask("אני", "להבין את הכוונה של השיעור השני", sources = listOf("בובי: מה הכוונה השיעור השני שם? איפה?"))
+        assertEquals(false, MessageTasks.toDo(Yes(0.28f), q, "קרן"))
+        assertEquals(true, MessageTasks.toDo(Yes(0.93f), q, "קרן"))
+        // Not asked: the user's own message behind it, someone else's, an event.
+        assertNull(MessageTasks.toDo(Yes(0f), q.copy(sources = listOf("בובי: לידור יעקב", "קרן: על שם מי לבקש קבלה")), "קרן"))
+        assertNull(MessageTasks.toDo(Yes(0f), q.copy(who = "בובי"), "קרן"))
+        assertNull(MessageTasks.toDo(Yes(0f), q.copy(event = true), "קרן"))
+        val one = Chat("בובי")
+        assertEquals(emptyList<ParsedTask>(), MessageTasks.sure(Yes(0.28f), listOf(q), one, "קרן", mutableListOf()))
+        // A service's are ServiceTasks'.
+        assertEquals(listOf(q), MessageTasks.sure(Yes(0.28f), listOf(q), one.copy(service = true), "קרן", mutableListOf()))
+    }
+
+    @Test
     fun aMessageTaskWithNoTimeSaidIsUndated() {
         val q = ParsedTask("אני", "לבדוק מה להביא", due = at(day), sources = listOf("עינת: מישהו יודע מהיכן להביא את חלקי המדידה???"))
         assertNull(MessageTasks.undated(listOf(q), day, emptySet(), zone).single().due)

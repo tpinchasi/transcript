@@ -3,7 +3,7 @@
 How the app is put together: every flow from what comes in (a call, a
 message, something said) to what comes out (a task, an event, an alarm, a
 notification), with the component and the model at each step. As of
-0.9.35 (versionCode 44, 30.10.2026). The README tells each feature's story
+0.9.36 (versionCode 45, 3.11.2026). The README tells each feature's story
 and why it is the way it is; this file is the map. Kotlin files are in
 `app/src/main/java/io/github/tpinchasi/perfectspouse/` unless a path says
 otherwise.
@@ -304,8 +304,10 @@ another minute.
    of the user's task groups, or on the shopping list, go there instead.
 8. `Chats.withSources`: each task's source messages (up to 3, by shared
    word stems).
-9. `MessageTasks.check`: whose (in a group, and since 0.9.35 one-to-one),
-   and a day kept only if a source message says one (§10).
+9. `MessageTasks.check`: whose (in a group, and since 0.9.35 one-to-one);
+   with one person, whether a task of the user's from their messages alone
+   is to do at all, not only to answer (0.9.36); and a day kept only if a
+   source message says one (§10).
 10. `Dedup.run/apply`.
 11. `Chats.saveSummary`: personal notes for one-to-one chats only; an
     event's reminder; `Reminders.sync`.
@@ -350,7 +352,9 @@ another minute.
 
 **Parsing:** `Chats.parseTasks` turns the reply into `ParsedTask`s (who,
 what, due, timed, event, repeat, why, a second date). A day with no hour
-gets 09:00; 00:00 is dropped. `parseNotes` and `parseChanges` read the
+gets 09:00; 00:00 is dropped. A list's number ("1.", "2)") is removed,
+but not a date opening the line ("03.11.2026"), which is the when, not
+who; a line with no words is no task. `parseNotes` and `parseChanges` read the
 other sections. `Chats.settle` picks between two dates the model left
 (a weekday said on that very day may mean today or next week).
 
@@ -476,6 +480,7 @@ Gemma (§13).
 | `CallTasks.doer` | The other side said it: theirs, or the owner's? | The words of the answer | Calls |
 | `MessageTasks.doer` | In a group: the owner's, the writer's, or everyone's? | The words of the answer | Groups |
 | `MessageTasks.doerWith` | One-to-one, made the writer's: do they ask the owner to do it? | P("כן") ≥ 0.8 | One-to-one chats |
+| `MessageTasks.toDo` | One-to-one, the user's from the other's messages alone: something to do, not only to answer? | P("כן") < 0.5: left out | One-to-one chats |
 | `ServiceTasks.check` | Does the message ask it of the user (or is it needed for its event), so something goes wrong if it isn't done? | "1: כן / 1: לא" per task | Services |
 | `Family.ask` | The user's tasks for a family member, in a group about them | Tasks | Groups about family |
 | `Dedup` | Which events on this day are the same one? | Groups of numbers, temperature 0 | Calls and chats |
@@ -554,7 +559,8 @@ llama-server -m ~/.cache/slm-models/gemma4-e4b-qat-ud-q4kxl.gguf --port 8111 -c 
 | Test | Variable | Covers |
 |---|---|---|
 | `MisheardMacTest` | `MISHEARD_LLAMA`, `MISHEARD_WORDS` | Misheard words, a call's tasks |
-| `MessageTasksMacTest` | `MESSAGES_LLAMA` | One-to-one: whose |
+| `MessageTasksMacTest` | `MESSAGES_LLAMA` | One-to-one: whose, and to do or only to answer |
+| `ChatSummaryMacTest` | `SUMMARY_LLAMA` | A chat's whole summary, then MessageTasks, as the phone runs them |
 | `ShoppingMacTest` | (see the test) | The open shopping list |
 | `VoiceRequestsMacTest` | `VOICE_LLAMA` | Requests said aloud |
 
