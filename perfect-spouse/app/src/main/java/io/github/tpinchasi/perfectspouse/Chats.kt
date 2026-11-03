@@ -1491,9 +1491,16 @@ object Chats {
     private fun section(lines: List<String>, start: Int): List<String> {
         val first = lines[start].substringAfter(":", "").trim().trim('*').trim()
         val body = listOf(first) + lines.drop(start + 1).takeWhile { !it.trimStart().startsWith("**") }
-        return body.map { it.trim().trimStart('-', '*', '•', ' ').replace(Regex("""^\d+[.)]\s*"""), "").replace("**", "").trim() }
+        return body.map { it.trim().trimStart('-', '*', '•', ' ').replace(LIST_NUMBER, "").replace("**", "").trim() }
             .filter { it.isNotEmpty() && !isNothing(it) }
     }
+
+    /** A list's number at a line's start ("1. ", "2)"), not a date's day ("03.11.2026"):
+     *  taken for one, the date was cut to "11.2026", and that was the task (3.11.2026). */
+    internal val LIST_NUMBER = Regex("""^\d+[.)](?!\d)\s*""")
+
+    /** "מי: מה": who's to do it, before the first colon that isn't a time's ("ב-20:03"). */
+    private val DOER = Regex("""^([^:]{1,30}):(?!\d)""")
 
     /** The personal details in the model's reply ("- detail" lines under
      *  **לזכור:** / **To remember:**). */
@@ -1615,7 +1622,10 @@ object Chats {
                     val other = two?.last()?.let { due(it.groupValues[1], time, zone) }
                     val timed = m != null && time.isNotEmpty()
                     val line = what.replace(DUE, "").replace(NO_DUE, "").trim().trimEnd('|', ' ', ',', '.')
-                    val who = line.substringBefore(":", "").trim()
+                    // A date before the colon ("03.11.2026: תשלום") is when, not who: it's read above.
+                    val split = DOER.find(line)
+                    val who = split?.groupValues?.get(1)?.trim().orEmpty().takeIf { w -> w.any { it.isLetter() } }.orEmpty()
+                    val rest = split?.let { line.substring(it.range.last + 1).trim() } ?: line
                     // "| חוזר: כל יום שלישי ב-17:00": a suggestion, for the user to say yes to.
                     // Its day gave the date above; "כל ערב ב-21:00" has none: its hour,
                     // from today (Repeat.first moves it on once it repeats).
@@ -1627,11 +1637,12 @@ object Chats {
                     val why = whyOf(raw)
                     when {
                         event -> ParsedTask("", line, due, timed, event = true, why = why, other = other)
-                        who.isNotEmpty() && who.length <= 30 -> ParsedTask(everyone(who), line.substringAfter(":").trim(), first, firstTimed, repeat = repeat, why = why, other = other.takeIf { first == due })
-                        else -> ParsedTask("", line, first, firstTimed, repeat = repeat, why = why, other = other.takeIf { first == due })
+                        who.isNotEmpty() -> ParsedTask(everyone(who), rest, first, firstTimed, repeat = repeat, why = why, other = other.takeIf { first == due })
+                        else -> ParsedTask("", rest, first, firstTimed, repeat = repeat, why = why, other = other.takeIf { first == due })
                     }
                 }
-                .filter { it.what.isNotEmpty() && !isNothing(it.what) }
+                // Something to do has words: not a date or a number alone.
+                .filter { it.what.isNotEmpty() && !isNothing(it.what) && it.what.any { c -> c.isLetter() } }
         }
         return summary to tasks
     }

@@ -30,6 +30,26 @@ class ChatsTest {
 
     private val utc = java.time.ZoneOffset.UTC
 
+    /** 3.11.2026: a reminder line opening with a date became the task "11.2026" — "03." taken for a list's number. */
+    @Test
+    fun aDateOpeningTheLineIsWhenNotTheTask() {
+        val (_, tasks) = Chats.parseTasks(
+            "**תזכורות:**\n- 03.11.2026\n- 03.11.2026: תשלום עבור השיעור\n1. אני: לבקש קבלה | 2026-11-03\n2) דנה: להביא את הספר\n- אני: להתקשר ב-20:30 | 2026-11-04",
+            utc,
+        )
+        assertEquals(
+            listOf(
+                // The date alone: nothing to do. Before the colon: when, not who.
+                ParsedTask("", "תשלום עבור השיעור", at("2026-11-03T09:00:00Z")),
+                ParsedTask("אני", "לבקש קבלה", at("2026-11-03T09:00:00Z")),
+                ParsedTask("דנה", "להביא את הספר", null),
+                // A time's colon isn't who's (its hour is the "when" column's, as ever: none there, 9:00).
+                ParsedTask("אני", "להתקשר ב-20:30", at("2026-11-04T09:00:00Z")),
+            ),
+            tasks.map { it.copy(why = null) },
+        )
+    }
+
     /** A task from a picture I sent is background, though my wife says "משימה" and "אירוע" herself; an invitation I sent is an event still (22.10.2026). */
     @Test
     fun whatISentIsBackgroundWhateverKindItIsCalled() {

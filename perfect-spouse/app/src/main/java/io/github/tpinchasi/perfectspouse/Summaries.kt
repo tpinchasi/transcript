@@ -16,7 +16,7 @@ object Summaries {
     }
 
     private fun clean(line: String) =
-        line.trim().trimStart('-', '*', '•', ' ').replace(Regex("""^\d+[.)]\s*"""), "").replace("**", "").trim()
+        line.trim().trimStart('-', '*', '•', ' ').replace(Chats.LIST_NUMBER, "").replace("**", "").trim()
 
     fun parse(text: String): Parsed {
         val lines = text.lines().filter { it.isNotBlank() }
