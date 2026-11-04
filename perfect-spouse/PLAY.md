@@ -666,7 +666,12 @@ review at all.
    - an email with a PDF sent to that account;
    - its summary and reminder in the app, with the PDF read;
    - "לנתק".
-   English captions say each step, like the Sheets video.
+   English captions say each step, like the Sheets video. **Made 4.11.2026:**
+   `~/Desktop/PerfectSpouse-Play/gmail-scope-demo.mp4` (103 s). It was
+   made on the calltest emulator with tpincha@gmail.com: connecting with
+   Google's unverified and consent screens; an email with a PDF from the
+   main account; the event notification, the summary, the PDF read and the
+   emails; "לנתק". Upload it to YouTube as Unlisted.
 5. **Verification Center → Prepare for verification** → the scope's
    justification:
 

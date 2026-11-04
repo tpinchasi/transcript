@@ -444,6 +444,12 @@ default) connects Gmail by the Gmail API (`Gmail.kt`, `ui/GmailSettings.kt`):
   permission back from Google (`GoogleAccess.revoke`, Gmail's scope only).
 - Everything stays on the phone: nothing is sent, changed or deleted in
   Gmail, and nothing goes to us (PRIVACY.md).
+- **Tried end to end on the emulator** (4.11.2026, tpincha@gmail.com).
+  Connected through Google's screens; two emails and a PDF were read from
+  Gmail; the summary made the event and its task; then disconnected. Older
+  Play services (the emulator's, 2024) can't revoke or clear a token: the
+  phone's side is cleared first, and Google's calls are given up after a
+  few seconds (`GoogleAccess.revoke`, `forget`). Not yet tried on a phone.
 
 ## Voice reminders
 
