@@ -1420,6 +1420,17 @@ through llama.cpp's and whisper.cpp's Hexagon backends:
   in the manifest, extracted native libraries, and `ADSP_LIBRARY_PATH` set to
   their folder before the backend starts. A Galaxy A36 is known to refuse
   apps; then `Npu` keeps the CPU.
+- **0.9.38's own engines, inside an app.** The same test app was run with
+  0.9.38's libraries and its `LlamaLib` and `WhisperLib`:
+  - Each yes/no check with the context kept took 0.15 s, against 0.7–1.5 s
+    on the CPU, with the same P("כן").
+  - The summary call took 21.5 s.
+  - The picture took 20.6 s, read right.
+  - Whisper on the call's first 2 minutes took 36.6 s on the NPU and 53.3 s
+    on the CPU, with the same words. With so few 30 s windows, setting up
+    the NPU weighs more: a whole call gained 3x from the command line.
+  - The NPU's memory (5 GB with the vision part) was released when the
+    model was freed.
 - **Balanced, not full power.** llama.cpp b11800's `balanced` mode read as
   fast as `burst` (838 against 831 tok/s) and wrote 17% slower; `power_saver`
   read 577 and wrote 8.9. b11429 had only full power, so llama.cpp moved to
