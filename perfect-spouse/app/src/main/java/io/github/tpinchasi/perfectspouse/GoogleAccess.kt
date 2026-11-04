@@ -36,9 +36,13 @@ object GoogleAccess {
     /** The account that gave it, if it was given. */
     fun account(context: Context): String? = prefs(context).getString("account", null)
 
-    /** Google's answer: a token, or `pendingIntent` for its screens, to show (then `fromIntent`). */
-    suspend fun authorize(context: Context, wanted: List<String> = SHARING): AuthorizationResult =
-        Identity.getAuthorizationClient(context).authorize(AuthorizationRequest.builder().setRequestedScopes(wanted.map { Scope(it) }).build()).await()
+    /** Google's answer: a token, or `pendingIntent` for its screens, to show (then `fromIntent`).
+     *  `consent`: its consent screen even if it was given before (connecting Gmail: the user sees what they give). */
+    suspend fun authorize(context: Context, wanted: List<String> = SHARING, consent: Boolean = false): AuthorizationResult =
+        Identity.getAuthorizationClient(context).authorize(
+            AuthorizationRequest.builder().setRequestedScopes(wanted.map { Scope(it) })
+                .apply { if (consent) setPrompt(AuthorizationRequest.Prompt.CONSENT) }.build(),
+        ).await()
 
     /**
      * Google's file picker, for one file: its screen asks for [DRIVE_FILE]
@@ -84,9 +88,18 @@ object GoogleAccess {
         result.toGoogleSignInAccount()?.email?.let { prefs(context).edit().putString("account", it).apply() }
     }
 
-    /** A token that came back expired: Google forgets it, and gives a new one next time. */
+    /** A token that came back expired: Google forgets it, and gives a new one next time. Older Play
+     *  services can't do it this way (the emulator's, 2024: never answers): then the older call. */
     suspend fun forget(context: Context, token: String) {
-        runCatching { Identity.getAuthorizationClient(context).clearToken(ClearTokenRequest.builder().setToken(token).build()).await() }
+        val cleared = runCatching {
+            kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                Identity.getAuthorizationClient(context).clearToken(ClearTokenRequest.builder().setToken(token).build()).await()
+                true
+            }
+        }.getOrNull() == true
+        if (!cleared) runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.google.android.gms.auth.GoogleAuthUtil.clearToken(context, token) }
+        }
     }
 
     /** "לנתק": the permission is taken back from Google too. */
@@ -97,9 +110,12 @@ object GoogleAccess {
 
     /** `scopes`, given by `email`'s account, taken back from Google (Drive's for sharing, Gmail's for reading mail: each on its own). */
     suspend fun revoke(context: Context, email: String, scopes: List<String>) {
+        // Older Play services may never answer: not waited for past 10 seconds.
         runCatching {
-            Identity.getAuthorizationClient(context)
-                .revokeAccess(RevokeAccessRequest.builder().setAccount(Account(email, "com.google")).setScopes(scopes.map { Scope(it) }).build()).await()
+            kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                Identity.getAuthorizationClient(context)
+                    .revokeAccess(RevokeAccessRequest.builder().setAccount(Account(email, "com.google")).setScopes(scopes.map { Scope(it) }).build()).await()
+            }
         }
     }
 

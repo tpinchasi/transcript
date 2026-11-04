@@ -67,6 +67,7 @@ object Gmail {
     fun reason(e: Throwable): String {
         val m = e.message.orEmpty()
         return when {
+            e is Expired -> "האישור של Google פג. אפשר לנסות שוב."
             e is NotAllowed && (m.contains("has not been used") || m.contains("is disabled") || m.contains("SERVICE_DISABLED") || m.contains("accessNotConfigured")) ->
                 "Gmail API עוד לא מופעל לאפליקציה (בצד של המפתח)."
             e is NotAllowed && (m.contains("insufficient", ignoreCase = true) || m.contains("scope", ignoreCase = true)) ->
@@ -111,11 +112,21 @@ object Gmail {
         Log.i(TAG, "connected")
     }
 
-    /** "לנתק": the permission is taken back from Google too; emails come from notifications again. */
+    /**
+     * "לנתק": emails come from notifications again at once; the permission
+     * is taken back from Google too, and Play services' token for it
+     * forgotten (or connecting again could take it without Google's screen).
+     */
     suspend fun disconnect(context: Context) {
-        account(context)?.let { GoogleAccess.revoke(context, it, listOf(SCOPE)) }
+        val account = account(context)
         prefs(context).edit().clear().apply()
         GmailJob.cancel(context)
+        Jobs.changes.value++
+        runCatching {
+            kotlinx.coroutines.withTimeoutOrNull(10_000) { GoogleAccess.authorize(context, listOf(SCOPE)) }
+                ?.takeIf { !it.hasResolution() }?.accessToken?.let { GoogleAccess.forget(context, it) }
+        }
+        if (account != null) GoogleAccess.revoke(context, account, listOf(SCOPE))
     }
 
     /** A token, without screens (in the background); null if the user has to give it again. */

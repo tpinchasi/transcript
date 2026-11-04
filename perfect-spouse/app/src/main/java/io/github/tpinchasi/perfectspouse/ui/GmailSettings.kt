@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import io.github.tpinchasi.perfectspouse.Dates
 import io.github.tpinchasi.perfectspouse.Gmail
+import io.github.tpinchasi.perfectspouse.GoogleAccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,14 +37,26 @@ fun GmailSection() {
     val problem = remember(refresh) { Gmail.problem(context) }
     var busy by remember { mutableStateOf(false) }
     var confirmOff by remember { mutableStateOf(false) }
-    val auth = rememberGoogleAuth(listOf(Gmail.SCOPE), onFail = { nav.tell(it); busy = false }, what = "לקרוא מיילים מ-Gmail", permission = "Gmail") { token ->
+    // Play services may hand back a token Google no longer takes (the access
+    // was removed in the Google account): forgotten, and Google asked once more.
+    var retried by remember { mutableStateOf(false) }
+    val again = remember { mutableStateOf<(() -> Unit)?>(null) }
+    val auth = rememberGoogleAuth(listOf(Gmail.SCOPE), onFail = { nav.tell(it); busy = false }, what = "לקרוא מיילים מ-Gmail", permission = "Gmail", consent = true) { token ->
         scope.launch {
             val r = withContext(Dispatchers.IO) { runCatching { Gmail.connect(context, token) } }
+            if (r.exceptionOrNull() is Gmail.Expired && !retried) {
+                retried = true
+                GoogleAccess.forget(context, token)
+                again.value?.invoke()
+                return@launch
+            }
+            retried = false
             busy = false
             if (r.isSuccess) nav.tell("Gmail מחובר: מעכשיו נקרא כל מייל, עם הקבצים שמצורפים אליו")
             else nav.tell("לא הצלחנו להתחבר ל-Gmail. " + Gmail.reason(r.exceptionOrNull()!!))
         }
     }
+    again.value = auth
     ListItem(
         headlineContent = { Text("מיילים מלאים מ-Gmail") },
         supportingContent = {

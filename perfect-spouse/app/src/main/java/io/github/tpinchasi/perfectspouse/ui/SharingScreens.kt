@@ -85,7 +85,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun rememberGoogleAuth(
     scopes: List<String>, onFail: (String) -> Unit, pickFile: String? = null, what: String = "לשתף", permission: String = "Google Drive",
-    onToken: (String) -> Unit,
+    consent: Boolean = false, onToken: (String) -> Unit,
 ): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -109,7 +109,7 @@ fun rememberGoogleAuth(
     return {
         scope.launch {
             picking = pickFile != null && !GoogleAccess.granted(context, pickFile)
-            val r = runCatching { if (picking) GoogleAccess.pick(context, pickFile!!) else GoogleAccess.authorize(context, scopes) }.getOrElse { e ->
+            val r = runCatching { if (picking) GoogleAccess.pick(context, pickFile!!) else GoogleAccess.authorize(context, scopes, consent) }.getOrElse { e ->
                 onFail("לא הצלחנו לקבל אישור מ-Google" + ((e as? ApiException)?.statusCode?.let { " ($it)" } ?: "") + ".")
                 return@launch
             }
