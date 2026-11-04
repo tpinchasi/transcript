@@ -13,8 +13,17 @@ object LlamaLib {
         fun onProgress(phase: Int, done: Int, total: Int)
     }
 
+    /** All of a model's layers, for [nativeLoad]'s `npuLayers`. */
+    const val ALL_LAYERS = 99
+
     @JvmStatic private external fun nativeInit()
-    @JvmStatic external fun nativeLoad(modelPath: String): Long
+    /** The NPU's name ("HTP0": a Snapdragon's Hexagon, 8 Gen 3 and later) if
+     *  this phone has one the app can use; null if not. */
+    @JvmStatic external fun nativeNpu(): String?
+    /** `npuLayers`: how many layers go on the NPU ([nativeNpu]; [ALL_LAYERS]
+     *  for all); 0, the CPU only, as on a phone without one. With some but not
+     *  all, the rest are read from the mapped file, as [nativeLoadCopying]'s. */
+    @JvmStatic external fun nativeLoad(modelPath: String, npuLayers: Int): Long
     /** Like [nativeLoad], with only the first `copyLayers` layers' weights
      *  copied into the CPU's own layout; the rest are read from the mapped
      *  file, which Android can drop rather than kill other apps. */

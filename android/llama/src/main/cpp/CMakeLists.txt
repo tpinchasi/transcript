@@ -33,11 +33,25 @@ set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
 set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
 
-# Same llama.cpp build that was tested with Gemma 4 E2B on the Mac.
+# The Snapdragon NPU (Hexagon), when the NPU kit is there (../../../../npu/
+# build-kit.sh, -DNPU_KIT from build.gradle.kts): ggml's Hexagon backend,
+# built in like the rest. What it needs from Qualcomm's SDK, which only runs
+# on Linux, comes from the kit; the NPU-side libraries are packaged from it
+# too. Without the kit: the CPU only, as before. OpenCL (the GPU) stays out:
+# on the S25 Ultra it was slower and made the screen stutter.
+if (NPU_KIT AND IS_DIRECTORY "${NPU_KIT}/llama/sdk")
+    set(GGML_HEXAGON ON CACHE BOOL "" FORCE)
+    set(HEXAGON_SDK_ROOT "${NPU_KIT}/llama/sdk" CACHE PATH "" FORCE)
+    set(HEXAGON_TOOLS_ROOT "${NPU_KIT}/llama/sdk" CACHE PATH "" FORCE)
+    message(STATUS "llamajni: with the Hexagon NPU backend (${NPU_KIT})")
+endif()
+
+# b11800: the first tested with the NPU (4.11.2026), and the first with its
+# power modes (GGML_HEXAGON_POWER_MODE, set in llama_jni.cpp).
 FetchContent_Declare(
     llama
-    URL https://github.com/ggml-org/llama.cpp/archive/refs/tags/b11429.tar.gz
-    URL_HASH SHA256=0487b2e58d0f87c50def234ebda5dd8c1ab6c7afbc440ebef0080203110db6d7
+    URL https://github.com/ggml-org/llama.cpp/archive/refs/tags/b11800.tar.gz
+    URL_HASH SHA256=1e12ebaa1264bcbe65354bb49c4a8159c8930d24bdc68ce71a1a931aaef87a3a
 )
 FetchContent_MakeAvailable(llama)
 

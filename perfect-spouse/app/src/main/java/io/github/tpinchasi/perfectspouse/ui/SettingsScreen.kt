@@ -309,6 +309,8 @@ fun SettingsScreen() {
                 style = MaterialTheme.typography.bodyMedium,
             )
 
+            AdvancedSection()
+
             // No help here: it's behind "?" (UX review round 3, 27.10.2026: L8).
             SmallNote("גרסה ${BuildConfig.VERSION_NAME}")
             Text("", Modifier.padding(bottom = 32.dp))

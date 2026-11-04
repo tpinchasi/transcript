@@ -21,7 +21,7 @@ object WhisperLib {
 
     fun load(context: android.content.Context, model: ModelRef): Long {
         init(context)
-        return if (model.bundled) nativeInitFromAsset(context.assets, model.path) else nativeInit(model.path)
+        return if (model.bundled) nativeInitFromAsset(context.assets, model.path, false) else nativeInit(model.path, false)
     }
 
     fun interface ProgressListener {
@@ -29,8 +29,13 @@ object WhisperLib {
     }
 
     @JvmStatic external fun nativeLoadBackends(libDir: String)
-    @JvmStatic external fun nativeInit(modelPath: String): Long
-    @JvmStatic external fun nativeInitFromAsset(assets: android.content.res.AssetManager, path: String): Long
+    /** Loads the NPU's backend (once); true if the NPU is then there to use. */
+    @JvmStatic external fun nativeLoadNpu(libDir: String): Boolean
+    /** The NPU's name ("HTP0") if its backend loaded and the app may use it; null if not. */
+    @JvmStatic external fun nativeNpu(): String?
+    /** `npu`: the encoder on the NPU ([nativeNpu]); the decoder stays on the CPU. */
+    @JvmStatic external fun nativeInit(modelPath: String, npu: Boolean): Long
+    @JvmStatic external fun nativeInitFromAsset(assets: android.content.res.AssetManager, path: String, npu: Boolean): Long
     @JvmStatic external fun nativeFree(handle: Long)
     @JvmStatic external fun nativeCancel(handle: Long)
     @JvmStatic external fun nativeSystemInfo(): String

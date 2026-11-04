@@ -1,0 +1,77 @@
+diff --git a/ggml/src/ggml-hexagon/CMakeLists.txt b/ggml/src/ggml-hexagon/CMakeLists.txt
+index 9444f73..1361ba2 100644
+--- a/ggml/src/ggml-hexagon/CMakeLists.txt
++++ b/ggml/src/ggml-hexagon/CMakeLists.txt
+@@ -84,7 +84,7 @@ function(build_htp_skel V)
+             -DDSP_VERSION=${V}
+             -DPython3_EXECUTABLE=${Python3_EXECUTABLE}
+             -DPREBUILT_LIB_DIR="toolv21_${V}")
+-    list(APPEND HTP_SKELS ${CMAKE_CURRENT_BINARY_DIR}/libggml-htp-${V}.so)
++    list(APPEND HTP_SKELS ${CMAKE_CURRENT_BINARY_DIR}/libwhisper-htp-${V}.so)
+     list(APPEND HTP_PROJECTS htp-${V})
+     set(HTP_SKELS ${HTP_SKELS} PARENT_SCOPE)
+     set(HTP_PROJECTS ${HTP_PROJECTS} PARENT_SCOPE)
+diff --git a/ggml/src/ggml-hexagon/ggml-hexagon.cpp b/ggml/src/ggml-hexagon/ggml-hexagon.cpp
+index cf2e37a..f1ad18a 100644
+--- a/ggml/src/ggml-hexagon/ggml-hexagon.cpp
++++ b/ggml/src/ggml-hexagon/ggml-hexagon.cpp
+@@ -2110,7 +2110,7 @@ void ggml_hexagon_session::allocate(const ggml_hexagon_device_config & config) n
+     char session_uri[256];
+     {
+         char htp_uri[256];
+-        snprintf(htp_uri, sizeof(htp_uri), "file:///libggml-htp-v%u.so?htp_iface_skel_handle_invoke&_modver=1.0", opt_arch);
++        snprintf(htp_uri, sizeof(htp_uri), "file:///libwhisper-htp-v%u.so?htp_iface_skel_handle_invoke&_modver=1.0", opt_arch);
+ 
+         struct remote_rpc_get_uri u = {};
+         u.session_id      = this->session_id;
+diff --git a/ggml/src/ggml-hexagon/htp/CMakeLists.txt b/ggml/src/ggml-hexagon/htp/CMakeLists.txt
+index 2edd653..2398ee4 100644
+--- a/ggml/src/ggml-hexagon/htp/CMakeLists.txt
++++ b/ggml/src/ggml-hexagon/htp/CMakeLists.txt
+@@ -12,7 +12,7 @@ include_directories(
+     ${CMAKE_CURRENT_SOURCE_DIR}
+     ${CMAKE_CURRENT_BINARY_DIR})
+ 
+-set(HTP_LIB ggml-htp-${DSP_VERSION})
++set(HTP_LIB whisper-htp-${DSP_VERSION})
+ 
+ add_library(${HTP_LIB} SHARED
+     main.c
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index cc222bc..1be4c93 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -1012,7 +1012,10 @@ static bool whisper_kv_cache_init(
+     cache.k = ggml_new_tensor_1d(ctx, wtype, n_elements);
+     cache.v = ggml_new_tensor_1d(ctx, wtype, n_elements);
+ 
+-    cache.buffer = ggml_backend_alloc_ctx_tensors(ctx, backend);
++    // In host memory, so writing them (CPY) can run on the CPU: the
++    // Hexagon NPU backend can't, and would abort.
++    GGML_UNUSED(backend);
++    cache.buffer = ggml_backend_alloc_ctx_tensors_from_buft(ctx, ggml_backend_cpu_buffer_type());
+     if (!cache.buffer) {
+         WHISPER_LOG_ERROR("%s: failed to allocate memory for the kv cache\n", __func__);
+         return false;
+@@ -1747,7 +1750,9 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+ 
+     auto create_tensor = [&](asr_tensor type, asr_system system, ggml_tensor * meta, int layer = 0) -> ggml_tensor * {
+         ggml_op op = ASR_TENSOR_INFO.at(type);
+-        ggml_backend_buffer_type_t buft = select_weight_buft(hparams, meta, op, buft_list);
++        // Only the encoder on an accelerator (the NPU): the decoder's one token
++        // at a time is faster, and right, on the CPU.
++        ggml_backend_buffer_type_t buft = system == ASR_SYSTEM_ENCODER ? select_weight_buft(hparams, meta, op, buft_list) : ggml_backend_cpu_buffer_type();
+         if (!buft) {
+             throw std::runtime_error(format("failed to find a compatible buffer type for tensor %s", ASR_TENSOR_NAMES.at(system).at(type)));
+         }
+@@ -3648,7 +3653,9 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
+ 
+     // decoder allocator
+     {
+-        bool ok = whisper_sched_graph_init(state->sched_decode, state->backends,
++        std::vector<ggml_backend_t> cpu_only;  // decoding on the CPU only (see the decoder's weights)
++        for (auto * be : state->backends) if (ggml_backend_dev_type(ggml_backend_get_device(be)) == GGML_BACKEND_DEVICE_TYPE_CPU) cpu_only.push_back(be);
++        bool ok = whisper_sched_graph_init(state->sched_decode, cpu_only,
+                 [&]() {
+                     const auto & hparams = ctx->model.hparams;
+ 

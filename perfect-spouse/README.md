@@ -1390,6 +1390,75 @@ ROADMAP.md §8):
 - Each old file is deleted once its replacement is in and the right size
   (`Models.replaced`).
 
+## The NPU (0.9.38)
+
+On a Snapdragon 8 Gen 3, 8 Elite or 8 Elite Gen 5, Gemma and Whisper's
+encoder run on the phone's NPU, Qualcomm's Hexagon (`Npu.kt`). Elsewhere,
+and when that fails, they run on the CPU as before. A beta tester on an S25+
+found the app heating the phone and draining its battery. In October the GPU
+had been tried and dropped: on the S25 Ultra, Vulkan's shaders didn't
+compile, and OpenCL lost to the CPU and made the screen stutter. The NPU
+doesn't draw the screen: in every run here the GPU stayed at 0%.
+
+**Tried on the S25 Ultra** (4.11.2026), with the app's own model files
+through llama.cpp's and whisper.cpp's Hexagon backends:
+
+| | CPU | NPU |
+|---|---|---|
+| Gemma reading a prompt | 53–64 tok/s | 750–910 tok/s |
+| Gemma writing | 14.7 tok/s | 14–16 tok/s (8.2 / 13.9 after a long prompt) |
+| The 92 yes/no checks of `MessageTasksMacTest` | 195 s, all right | 38 s, all right; P("כן") within 0.035 |
+| A 5,632-token summary pass, reading | 183 s | 8 s |
+| A picture | 101 s | 24 s, 97% the same words |
+| A 4:40 call | 141–152 s | 48–53 s |
+| 100 FLEURS Hebrew clips | 1,325 s, 23.1% WER | 190 s, 22.9% WER |
+| Battery, screen off, above idle: the checks / a summary | 719 J / 179 J | 276 J / 33 J |
+| Hottest, the same run | chip 61.5°C, skin 43.1°C | chip 48°C, skin 37.9°C |
+
+- **From inside an app.** A test app (another package) opened the NPU
+  through JNI as this one does. It needs `uses-native-library libcdsprpc.so`
+  in the manifest, extracted native libraries, and `ADSP_LIBRARY_PATH` set to
+  their folder before the backend starts. A Galaxy A36 is known to refuse
+  apps; then `Npu` keeps the CPU.
+- **Balanced, not full power.** llama.cpp b11800's `balanced` mode read as
+  fast as `burst` (838 against 831 tok/s) and wrote 17% slower; `power_saver`
+  read 577 and wrote 8.9. b11429 had only full power, so llama.cpp moved to
+  b11800.
+- **Phones under 9 GB:** as many layers on the NPU as would be copied
+  (`Device.layersToCopy`). 28 of 42 read 2.4x faster than none, with the same
+  answers. Not tried on an 8 GB Snapdragon: the S24 here is an Exynos.
+- **Whisper needed more.** v1.9.5's NPU backend gave wrong encoder output.
+  whisper.cpp at 4da27c4 works with `patches/whisper-npu.patch`:
+  - The caches are in host memory, because the NPU can't write them.
+  - The decoder stays on the CPU. One token at a time is faster there, and
+    on the NPU it went wrong.
+  - Its NPU-side libraries are named `libwhisper-htp-*`, apart from
+    llama.cpp's, since each has its own ggml version.
+
+  About 6% of the words differ from the CPU's, not for the worse. Against
+  the full-precision model with beam 5 on one call, the NPU was 8.2% off and
+  the CPU 9.7%. On 100 FLEURS clips, the NPU got 22.9% and the CPU 23.1%.
+- **Which chips** (`Npu.CHIPS`): SM8650, SM8750, SM8850. The 8 Gen 2 waits
+  for an open llama.cpp issue (garbage output on v73), and the 8 Gen 1 isn't
+  supported by the backend.
+- **If it fails.** A load on it that gives nothing goes back to the CPU at
+  once. A native abort can't be caught, so a mark is left before each step
+  on the NPU. If the app died during one twice in a row, the NPU isn't used
+  in this version.
+- **The setting:** Settings → "מתקדם", closed until opened (asked for,
+  4.11.2026). "מעבד הבינה המלאכותית (NPU)" is on by default. Its line says
+  whether it's used here, and why not. Turning it off and on tries again.
+- **Building it.** Qualcomm's Hexagon SDK runs only on Linux, so
+  `../android/npu/build-kit.sh` builds what needs it in Docker, into
+  `~/.cache/npu-kit`. That's the NPU-side libraries, the interface stub its
+  IDL compiler makes, and its headers. Gradle builds the rest on the Mac, and
+  without the kit a release doesn't build. Nothing of the SDK is in the
+  repository. Its terms sit behind a Qualcomm login and are yet to be read;
+  llama.cpp ships the same compiled files in its public releases.
+- **Licenses.** No Qualcomm runtime ships: the NPU-side code is llama.cpp's
+  and whisper.cpp's (MIT), and `libcdsprpc.so` is the phone's. The models
+  and their licenses are the same.
+
 ## What's fixed, and why
 
 | Was a setting in Call Transcripts | Here |

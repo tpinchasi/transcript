@@ -31,7 +31,7 @@ object SummaryModel {
         var ms = 0L
         if (handle == 0L) {
             val t = SystemClock.elapsedRealtime()
-            val h = LlamaLib.nativeLoad(file.path)
+            val h = LlamaLib.nativeLoad(file.path, 0)
             require(h != 0L) { "Couldn't load ${file.name} — is the file complete?" }
             handle = h
             path = file.path

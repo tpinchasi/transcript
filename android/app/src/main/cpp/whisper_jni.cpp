@@ -62,9 +62,13 @@ void append_escaped(std::string &out, const char *s) {
     }
 }
 
-whisper_context_params context_params() {
+// `npu`: the encoder on the Snapdragon NPU (when the phone has one: see
+// nativeNpu), with flash attention, which its backend runs; the decoder
+// stays on the CPU (patches/whisper-npu.patch). Otherwise the CPU only.
+whisper_context_params context_params(bool npu) {
     whisper_context_params cparams = whisper_context_default_params();
-    cparams.use_gpu = false;  // CPU only (see CMakeLists.txt)
+    cparams.use_gpu = npu;
+    cparams.flash_attn = npu;
     return cparams;
 }
 
@@ -146,10 +150,37 @@ Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeLoadBackends(JNIEnv *e
     env->ReleaseStringUTFChars(dir, d);
 }
 
+// Loads the Snapdragon NPU's backend (libwhisper-npu.so, built with the NPU
+// kit) from the same folder, once; true if the NPU is then there to use
+// (nativeNpu). Not part of nativeLoadBackends: only where it's to be used.
+JNIEXPORT jboolean JNICALL
+Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeLoadNpu(JNIEnv *env, jclass, jstring dir) {
+    static std::atomic<bool> loaded{false};
+    if (!loaded.exchange(true)) {
+        const char *d = env->GetStringUTFChars(dir, nullptr);
+        // Read as it loads: where the NPU finds its side of it
+        // (libwhisper-htp-v*.so, in the same folder), and how hard it works.
+        setenv("ADSP_LIBRARY_PATH", d, 0);
+        setenv("GGML_HEXAGON_POWER_MODE", "balanced", 0);
+        const std::string path = std::string(d) + "/libwhisper-npu.so";
+        env->ReleaseStringUTFChars(dir, d);
+        if (!ggml_backend_load(path.c_str())) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "no NPU backend (%s)", path.c_str());
+    }
+    return ggml_backend_dev_by_name("HTP0") ? JNI_TRUE : JNI_FALSE;
+}
+
+// The NPU's name ("HTP0") if its backend loaded (nativeLoadBackends) and the
+// phone lets the app use it; null if not.
+JNIEXPORT jstring JNICALL
+Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeNpu(JNIEnv *env, jclass) {
+    ggml_backend_dev_t dev = ggml_backend_dev_by_name("HTP0");
+    return dev ? env->NewStringUTF(ggml_backend_dev_name(dev)) : nullptr;
+}
+
 JNIEXPORT jlong JNICALL
-Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeInit(JNIEnv *env, jclass, jstring path) {
+Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeInit(JNIEnv *env, jclass, jstring path, jboolean npu) {
     const char *p = env->GetStringUTFChars(path, nullptr);
-    whisper_context *ctx = whisper_init_from_file_with_params(p, context_params());
+    whisper_context *ctx = whisper_init_from_file_with_params(p, context_params(npu));
     env->ReleaseStringUTFChars(path, p);
     if (!ctx) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "failed to load model");
@@ -162,7 +193,7 @@ Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeInit(JNIEnv *env, jcla
 // APK so it isn't stored on the phone twice.
 JNIEXPORT jlong JNICALL
 Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeInitFromAsset(
-        JNIEnv *env, jclass, jobject asset_manager, jstring path) {
+        JNIEnv *env, jclass, jobject asset_manager, jstring path, jboolean npu) {
     const char *p = env->GetStringUTFChars(path, nullptr);
     AAsset *asset = AAssetManager_open(AAssetManager_fromJava(env, asset_manager), p, AASSET_MODE_STREAMING);
     env->ReleaseStringUTFChars(path, p);
@@ -175,7 +206,7 @@ Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeInitFromAsset(
     };
     loader.eof = [](void *ctx) { return AAsset_getRemainingLength64(static_cast<AAsset *>(ctx)) <= 0; };
     loader.close = [](void *ctx) { AAsset_close(static_cast<AAsset *>(ctx)); };  // called by whisper
-    whisper_context *ctx = whisper_init_with_params(&loader, context_params());
+    whisper_context *ctx = whisper_init_with_params(&loader, context_params(npu));
     if (!ctx) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "failed to load bundled model");
         return 0;

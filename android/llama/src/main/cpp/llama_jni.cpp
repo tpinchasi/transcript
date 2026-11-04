@@ -12,10 +12,12 @@
 
 #include <jni.h>
 #include <android/log.h>
+#include <dlfcn.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -24,6 +26,7 @@
 
 #include "chat.h"
 #include "common.h"
+#include "ggml-backend.h"
 #include "llama.h"
 #include "mtmd.h"
 #include "mtmd-helper.h"
@@ -37,6 +40,7 @@ struct Model {
     common_chat_templates_ptr templates;
     std::atomic<bool> cancel{false};
     mtmd_context *vision = nullptr;  // see nativeLoadVision
+    bool npu = false;                // on the NPU (see nativeLoad)
     bool hebrew_only = false;        // see nativeSetHebrewOnly
     std::vector<llama_logit_bias> foreign;  // its tokens, worked out once
     std::map<std::string, std::vector<llama_token>> starting;  // see starting_with
@@ -51,6 +55,24 @@ struct Model {
 };
 
 constexpr int BATCH = 512;
+// On the NPU: read 1024 at a time (as llama.cpp's Snapdragon scripts do), with
+// flash attention, which its backend runs.
+constexpr int NPU_BATCH = 1024;
+
+int batch(const Model *m) { return m->npu ? NPU_BATCH : BATCH; }
+
+llama_context_params context_params(const Model *m, int n_ctx, int threads) {
+    llama_context_params cparams = llama_context_default_params();
+    cparams.n_ctx = n_ctx;
+    cparams.n_batch = batch(m);
+    cparams.n_threads = threads;
+    cparams.n_threads_batch = threads;
+    if (m->npu) {
+        cparams.n_ubatch = NPU_BATCH;
+        cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
+    }
+    return cparams;
+}
 
 // A context for a turn of `tokens`: the kept one if it's of this size,
 // trimmed to the longest start of `tokens` it holds (`*from` of them, read
@@ -76,12 +98,7 @@ llama_context *context_for(Model *m, int n_ctx, int threads, const std::vector<l
         if (ctx) llama_free(ctx);
         m->kept_tokens.clear();
     }
-    llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = n_ctx;
-    cparams.n_batch = BATCH;
-    cparams.n_threads = threads;
-    cparams.n_threads_batch = threads;
-    return llama_init_from_model(m->model, cparams);
+    return llama_init_from_model(m->model, context_params(m, n_ctx, threads));
 }
 
 // A turn is over: its context kept, holding `read`, if contexts of its size
@@ -209,9 +226,10 @@ std::vector<llama_token> prompt_tokens(Model *m, const std::string &prompt) {
 // Reads `tokens` from `from` on into `ctx`, in batches. False if cancelled or failed.
 bool read_prompt(Model *m, llama_context *ctx, const std::vector<llama_token> &tokens, size_t from,
                  const std::function<void(int, int, int)> &progress) {
-    for (size_t i = from; i < tokens.size(); i += BATCH) {
+    const int b = batch(m);
+    for (size_t i = from; i < tokens.size(); i += b) {
         if (m->cancel) return false;
-        const int n = std::min<int>(BATCH, static_cast<int>(tokens.size() - i));
+        const int n = std::min<int>(b, static_cast<int>(tokens.size() - i));
         if (llama_decode(ctx, llama_batch_get_one(const_cast<llama_token *>(tokens.data()) + i, n)) != 0) return false;
         progress(0, static_cast<int>(i + n), static_cast<int>(tokens.size()));
     }
@@ -265,8 +283,8 @@ bool write_reply(Model *m, llama_context *ctx, llama_sampler *sampler, const com
 std::string parsed(const common_chat_params &chat, const std::string &out) {
     try {
         common_chat_parser_params pp(chat);
-        if (!chat.parser.empty()) pp.parser.load(chat.parser);
-        return common_chat_parse(out, false, pp).content;
+        pp.parser = chat.parser;
+        return common_chat_parse(common_chat_input(out), false, pp).content;
     } catch (const std::exception &e) {
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "reply parsing failed, using raw text: %s", e.what());
         return out;
@@ -282,7 +300,7 @@ bool chat_text(Model *m, const std::string &system, const std::string &user, int
     m->cancel = false;
     common_chat_params chat;
     if (!templated(m, system, user, &chat, error)) return false;
-    std::vector<llama_token> tokens = prompt_tokens(m, chat.prompt);
+    std::vector<llama_token> tokens = prompt_tokens(m, chat.prompt.str());
     if (static_cast<int>(tokens.size()) + max_tokens > n_ctx) {
         *error = "prompt too long: " + std::to_string(tokens.size()) + " tokens";
         return false;
@@ -318,7 +336,7 @@ float first_token_probability(Model *m, const std::string &system, const std::st
     const llama_vocab *vocab = llama_model_get_vocab(m->model);
     common_chat_params chat;
     if (!templated(m, system, user, &chat, error)) return -1;
-    std::vector<llama_token> tokens = prompt_tokens(m, chat.prompt);
+    std::vector<llama_token> tokens = prompt_tokens(m, chat.prompt.str());
     if (static_cast<int>(tokens.size()) + 1 > n_ctx) {
         *error = "prompt too long: " + std::to_string(tokens.size()) + " tokens";
         return -1;
@@ -355,18 +373,59 @@ Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeInit(JNIEnv *, jcl
     llama_log_set([](ggml_log_level level, const char *text, void *) {
         if (level >= GGML_LOG_LEVEL_WARN) __android_log_write(ANDROID_LOG_WARN, LOG_TAG, text);
     }, nullptr);
+    // Read as the NPU's backend starts (with the first use of ggml's backends):
+    // where the NPU finds its side of it (libggml-htp-v*.so, packaged beside
+    // this library), and how hard it works — "balanced" read as fast as
+    // full power on the S25 Ultra and wrote 17% slower (4.11.2026). Already
+    // set: left as it is.
+    Dl_info self{};
+    if (dladdr(reinterpret_cast<void *>(&Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeInit), &self) && self.dli_fname) {
+        std::string dir = self.dli_fname;
+        dir = dir.substr(0, dir.find_last_of('/'));
+        setenv("ADSP_LIBRARY_PATH", dir.c_str(), 0);
+    }
+    setenv("GGML_HEXAGON_POWER_MODE", "balanced", 0);
     llama_backend_init();
 }
 
+// The NPU's name ("HTP0", a Snapdragon's Hexagon) if the phone has one this
+// app may use; null if not (no NPU backend, another maker's chip, or the
+// phone won't let apps reach it).
+JNIEXPORT jstring JNICALL
+Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeNpu(JNIEnv *env, jclass) {
+    ggml_backend_dev_t dev = ggml_backend_dev_by_name("HTP0");
+    return dev ? env->NewStringUTF(ggml_backend_dev_name(dev)) : nullptr;
+}
+
+constexpr int ALL_LAYERS = 99;  // more than any model here has: all of them
+
+// `npu_layers`: how many of its layers go on the NPU (nativeNpu), ALL_LAYERS
+// for all; 0, the CPU only (the default load mode maps the file, so the OS
+// pages it in), as when there's no NPU. Some but not all (a phone short of
+// memory): the rest are used from the mapped file, as nativeLoadCopying's
+// beyond what it copies.
 JNIEXPORT jlong JNICALL
-Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeLoad(JNIEnv *env, jclass, jstring path) {
+Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeLoad(JNIEnv *env, jclass, jstring path, jint npu_layers) {
     const char *p = env->GetStringUTFChars(path, nullptr);
     llama_model_params params = llama_model_default_params();
-    params.n_gpu_layers = 0;  // CPU only (the default load mode maps the file, so the OS pages it in)
+    params.n_gpu_layers = 0;
+    // No devices but the CPU unless asked: by default llama.cpp takes every
+    // device it finds, and the CPU path shouldn't touch the NPU.
+    static ggml_backend_dev_t cpu_only[] = {nullptr};
+    params.devices = cpu_only;
+    ggml_backend_dev_t npu[] = {npu_layers > 0 ? ggml_backend_dev_by_name("HTP0") : nullptr, nullptr};
+    const bool on_npu = npu[0] != nullptr;
+    if (on_npu) {
+        params.devices = npu;
+        params.n_gpu_layers = npu_layers;
+        if (npu_layers < ALL_LAYERS) params.use_extra_bufts = false;
+    }
     llama_model *model = llama_model_load_from_file(p, params);
     env->ReleaseStringUTFChars(path, p);
     if (!model) return 0;
     auto *m = new Model{model, common_chat_templates_init(model, "")};
+    m->npu = on_npu;
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, on_npu ? "loaded, %d layers on the NPU" : "loaded on the CPU", npu_layers);
     return reinterpret_cast<jlong>(m);
 }
 
@@ -381,6 +440,8 @@ Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeLoadCopying(JNIEnv
     const char *p = env->GetStringUTFChars(path, nullptr);
     llama_model_params params = llama_model_default_params();
     params.n_gpu_layers = 0;
+    static ggml_backend_dev_t cpu_only[] = {nullptr};  // as nativeLoad's
+    params.devices = cpu_only;
     params.use_extra_bufts = false;  // nothing copied but what's below
 
     ggml_backend_buffer_type_t copy = nullptr;
@@ -473,8 +534,9 @@ static jbyteArray chat(JNIEnv *env, Model *m, jbyteArray system, jbyteArray user
     // By name: llama.cpp added text_len to this struct, and positional
     // values then shifted into it unnoticed (only "<" was read: no marker).
     mtmd_input_text text{};
-    text.text = chat.prompt.c_str();
-    text.text_len = chat.prompt.size();
+    const std::string prompt = chat.prompt.str();
+    text.text = prompt.c_str();
+    text.text_len = prompt.size();
     text.add_special = true;
     text.parse_special = true;
     const mtmd_bitmap *bitmaps[] = {bitmap};
@@ -491,11 +553,7 @@ static jbyteArray chat(JNIEnv *env, Model *m, jbyteArray system, jbyteArray user
         throw_java(env, "prompt too long: " + std::to_string(n_prompt) + " tokens");
         return nullptr;
     }
-    llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = n_ctx;
-    cparams.n_batch = BATCH;
-    cparams.n_threads = threads;
-    cparams.n_threads_batch = threads;
+    llama_context_params cparams = context_params(m, n_ctx, threads);
     llama_context *ctx = llama_init_from_model(m->model, cparams);
     if (!ctx) {
         mtmd_input_chunks_free(chunks);
@@ -559,11 +617,16 @@ Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeLoadVision(
     if (m->vision) return JNI_TRUE;
     const char *p = env->GetStringUTFChars(path, nullptr);
     mtmd_context_params params = mtmd_context_params_default();
-    params.use_gpu = false;
+    params.use_gpu = m->npu;  // the NPU too, with the model (20x faster on the S25 Ultra)
     params.print_timings = false;
     params.n_threads = threads;
     params.warmup = false;
     m->vision = mtmd_init_from_file(p, m->model, params);
+    if (!m->vision && params.use_gpu) {
+        __android_log_write(ANDROID_LOG_WARN, LOG_TAG, "vision part: not on the NPU, on the CPU");
+        params.use_gpu = false;
+        m->vision = mtmd_init_from_file(p, m->model, params);
+    }
     env->ReleaseStringUTFChars(path, p);
     return m->vision ? JNI_TRUE : JNI_FALSE;
 }

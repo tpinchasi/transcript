@@ -3,7 +3,7 @@
 How the app is put together: every flow from what comes in (a call, a
 message, something said) to what comes out (a task, an event, an alarm, a
 notification), with the component and the model at each step. As of
-0.9.36 (versionCode 45, 3.11.2026). The README tells each feature's story
+0.9.38 (versionCode 47, 4.11.2026). The README tells each feature's story
 and why it is the way it is; this file is the map. Kotlin files are in
 `app/src/main/java/io/github/tpinchasi/perfectspouse/` unless a path says
 otherwise.
@@ -122,8 +122,10 @@ deleted (`Models.dropReplaced`).
 
 | Library | What's in it | Loaded by |
 |---|---|---|
-| `libwhisperjni.so` (`../android/app/src/main/cpp`) | whisper.cpp v1.9.4 with the mixed-weights patch, ggml with a CPU backend picked at runtime, FFmpeg 7.1.1's AAC decoder (LGPL, reads a half-written recording), the sherpa-onnx C API for speakers | `WhisperLib`, `Diarizer`, `Voice` (`calltranscripts/NativeBindings.kt`) |
-| `libllamajni.so` (`../android/llama`) | llama.cpp b11429 with mtmd (vision), KleidiAI, `armv8.2-a+dotprod+fp16` | `LlamaLib` |
+| `libwhisperjni.so` (`../android/app/src/main/cpp`) | whisper.cpp at 4da27c4 (after v1.9.5) with the mixed-weights and NPU patches, ggml with a CPU backend picked at runtime, FFmpeg 7.1.1's AAC decoder (LGPL, reads a half-written recording), the sherpa-onnx C API for speakers | `WhisperLib`, `Diarizer`, `Voice` (`calltranscripts/NativeBindings.kt`) |
+| `libwhisper-npu.so`, `libwhisper-htp-v75/v79/v81.so` | whisper.cpp's ggml Hexagon (NPU) backend, loaded only when it's used; the code that runs on the NPU, one per generation | `WhisperLib.nativeLoadNpu` |
+| `libllamajni.so` (`../android/llama`) | llama.cpp b11800 with mtmd (vision), KleidiAI, `armv8.2-a+dotprod+fp16`, and ggml's Hexagon (NPU) backend | `LlamaLib` |
+| `libggml-htp-v75/v79/v81.so` | llama.cpp's code that runs on the NPU | the Hexagon backend, through `libcdsprpc.so` on the phone |
 | sherpa-onnx 1.13.8 AAR | sherpa-onnx's JNI and `libonnxruntime.so` | `KeywordSpotter`, `OnlineRecognizer` (`Listen.kt`) |
 | `libgojni.so` (`whatsapp/`, gomobile) | whatsmeow, the WhatsApp linked-device client | `WhatsAppLink` (Java package `io.github.tpinchasi.wa`) |
 
@@ -145,6 +147,30 @@ Gemma when memory is tight (`Pipeline.openWhisper`). Gemma's short
 contexts (2048 tokens) are kept between calls, so a run of questions
 about the same text re-reads only the part that differs
 (`LlamaLib.nativeKeepContext`). The 8192-token summary context isn't kept.
+
+**The NPU** (`Npu.kt`): on a Snapdragon 8 Gen 3, 8 Elite or 8 Elite Gen 5,
+Gemma loads on the Hexagon NPU, with all its layers, or on a phone under
+9 GB as many as it would copy. Its vision part goes there too. Whisper's
+encoder goes there as well; its decoder stays on the CPU, because one
+token at a time is faster there. The NPU runs in its "balanced" power mode.
+
+| On the S25 Ultra (4.11.2026) | CPU | NPU |
+|---|---|---|
+| A yes/no check (§10) | 2.2 s | 0.3 s, same answers |
+| Reading a 5,632-token summary pass | 183 s | 8 s |
+| A picture | 101 s | 24 s |
+| A 4:40 call | 152 s | 48 s, same words (FLEURS Hebrew: 23.1% / 22.9% WER) |
+| Battery: 92 checks / a summary | 719 J / 179 J | 276 J / 33 J |
+
+It's used when "מתקדם → מעבד הבינה המלאכותית (NPU)" is on (the default),
+the chip is one of those, and the phone lets the app reach it. It isn't
+used once it has failed in this version: a load on it that gives nothing
+(then the CPU, at once), or the app dying during a step on it twice in a
+row (`Npu.guarded`). The parts that need Qualcomm's Hexagon SDK, which
+runs only on Linux, are built in Docker by `../android/npu/build-kit.sh`
+into `~/.cache/npu-kit`. These are the NPU-side libraries, an interface
+stub and the SDK headers. Gradle builds the rest, and a release won't
+build without the kit.
 
 ## 3. The runtime: services, jobs, receivers
 

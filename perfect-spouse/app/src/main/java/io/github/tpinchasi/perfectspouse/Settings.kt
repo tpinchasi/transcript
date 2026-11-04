@@ -60,6 +60,8 @@ data class Settings(
     /** Listening only between these, in minutes from midnight (-1: always); `listenFrom` > `listenTo`: overnight. */
     val listenFrom: Int = -1,
     val listenTo: Int = -1,
+    /** Gemma and Whisper run on the Snapdragon NPU where they can (Npu), under "מתקדם". */
+    val npu: Boolean = true,
 ) {
     /** Whether a service's messages (not followed) are read at all: by SMS or by email. */
     val serviceReminders: Boolean get() = smsReminders || emailReminders
@@ -155,6 +157,7 @@ data class Settings(
                 listen = p.getBoolean("listen", false),
                 listenFrom = p.getInt("listenFrom", -1),
                 listenTo = p.getInt("listenTo", -1),
+                npu = p.getBoolean("npu", true),
             )
         }
 
@@ -178,6 +181,7 @@ data class Settings(
                 .putBoolean("listen", s.listen)
                 .putInt("listenFrom", s.listenFrom)
                 .putInt("listenTo", s.listenTo)
+                .putBoolean("npu", s.npu)
                 .apply()
         }
 

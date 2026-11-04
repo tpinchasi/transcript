@@ -1,13 +1,18 @@
 cmake_minimum_required(VERSION 3.24)
 project(whisperjni CXX C)
 
-# Builds whisper.cpp for the CPU only, in one build per generation of ARM
-# chip (GGML_CPU_ALL_VARIANTS); at runtime the newest one the phone supports
-# is loaded (GGML_BACKEND_DL), e.g. one with int8 matrix instructions on a
+# Builds whisper.cpp for the CPU, in one build per generation of ARM chip
+# (GGML_CPU_ALL_VARIANTS); at runtime the newest one the phone supports is
+# loaded (GGML_BACKEND_DL), e.g. one with int8 matrix instructions on a
 # Snapdragon 8 Elite. GPU backends were tried and dropped: on a Galaxy S25
 # Ultra (Adreno 830) Vulkan's quantized shaders don't compile, and OpenCL,
 # once working, was slower overall than the CPU (fast encoder, but ~20x
 # slower per-token decoding) and made the UI stutter.
+#
+# With the NPU kit (-DNPU_KIT; ../../../../npu/build-kit.sh), also the
+# Snapdragon NPU's (Hexagon) backend, loaded the same way, for the encoder:
+# a 4:40 call in 48s instead of 152s on the S25 Ultra, and the same words
+# (4.11.2026).
 include(FetchContent)
 
 # Always optimise the native code, even in debug builds of the app:
@@ -25,17 +30,34 @@ set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_BACKEND_DL ON CACHE BOOL "" FORCE)
 set(GGML_CPU_ALL_VARIANTS ON CACHE BOOL "" FORCE)
 
-# whisper.cpp v1.9.4 (newer than the desktop app's 1.9.2 for its Android
-# CPU variants), patched to load mixed-precision models: Q8_0 encoder
-# weights with Q5_0 decoder weights is ~1.5x faster on phones with int8
-# matrix instructions than either alone (see tools/mix_model.py).
+if (NPU_KIT AND IS_DIRECTORY "${NPU_KIT}/whisper/sdk")
+    set(GGML_HEXAGON ON CACHE BOOL "" FORCE)
+    set(HEXAGON_SDK_ROOT "${NPU_KIT}/whisper/sdk" CACHE PATH "" FORCE)
+    set(HEXAGON_TOOLS_ROOT "${NPU_KIT}/whisper/sdk" CACHE PATH "" FORCE)
+    message(STATUS "whisperjni: with the Hexagon NPU backend (${NPU_KIT})")
+endif()
+
+# whisper.cpp at 4da27c4 (3.11.2026, after v1.9.5: v1.9.5's NPU backend gave
+# wrong encoder output), patched
+# - to load mixed-precision models: Q8_0 encoder weights with Q5_0 decoder
+#   weights is ~1.5x faster on phones with int8 matrix instructions than
+#   either alone (see tools/mix_model.py);
+# - for the NPU (patches/whisper-npu.patch): the encoder only (the decoder's
+#   token at a time is faster on the CPU), its caches in host memory, and its
+#   NPU-side libraries named apart from llama.cpp's.
 FetchContent_Declare(
     whisper
-    URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.4.tar.gz
-    URL_HASH SHA256=57e280cee375ab02425b806ad5146b99f6eb9357e3c2b31357c8a6af2e2e44ae
+    URL https://github.com/ggml-org/whisper.cpp/archive/4da27c41cebadb3cbbcd2563e9c7cbc8d84bdcad.tar.gz
+    URL_HASH SHA256=ee5b1a46ae91753be6535904aece5be3226d8d8d2d4fa7316d2cb5ee8be0f6e5
     PATCH_COMMAND patch -p1 -i ${CMAKE_CURRENT_SOURCE_DIR}/patches/whisper-mixed-weights.patch
+          COMMAND patch -p1 -i ${CMAKE_CURRENT_SOURCE_DIR}/patches/whisper-npu.patch
 )
 FetchContent_MakeAvailable(whisper)
+if (TARGET ggml-hexagon)
+    # Named so ggml's scan for backends (nativeLoadBackends) passes it by: it's
+    # loaded only when the NPU is to be used (nativeLoadNpu).
+    set_target_properties(ggml-hexagon PROPERTIES OUTPUT_NAME whisper-npu)
+endif()
 
 # FFmpeg's AAC decoder (only that: ~1.8MB, LGPL), for reading a call
 # recording while it's still being written. Android's own decoder needs the

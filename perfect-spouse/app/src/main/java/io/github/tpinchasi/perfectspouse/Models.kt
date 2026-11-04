@@ -125,10 +125,24 @@ object Models {
             ?.let { ModelRef(it.name, it.path, false) }
     }
 
+    /** Whisper, with its encoder on the Snapdragon NPU where it can be (Npu); otherwise on the CPU. */
     fun openWhisper(context: Context, model: ModelRef): Long {
-        WhisperLib.init(context.applicationInfo.nativeLibraryDir)
-        return if (model.bundled) WhisperLib.nativeInitFromAsset(context.assets, model.path) else WhisperLib.nativeInit(model.path)
+        val dir = context.applicationInfo.nativeLibraryDir
+        WhisperLib.init(dir)
+        if (Npu.wanted(context, Npu.Engine.WHISPER)) {
+            val there = Npu.guarded(context, Npu.Engine.WHISPER) { WhisperLib.nativeLoadNpu(dir) }
+            Npu.found(context, Npu.Engine.WHISPER, there)
+            if (there) {
+                val h = Npu.guarded(context, Npu.Engine.WHISPER) { open(context, model, true) }
+                if (h != 0L) return h.also { Trail.note(context, "speech model loaded, the encoder on the NPU") }
+                Npu.failed(context, Npu.Engine.WHISPER, "loading on the NPU failed")
+            }
+        }
+        return open(context, model, false)
     }
+
+    private fun open(context: Context, model: ModelRef, npu: Boolean): Long =
+        if (model.bundled) WhisperLib.nativeInitFromAsset(context.assets, model.path, npu) else WhisperLib.nativeInit(model.path, npu)
 
     /** Where the downloads stand, for the screens. */
     data class Status(

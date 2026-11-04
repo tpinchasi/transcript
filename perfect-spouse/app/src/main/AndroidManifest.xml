@@ -62,6 +62,10 @@
         android:largeHeap="true"
         android:localeConfig="@xml/locales_config"
         android:theme="@style/Theme.IFocus">
+        <!-- The Snapdragon NPU's library (Npu.kt): Android 12+ shows apps a phone
+             maker's library only if asked for; not required, so phones without it
+             install too. -->
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
 
         <!-- "לא לקרוא יותר מ…" on a service's notification (BlockSender). -->
         <receiver android:name=".BlockSender" android:exported="false" />

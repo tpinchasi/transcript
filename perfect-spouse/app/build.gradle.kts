@@ -12,6 +12,11 @@ plugins {
 // .aar from ../android/app/libs/, so that's where it's downloaded, shared by
 // both apps; the diarization models go into this app's assets (gitignored).
 val engineDir = rootProject.projectDir.resolve("../android/app").normalize()
+// The NPU kit (../android/npu/build-kit.sh): with it, whisper.cpp's and
+// llama.cpp's Snapdragon NPU backends are built in (Npu.kt); without it, a
+// release isn't built, so one never goes out without them by mistake.
+val npuKit = (findProperty("npuKit") as String?)?.let(::File) ?: File(System.getProperty("user.home"), ".cache/npu-kit")
+val npuLibs = npuKit.resolve("whisper/jniLibs")
 val sherpaVersion = "1.13.8"
 val sherpaReleases = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 val sherpaAar = engineDir.resolve("libs/sherpa-onnx-$sherpaVersion.aar")
@@ -92,6 +97,16 @@ val buildWhatsApp by tasks.registering(Exec::class) {
 
 tasks.named("preBuild") { dependsOn(fetchNativeDeps, prepareBundledModel, buildWhatsApp) }
 
+// A release has the NPU's backends (npuKit above).
+val checkNpuKit by tasks.registering {
+    doLast {
+        check(npuLibs.isDirectory && npuKit.resolve("llama/jniLibs").isDirectory) {
+            "No NPU kit at $npuKit: run ../android/npu/build-kit.sh (or -PnpuKit=…)"
+        }
+    }
+}
+tasks.matching { n -> listOf("bundle", "assemble", "package").any { n.name.startsWith(it) } && n.name.endsWith("Release") }.configureEach { dependsOn(checkNpuKit) }
+
 android {
     namespace = "io.github.tpinchasi.perfectspouse"
     compileSdk = 36
@@ -101,14 +116,18 @@ android {
         applicationId = "io.github.tpinchasi.perfectspouse"
         minSdk = 29
         targetSdk = 36
-        versionCode = 46
-        versionName = "0.9.37"
+        versionCode = 47
+        versionName = "0.9.38"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             // 16 KB pages (Android 15+ devices may use them; Google Play asks for it).
-            cmake { arguments += listOf("-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON") }
+            cmake {
+                arguments += listOf("-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
+                if (npuLibs.isDirectory) arguments += "-DNPU_KIT=$npuKit"
+            }
         }
     }
+    if (npuLibs.isDirectory) sourceSets["main"].jniLibs.srcDir(npuLibs)
 
     // Google Play's upload key, if set up (PLAY.md): perfectSpouseUpload* in
     // ~/.gradle/gradle.properties, never in the repo.
