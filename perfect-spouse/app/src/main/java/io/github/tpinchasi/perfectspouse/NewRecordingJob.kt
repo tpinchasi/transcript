@@ -142,6 +142,7 @@ class BootReceiver : BroadcastReceiver() {
         NewRecordingJob.schedule(context)
         Reminders.rescheduleAll(context)
         if (Sharing.groups(context).isNotEmpty()) SharingJob.schedule(context)
+        if (Gmail.account(context) != null) GmailJob.schedule(context)
         WhatsAppLink.start(context)
         if (Models.wanted(context)) runCatching { Models.ensureDownloads(context) }
         // Listening for requests can't start by itself after a restart or an update: ask to open the app.

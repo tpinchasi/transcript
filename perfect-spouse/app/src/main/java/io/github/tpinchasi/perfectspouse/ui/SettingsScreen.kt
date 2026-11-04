@@ -198,6 +198,7 @@ fun SettingsScreen() {
                     })
                 },
             )
+            GmailSection()
             if (settings.ignoredSenders.isNotEmpty()) Text("שולחים חסומים", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             settings.ignoredSenders.sorted().forEach { sender ->
                 ListItem(

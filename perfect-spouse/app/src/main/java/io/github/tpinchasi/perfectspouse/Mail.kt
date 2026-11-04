@@ -1,14 +1,20 @@
 package io.github.tpinchasi.perfectspouse
 
 import android.app.Notification
+import android.content.Context
 import android.service.notification.StatusBarNotification
+import android.util.Log
 
 /**
  * Emails, read from Gmail's notifications (MessageListener), with the
  * notification access the app already has: no Google sign-in, so no
  * restricted Gmail scope (ROADMAP.md). A new email's notification has the
  * sender's name (as Gmail shows it, not the address), the subject, and the
- * first lines of the email; attachments aren't there.
+ * first lines of the email; attachments aren't there. Only what Gmail
+ * notifies of: by default its "Primary" tab, not "Updates", where bills and
+ * appointments often land. The user may connect Gmail itself instead (Gmail):
+ * whole emails and their attachments, by the Gmail API; this is then the
+ * fallback.
  *
  * From the people followed (by the name shown), every email, into their
  * timeline. From anyone else, as a service's SMS (Sms.kt): only an
@@ -19,7 +25,12 @@ import android.service.notification.StatusBarNotification
 object Mail {
     val PACKAGES = setOf("com.google.android.gm")
 
-    data class Email(val time: Long, val sender: String, val subject: String, val body: String) {
+    /** `account`: which of the phone's Gmail accounts it came to, as the
+     *  notification says (null: it doesn't); `address`: the sender's, from Gmail itself. */
+    data class Email(
+        val time: Long, val sender: String, val subject: String, val body: String,
+        val account: String? = null, val address: String? = null,
+    ) {
         /** As kept: the subject, then the first lines. */
         val text: String get() = listOf(subject, body).filter { it.isNotBlank() }.joinToString("\n")
     }
@@ -47,9 +58,48 @@ object Mail {
         // The expanded text: the subject, then the start of the email.
         val body = text(Notification.EXTRA_BIG_TEXT).removePrefix(subject).trim()
         if (subject.isEmpty() && body.isEmpty()) return null
-        return Email(n.`when`.takeIf { it > 0 } ?: sbn.postTime, sender, subject, body)
+        // Gmail puts the account the email came to in the notification's header.
+        val account = text(Notification.EXTRA_SUB_TEXT).takeIf { '@' in it }
+        return Email(n.`when`.takeIf { it > 0 } ?: sbn.postTime, sender, subject, body, account)
     }
 
     /** Whether an email from someone not followed is worth a reminder: as a service's SMS. */
     fun worthReading(email: Email): Boolean = Sms.worthReading(email.text)
+
+    /**
+     * An email, from Gmail's notification or from Gmail itself (with
+     * `attached`: its files, as messages of their own): from someone
+     * followed, into their timeline, with their messages; from anyone else,
+     * only an appointment, a payment or a deadline, into the sender's own
+     * list, as a service's SMS. Blocked senders (by name) aren't read.
+     * Returns whether it was saved.
+     */
+    fun deliver(context: Context, mail: Email, attached: List<ChatMessage> = emptyList()): Boolean {
+        val settings = Settings.load(context)
+        val person = settings.contactFor(mail.sender)
+        // The name, to follow them by from "להוסיף".
+        if (person == null) Chats.emailSaw(context, mail.sender)
+        val messages = listOf(ChatMessage(mail.time, mail.sender, mail.text, email = true)) + attached
+        // What was decided, never what the email says.
+        val added = when {
+            person != null -> Chats.add(context, person, false, messages)
+            !settings.emailReminders || mail.sender in settings.ignoredSenders -> {
+                Log.i(TAG, "email: reminders from emails off, or the sender blocked")
+                return false
+            }
+            Sms.isAd(mail.text) || !worthReading(mail) -> {
+                Log.i(TAG, "email: nothing to remind of")
+                return false
+            }
+            else -> Chats.add(context, mail.sender, false, messages, service = true)
+        }
+        Log.i(TAG, "email: ${added.size} saved" + if (person != null) " (followed)" else " (a service)")
+        if (added.isEmpty()) return false
+        Jobs.changes.value++
+        val name = person ?: mail.sender
+        Chats.load(context, name)?.let { ChatSummaryJob.messagesArrived(context, it, if (person == null) MessageListener.SERVICE_QUIET_MS else ChatSummaryJob.quietFor(it)) }
+        return true
+    }
+
+    private const val TAG = "Mail"
 }

@@ -83,12 +83,15 @@ import kotlinx.coroutines.withContext
  * at it. `onFail` with why, in the user's words.
  */
 @Composable
-fun rememberGoogleAuth(scopes: List<String>, onFail: (String) -> Unit, pickFile: String? = null, what: String = "לשתף", onToken: (String) -> Unit): () -> Unit {
+fun rememberGoogleAuth(
+    scopes: List<String>, onFail: (String) -> Unit, pickFile: String? = null, what: String = "לשתף", permission: String = "Google Drive",
+    onToken: (String) -> Unit,
+): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // Google's screen lets each permission be unticked: without Drive's, creating a group failed later, unexplained.
     fun missing(r: com.google.android.gms.auth.api.identity.AuthorizationResult) = scopes.any { it !in r.grantedScopes }
-    val partly = "Google אישר רק חלק. כדי $what צריך לאשר את Google Drive: לנסות שוב ולסמן את האישור."
+    val partly = "Google אישר רק חלק. כדי $what צריך לאשר את $permission: לנסות שוב ולסמן את האישור."
     val notPicked = "הגיליון לא נבחר במסך של Google. אם הוא לא הופיע שם, לחשבון הזה אין גישה אליו."
     var picking by remember { mutableStateOf(false) }
     val asked = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->

@@ -612,6 +612,90 @@ exceptions"). (2) is done in 0.9.18. What's left:
    `drive.file` only. Those who already gave `spreadsheets` keep working;
    the app doesn't ask for it again.
 
+## Gmail: Google's review
+
+From 0.9.37, Settings → "SMS ומיילים" → "מיילים מלאים מ-Gmail" (off by
+default) reads whole emails and their attachments by the Gmail API
+(`Gmail.kt`; README, "Gmail"). The scope is
+`https://www.googleapis.com/auth/gmail.readonly` ("Read all resources and
+their metadata—no write operations"). It is **restricted**: every Gmail
+scope that can read a message's body is. Without the review, Google shows
+"Google hasn't verified this app" before its consent screen, and at most 100
+users can connect. People the developer knows personally don't need the
+review at all.
+
+**What Google asks (researched 4.11.2026):**
+- **Restricted-scope verification:** branding on a domain we own (the same
+  blocker as the Drive review above), a privacy policy that says what's read
+  and the Limited Use statement (PRIVACY.md, from 0.9.37), a demo video and a
+  justification. It takes several weeks.
+- **Is this use allowed?** Gmail's policy lists "Productivity: applications
+  that enhance the email experience for productivity purposes", with
+  "providing generative AI summaries" as an example. That is this.
+- **A security assessment (CASA)?** Google words this two ways:
+  - The Gmail scopes page and the restricted-scope page: "If you store or
+    transmit restricted scope data on servers, then you need to complete a
+    security assessment". IFocus has no server, and Gmail's data never leaves
+    the phone.
+  - The help article (support.google.com/cloud/answer/13465431): every app
+    with restricted scopes, yearly.
+  - In 2019 Google exempted "local client" apps.
+  - Google's Trust & Safety team decides at the end, and contacts us if
+    it's needed. If it is, Google sets the level by user count and scopes:
+    - AL1, a scan we run that a lab validates: TAC Security about
+      $675–1,800 a year, 1–3 weeks.
+    - AL2, a lab's pentest: about $4,500–8,000.
+- **Play's Data safety:** no change. The emails are processed on the phone
+  only, which Play doesn't count as collected.
+
+**Steps (Google Cloud console, project `ifocus-512011`, your account):**
+1. **APIs & Services → Library** → "Gmail API" → **Enable**.
+2. **Google Auth Platform → Data Access → Add or remove scopes** → filter
+   `gmail.readonly` → tick it → Update → **Save**. From then on, connecting
+   works for anyone, with the "unverified" screen first. Try it on the S25.
+3. **The domain** (above, "Google's review — where it stands", step 2): no
+   review moves without it. **Branding** → home page, privacy policy and
+   terms on it → Verify → Publish. The site's privacy page must be the
+   0.9.37 text (tpinchasi.github.io, `privacy.html`).
+4. **The demo video** (YouTube, unlisted), in English, on the phone or the
+   emulator with a second Google account. It has to show:
+   - Settings → "מיילים מלאים מ-Gmail" turned on;
+   - Google's screen with the app's name and "Read all resources and their
+     metadata", and Allow;
+   - "מחובר · <account>";
+   - an email with a PDF sent to that account;
+   - its summary and reminder in the app, with the PDF read;
+   - "לנתק".
+   English captions say each step, like the Sheets video.
+5. **Verification Center → Prepare for verification** → the scope's
+   justification:
+
+   > IFocus is an Android app that summarizes the user's own messages and
+   > emails with the people they choose, and turns what they were asked to do
+   > (appointments, payments, deadlines) into reminders. Summaries are made by
+   > an AI model that runs entirely on the phone. The user turns Gmail on in
+   > Settings (it is off by default); with gmail.readonly the app then
+   > downloads new inbox emails and their attachments (e.g. a PDF invitation)
+   > straight from Gmail to the phone, reads them there, and shows the summary
+   > and reminders. No narrower scope gives a message's body and attachments:
+   > gmail.metadata has no body, and the add-on scopes work only inside Gmail.
+   > The app never sends, changes or deletes mail. No Gmail data leaves the
+   > device: we have no server, nothing is sent to us or any third party, it
+   > is never used for ads or AI training, and no person reads it.
+
+   (852 characters.) "What features will you use?": **Productivity**
+   ("enhance the email experience… generative AI summaries"). Then the video's
+   link → Submit.
+6. **If Google asks for the security assessment,** answer first that IFocus
+   is a local client:
+   > IFocus has no server. Gmail data is downloaded by the app directly
+   > from Google to the user's phone, processed there by an on-device model,
+   > and stored only in the app's private storage on the phone. Nothing is
+   > transmitted to the developer or any third party.
+
+   Ask whether the assessment still applies. If it does, choose an
+   assessor from appdefensealliance.dev/casa (TAC Security is the cheapest).
+
 ## Tried, and not yet
 
 Tried on the emulator (Android 15), installed from the bundle as Play would

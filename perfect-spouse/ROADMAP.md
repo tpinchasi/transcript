@@ -69,6 +69,13 @@ appointments, bills and deadlines from services, as SMS from services are now.
 
 **Suggestion:** start with the notifications, and see if the API is worth it.
 
+**Built:** the notifications in 0.4. The Gmail API is an opt-in from 0.9.37
+(4.11.2026): a tester found notification-only email "did nothing", and the
+user chose the API with Google's review over staying without it (README,
+"Gmail"; PLAY.md, "Gmail: Google's review"). Whether Google requires the yearly
+security assessment from an app with no server is unclear in its own
+pages; if it does, it's about $675–1,800 a year now, not the old $15k+.
+
 **Open questions:**
 - Which emails: from contacts followed only? And services, by sender like
   SMS?

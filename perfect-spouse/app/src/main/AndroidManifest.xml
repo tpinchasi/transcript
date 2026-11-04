@@ -156,6 +156,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- Whole emails from Gmail every 30 minutes, if the user connected it (Gmail). -->
+        <service
+            android:name=".GmailJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- The rest of calls only partly transcribed, when the phone is on the charger (CutCalls). -->
         <service
             android:name=".WholeCallsJob"

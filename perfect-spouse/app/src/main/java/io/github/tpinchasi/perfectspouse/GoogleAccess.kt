@@ -91,12 +91,16 @@ object GoogleAccess {
 
     /** "לנתק": the permission is taken back from Google too. */
     suspend fun disconnect(context: Context) {
-        val email = account(context)
-        if (email != null) runCatching {
-            Identity.getAuthorizationClient(context)
-                .revokeAccess(RevokeAccessRequest.builder().setAccount(Account(email, "com.google")).setScopes(SHARING.map { Scope(it) }).build()).await()
-        }
+        account(context)?.let { revoke(context, it, SHARING) }
         prefs(context).edit().clear().apply()
+    }
+
+    /** `scopes`, given by `email`'s account, taken back from Google (Drive's for sharing, Gmail's for reading mail: each on its own). */
+    suspend fun revoke(context: Context, email: String, scopes: List<String>) {
+        runCatching {
+            Identity.getAuthorizationClient(context)
+                .revokeAccess(RevokeAccessRequest.builder().setAccount(Account(email, "com.google")).setScopes(scopes.map { Scope(it) }).build()).await()
+        }
     }
 
     private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { c ->

@@ -411,6 +411,40 @@ the attachments.
   person's, from then on.
 - Not yet: other mail apps (Samsung Email, Outlook).
 
+**Whole emails, from Gmail itself (opt-in, 0.9.37; asked for 4.11.2026).**
+Notifications leave a lot out: only what Gmail notifies of (by default its
+"Primary" tab, not "Updates", where bills and appointments land), and only
+its first lines, without attachments. A tester on 0.9.35 found emails "did
+nothing". Settings → "SMS ומיילים" → "מיילים מלאים מ-Gmail" (off by
+default) connects Gmail by the Gmail API (`Gmail.kt`, `ui/GmailSettings.kt`):
+- **Permission:** read-only, `gmail.readonly`, on Google's own screen
+  (`rememberGoogleAuth`, as for sharing), held by Play services. It's a
+  restricted scope: Google's review is in PLAY.md, "Gmail: Google's review".
+  Until it's approved, Google shows "Google hasn't verified this app" first,
+  and at most 100 users can connect.
+- **When:** a Gmail notification for the connected account (its header
+  names the account, `Mail.Email.account`) makes the app read what's new in
+  Gmail a few seconds later (`Gmail.soon`), instead of the notification's
+  text; and `GmailJob`, every 30 minutes with a network, reads what came
+  without a notification. What's new is Gmail's history since the last read,
+  from the moment it was connected; nothing from before.
+- **What:** new mail in the inbox, not promotions, social, spam, drafts or
+  the user's own (`Gmail.wanted`). Its text is the plain part, or the HTML's
+  text, with a quoted reply cut ("On … wrote:", "בתאריך … מאת …:"), at most
+  4,000 characters. It has the sender's name and address. PDFs, Office files
+  and pictures someone attached (not a signature's logo), up to 10 MB and five
+  per email, go next to WhatsApp's files and are read the same way
+  (`readMedia`), each as a message of its own ("📎 הזמנה.pdf").
+- **Then** as a notification's email (`Mail.deliver`, shared by both ways):
+  from someone followed, into their timeline; from anyone else, only an
+  appointment, a payment or a deadline.
+- **When it can't:** offline, a hiccup, or the permission to give again
+  ("צריך לאשר שוב את Google", with "לאשר שוב" in Settings), the
+  notification's email is delivered as before. "לנתק" takes the
+  permission back from Google (`GoogleAccess.revoke`, Gmail's scope only).
+- Everything stays on the phone: nothing is sent, changed or deleted in
+  Gmail, and nothing goes to us (PRIVACY.md).
+
 ## Voice reminders
 
 "תזכורת קולית", on Today and Reminders, and as a home-screen widget

@@ -35,7 +35,7 @@ class MessageListener : NotificationListenerService() {
         private val PACKAGES = setOf("com.whatsapp", "com.whatsapp.w4b")
         /** A service's SMS stands alone: summarized a minute after it came
          *  (more may follow, as in "your appointment… / to confirm, reply 1"). */
-        private const val SERVICE_QUIET_MS = 60_000L
+        const val SERVICE_QUIET_MS = 60_000L
 
         @Volatile private var connected: MessageListener? = null
 
@@ -171,36 +171,13 @@ class MessageListener : NotificationListenerService() {
     }
 
     /**
-     * An email (Mail.kt): from someone followed, into their timeline, with
-     * their messages; from anyone else, only an appointment, a payment or a
-     * deadline, into the sender's own list, as a service's SMS. Blocked
-     * senders (by name) aren't read.
+     * An email (Mail.kt): delivered as it is (Mail.deliver), unless the
+     * user connected Gmail for its account (Gmail): then Gmail itself is
+     * asked for it, whole, and this is used only if that fails.
      */
     private fun handleMail(sbn: StatusBarNotification) {
         val mail = Mail.read(sbn) ?: return
-        val settings = Settings.load(this)
-        val person = settings.contactFor(mail.sender)
-        // The name, to follow them by from "להוסיף".
-        if (person == null) Chats.emailSaw(this, mail.sender)
-        val message = ChatMessage(mail.time, mail.sender, mail.text, email = true)
-        // What was decided, never what the email says.
-        val added = when {
-            person != null -> Chats.add(this, person, false, listOf(message))
-            !settings.emailReminders || mail.sender in settings.ignoredSenders -> {
-                Log.i(TAG, "email: reminders from emails off, or the sender blocked")
-                return
-            }
-            Sms.isAd(mail.text) || !Mail.worthReading(mail) -> {
-                Log.i(TAG, "email: nothing to remind of")
-                return
-            }
-            else -> Chats.add(this, mail.sender, false, listOf(message), service = true)
-        }
-        Log.i(TAG, "email: ${added.size} saved" + if (person != null) " (followed)" else " (a service)")
-        if (added.isEmpty()) return
-        Jobs.changes.value++
-        val name = person ?: mail.sender
-        Chats.load(this, name)?.let { ChatSummaryJob.messagesArrived(this, it, if (person == null) SERVICE_QUIET_MS else ChatSummaryJob.quietFor(it)) }
+        if (Gmail.covers(this, mail.account)) Gmail.soon(this, mail) else Mail.deliver(this, mail)
     }
 
     private fun handle(sbn: StatusBarNotification) {

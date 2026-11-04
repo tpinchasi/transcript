@@ -1,6 +1,6 @@
 # מדיניות פרטיות — IFocus
 
-עודכן: 30 באוקטובר 2026
+עודכן: 4 בנובמבר 2026
 
 IFocus מסכמת את השיחות וההודעות שלך עם האנשים שבחרת, ומזכירה לך מה ביקשו ממך. **הכול קורה בטלפון שלך: שום דבר לא נשלח אלינו.** מה שיוצא מהטלפון — רק מה שמפורט למטה, ב״חיבורים לרשת״.
 
@@ -9,7 +9,7 @@ IFocus מסכמת את השיחות וההודעות שלך עם האנשים ש
 - **הקלטות שיחות** שהטלפון שומר (בסמסונג: הקלטה אוטומטית), כדי לתמלל ולסכם אותן.
 - **הודעות וואטסאפ ו-SMS** מההתראות שלהן, ואם בחרת לחבר את וואטסאפ, ישירות מוואטסאפ כמכשיר מקושר.
 - **הודעות קוליות, תמונות, סרטונים קצרים ומסמכים** שנשלחו בהן, מהתיקייה של וואטסאפ שבחרת או מוואטסאפ עצמו.
-- **מיילים ב-Gmail**, מההתראות שלהם (השולח, הנושא ותחילת המייל): מהאנשים שבחרת — כולם; משולחים אחרים — רק תורים, תשלומים ומועדים, בלי פרסומות. שולח שחסמת לא נקרא.
+- **מיילים ב-Gmail**, מההתראות שלהם (השולח, הנושא ותחילת המייל); או, אם חיברת את Gmail בהגדרות, המיילים המלאים עם הקבצים שמצורפים אליהם (ראו ״חיבורים לרשת״). מהאנשים שבחרת — כולם; משולחים אחרים — רק תורים, תשלומים ומועדים, בלי פרסומות. שולח שחסמת לא נקרא.
 - **מה שאמרת בקול**: המיקרופון מקליט רק כשלוחצים עליו — ״תזכורת קולית״, או המיקרופון בחיפוש ובעזרה. ברכב, או עם אוזניות Bluetooth, ההקלטה היא דרך המיקרופון שלהם. ההקלטה נכתבת בטלפון ונמחקת מיד.
 - **בקשות בקול**, רק אם הפעלת אותן בהגדרות: המיקרופון פתוח כל הזמן (או רק בשעות שבחרת), ו-Android מראה את זה בהתראה קבועה ובנקודה ירוקה. מודל בטלפון מקשיב למשפטים שמתחילים בשם שלך, ובודק אם הם בקול של אחד האנשים שבחרת; כשמישהו מהם מבקש ממך משהו, נוצרת לך משימה, עם המשפט שנאמר. שום דבר אחר ממה שנשמע לא נשמר ולא יוצא מהטלפון: הצליל נשמר בזיכרון רק 25 שניות, לבדיקה הזאת, ונזרק. הקולות של מי שבחרת נשמרים בטלפון כ״טביעת קול״ — מספרים, לא הקלטה — ואפשר להסיר כל אחד בהגדרות.
 - **רשימת הקניות ובני המשפחה** שהוספת (שמות, כינויים והקבוצות שקשורות אליהם) נשמרים בטלפון בלבד. הרשימה נשלחת רק כשלוחצים ״לשלוח״, למי שבוחרים.
@@ -28,6 +28,8 @@ IFocus מסכמת את השיחות וההודעות שלך עם האנשים ש
 
 - **שיתוף בקבוצות**, אם יצרת קבוצת שיתוף או הצטרפת לאחת: מה שבחרת לשתף — משימות, אירועים ופריטים של רשימות — נשמר בגיליון ב-Google Drive של מי שיצר את הקבוצה, וכל חברי הקבוצה קוראים וכותבים בו, ישירות מהטלפון ל-Google. לשם כך Google מבקש ממך אישור רק לקבצים ב-Drive שהאפליקציה עצמה יוצרת או שבוחרים בשבילה (לא לשאר הקבצים שלך): מי שיוצר קבוצה — לגיליון שהאפליקציה יוצרת; מי שמצטרף בוחר את הגיליון של הקבוצה במסך של Google. בגיליון נשמרים גם השם וכתובת ה-Google של כל חבר. מזמינים לפי כתובת Google: הגיליון משותף רק עם החשבונות שהזמנת, ולא עם מי שיש לו את הקישור; כתובת שבחרת מכרטיס איש קשר או הקלדת נשמרת בטלפון עם אותו אדם. אם כתבת לקבוצה מה לשתף בה, המודל שבטלפון מציע משימות ואירועים שנראים מתאימים, והם משותפים רק אם אישרת. יציאה מקבוצה מוחקת מהטלפון את מה ששותף בה; מחיקת קבוצה מעבירה את הגיליון לאשפה ב-Drive.
 
+- **Gmail**, רק אם חיברת אותו (הגדרות ← SMS ומיילים ← ״מיילים מלאים מ-Gmail״): Google מבקש ממך לאשר לאפליקציה **קריאה בלבד** של המיילים בחשבון. האפליקציה מורידה מ-Google ישירות לטלפון את המיילים החדשים בתיבת הדואר מאז שחיברת (לא קידומי מכירות, רשתות חברתיות או ספאם) ואת הקבצים שמצורפים אליהם, וקוראת ומסכמת אותם בטלפון, כמו הודעות וואטסאפ. היא לא שולחת, לא משנה ולא מוחקת כלום ב-Gmail, ושום דבר מהמיילים לא נשלח אלינו. משימות ואירועים שנוצרו ממייל משותפים בקבוצת שיתוף רק כמו כל משימה — לפי מה שבחרת לשתף בה. נשמרים בטלפון כתובת החשבון ומאיפה להמשיך לקרוא; את ההרשאה עצמה מחזיקים שירותי Google Play בטלפון. אפשר לבטל אותה בהגדרות (״לנתק״) או בחשבון Google, ואז המיילים נקראים שוב רק מההתראות. מה שנקרא מ-Gmail לא משמש לפרסום, לא נמכר ולא מועבר לאף אחד, לא משמש לאימון מודלים של בינה מלאכותית, ואף אדם לא קורא אותו.
+
 השימוש של IFocus במידע שמתקבל מממשקי ה-API של Google, והעברתו לכל אפליקציה אחרת, יעמדו ב-[Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), כולל דרישות ה-Limited Use.
 
 אין באפליקציה פרסומות, ניתוח שימוש (אנליטיקס) או מעקב.
@@ -39,7 +41,7 @@ IFocus מסכמת את השיחות וההודעות שלך עם האנשים ש
 
 # Privacy policy — IFocus
 
-Updated: 30 October 2026
+Updated: 4 November 2026
 
 IFocus summarizes your calls and messages with the people you choose,
 and reminds you of what they asked of you. **Everything happens on your phone:
@@ -55,9 +57,10 @@ Only for the people and groups you chose to follow:
 - **Voice messages, pictures, short videos and documents** sent in them, from
   the WhatsApp folder you picked or from WhatsApp itself.
 - **Gmail emails**, from their notifications (the sender, the subject and the
-  start of the email): every one from the people you chose; from other
-  senders, only appointments, payments and deadlines, never ads. Senders you
-  blocked aren't read.
+  start of the email); or, if you connected Gmail in Settings, the whole
+  emails with their attachments (see "Network use"): every one from the
+  people you chose; from other senders, only appointments, payments and
+  deadlines, never ads. Senders you blocked aren't read.
 - **What you say aloud**: the microphone records only when you tap it —
   "תזכורת קולית", or the microphone in search and in the help. In the car,
   or with Bluetooth headphones, it records through their microphone. The
@@ -134,6 +137,21 @@ Everything can be deleted in Settings, and is deleted with the app.
   shares, the model on the phone suggests tasks and events that seem to fit,
   and they're shared only when you say so. Leaving a group deletes what was shared in it from the
   phone; deleting a group moves its sheet to Drive's trash.
+
+- **Gmail**, only if you connect it (Settings → SMS ומיילים → "מיילים מלאים
+  מ-Gmail"): Google asks you to allow the app **read-only** access to the
+  emails in your account. The app downloads, straight from Google to the
+  phone, the new emails in your inbox since you connected (not promotions,
+  social or spam) and their attachments, and reads and summarizes them on the
+  phone, as it does WhatsApp messages. It doesn't send, change or delete
+  anything in Gmail, and nothing from your emails is sent to us. Tasks and
+  events made from an email are shared with a sharing group only like any
+  other task — as you chose to share in it. The phone keeps the account's
+  address and where to go on reading from; the permission itself is held by
+  Google Play services on the phone. You can take it back in Settings
+  ("לנתק") or in your Google Account, and emails are then read from their
+  notifications again. What's read from Gmail is never used for ads, sold or
+  transferred to anyone, or used to train AI models, and no person reads it.
 
 IFocus's use and transfer to any other app of information received from
 Google APIs will adhere to the
