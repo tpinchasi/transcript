@@ -164,20 +164,23 @@ private fun SwipeableItem(item: ShoppingItem, showFrom: Boolean, changed: () -> 
     val state = rememberSwipeToDismissBoxState()
     LaunchedEffect(state.currentValue) {
         if (state.currentValue == SwipeToDismissBoxValue.Settled) return@LaunchedEffect
-        Shopping.remove(context, item.id)
+        // Back in place first: removed while still swiped away, the row's
+        // saved state stayed so, and "לבטל" brought it back to be removed
+        // again at once (the user's, 4.11.2026).
+        state.snapTo(SwipeToDismissBoxValue.Settled)
+        val at = Shopping.remove(context, item.id)
         changed()
         nav.tell("הוסר: " + item.text.replace("*", "")) {
-            Shopping.restore(context, listOf(item))
+            Shopping.restore(context, listOf(item), at)
             changed()
         }
-        state.reset()
     }
     SwipeToDismissBox(
         state = state,
         backgroundContent = {
             Box(
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 20.dp),
-                contentAlignment = if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd,
+                contentAlignment = revealed(state),
             ) { Icon(Icons.Default.Delete, "מחיקה", tint = MaterialTheme.colorScheme.onErrorContainer) }
         },
     ) {

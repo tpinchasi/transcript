@@ -76,6 +76,8 @@ fun SettingsScreen() {
     var pickingMinutes by remember { mutableStateOf(false) }
     var pickingEventLead by remember { mutableStateOf(false) }
     var pickingTaskLead by remember { mutableStateOf(false) }
+    // "לבטל" on a permission Android takes back once the app is closed: asked first (Revoke.OnClose).
+    var revoking by remember { mutableStateOf<Pair<Health.Item, Revoke.OnClose>?>(null) }
     val linked = remember(refresh) { WhatsAppLink.linked(context) }
     /** The Google account that let the app write in sheets (GoogleAccess), if one did. */
     var google by remember(refresh) { mutableStateOf(io.github.tpinchasi.perfectspouse.GoogleAccess.account(context)) }
@@ -107,6 +109,7 @@ fun SettingsScreen() {
             SectionTitle("הרשאות", Modifier.spot("settings:permissions"))
             Health.Item.entries.filter { Health.applies(it) && (it != Health.Item.WHATSAPP_LINK || !Health.ok(context, it)) }.forEach { item ->
                 val ok = remember(refresh, item) { if (item == Health.Item.AUTO_RECORD) stepOk(context, SetupStep.AUTO_RECORD) else Health.ok(context, item) }
+                val revoke = remember(item) { Revoke.of(context, item) }
                 ListItem(
                     headlineContent = { Text(item.title) },
                     supportingContent = when {
@@ -115,14 +118,25 @@ fun SettingsScreen() {
                         item == Health.Item.AUTO_RECORD && ok -> null
                         item == Health.Item.AUTO_RECORD && !Health.ok(context, item) -> ({ Text(Health.problem(context, item)) })
                         item == Health.Item.AUTO_RECORD -> ({ Text("אי אפשר לבדוק אוטומטית") })
+                        // On, with "לבטל" beside it: say so.
+                        ok && revoke != null -> ({ Text("פעיל") })
                         // "אין גישה" (UX review round 2, 24.10.2026).
                         !ok && item == Health.Item.FILES -> ({ Text("אין גישה") })
                         !ok -> ({ Text(Health.problem(context, item)) })
                         else -> null
                     },
                     trailingContent = {
-                        if (ok) Text("פעיל", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        else TextButton(onClick = { nav.fix(SetupStep.of(item)) }) { Text(if (item == Health.Item.WHATSAPP_LINK) "לחבר" else "לאפשר") }
+                        when {
+                            ok && revoke != null -> TextButton(onClick = {
+                                if (revoke is Revoke.OnClose) revoking = item to revoke
+                                else {
+                                    Revoke.go(context, item, revoke)
+                                    Jobs.changes.value++
+                                }
+                            }) { Text("לבטל") }
+                            ok -> Text("פעיל", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            else -> TextButton(onClick = { nav.fix(SetupStep.of(item)) }) { Text(if (item == Health.Item.WHATSAPP_LINK) "לחבר" else "לאפשר") }
+                        }
                     },
                 )
             }
@@ -329,6 +343,17 @@ fun SettingsScreen() {
         scope.launch {
             withContext(Dispatchers.IO) { WhatsAppLink.unlink(context) }
             nav.tell("וואטסאפ נותק")
+        }
+    }
+    revoking?.let { (item, how) ->
+        ConfirmDialog(
+            "לבטל: ${item.title}?",
+            "Android מבטל את ההרשאה כשהאפליקציה נסגרת, ולכן היא תיסגר עכשיו, וההרשאה תבוטל תוך כדקה. אפשר לאפשר שוב כאן בכל רגע.",
+            "לבטל ולסגור", onDismiss = { revoking = null },
+        ) {
+            revoking = null
+            if (android.os.Build.VERSION.SDK_INT >= 33) context.revokeSelfPermissionsOnKill(how.permissions)
+            context.findActivity()?.finishAndRemoveTask()
         }
     }
     if (confirmDelete) ConfirmDialog(

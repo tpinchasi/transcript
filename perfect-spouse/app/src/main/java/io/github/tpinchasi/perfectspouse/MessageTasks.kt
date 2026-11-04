@@ -48,6 +48,20 @@ object MessageTasks {
     private const val TO_DO = "{sender} כתב/ה לבעל הטלפון: \"{msg}\"\nהאם {sender} מבקש/ת מבעל הטלפון לעשות את זה: \"{what}\" — משהו שצריך לזכור ולעשות, לא רק לענות בהודעה? ענה רק כן או לא."
     /** P("כן") under this: not something to do. */
     private const val MIN_TO_DO = 0.5f
+    /** A group's, of everyone or the user's: is it on each of them? (Asked as "does it ask the owner or
+     *  everyone to do it", "מישהו יכול להקפיץ את יואב מחר?" and "יש למישהו המלצה…" were yes.) */
+    private const val EVERYONES = "{sender} כתב/ה בקבוצת הוואטסאפ \"{group}\": \"{msg}\"\nהאם כל אחד מחברי הקבוצה צריך לעשות את זה: \"{what}\"? ענה רק כן או לא."
+    /** A group's message that names the user: is it asked of them? */
+    private const val NAMED = "{sender} כתב/ה בקבוצת הוואטסאפ \"{group}\": \"{msg}\"\nבעל הטלפון הוא {owner}. האם {sender} מבקש/ת מבעל הטלפון לעשות את זה: \"{what}\" — משהו שצריך לזכור ולעשות, לא רק לענות? ענה רק כן או לא."
+    /** P("כן") under these: not to do. On the Mac, of 17: what's on everyone at 0.51 or more, a question,
+     *  thanks or an offer at 0.15 or less; asked of the user by name at 0.98, thanked by name 0.05. */
+    private const val MIN_EVERYONES = 0.35f
+    private const val MIN_NAMED = 0.5f
+    private const val EVENT_GROUP = "{sender} כתב/ה בקבוצת הוואטסאפ \"{group}\": \"{msg}\"\nהאם \"{what}\" הוא אירוע שעוד לא היה, שחברי הקבוצה או ילדיהם משתתפים בו או מוזמנים אליו — ולא רק משהו ש{sender} מספר/ת עליו? ענה רק כן או לא."
+    private const val EVENT_ONE = "{sender} כתב/ה לבעל הטלפון: \"{msg}\"\nהאם \"{what}\" הוא אירוע שעוד לא היה, שבעל הטלפון או בני ביתו משתתפים בו או מוזמנים אליו — ולא רק משהו ש{sender} מספר/ת עליו? ענה רק כן או לא."
+    /** P("כן") under this: only told of. On the Mac, of 17: the user's, their family's or the group's
+     *  at 0.61 or more; the writer's own, others', past ones at 0.27 or less. */
+    private const val MIN_EVENT = 0.4f
 
     /** A source line ("who: text") split. */
     private fun split(line: String) = line.substringBefore(": ", "").trim() to line.substringAfter(": ", line).trim()
@@ -96,12 +110,44 @@ object MessageTasks {
         return a.yes(SYSTEM_ONE, TO_DO.replace("{sender}", sender).replace("{msg}", msg).replace("{what}", t.what)) >= MIN_TO_DO
     }
 
+    /** Of a group, a task of the user's or everyone's from others' messages alone: is it something to do
+     *  (false: leave it out)? Asked of the user if the message names them, else on each member. null: not asked. */
+    internal fun toDoInGroup(a: Misheard.Asker, t: ParsedTask, group: String, owner: String): Boolean? {
+        val everyone = t.who.trim() == Chats.EVERYONE
+        if (t.event || !(everyone || Reminders.isMine(t.who, owner)) || t.sources.isEmpty()) return null
+        val me = owner.trim()
+        val lines = t.sources.map(::split)
+        if (lines.any { (w, _) -> w.isEmpty() || w == "אני" || w == me }) return null
+        val msg = lines.joinToString(" ") { it.second }
+        val first = me.substringBefore(' ')
+        val named = !everyone && first.isNotEmpty() && Regex("""(?<!\p{L})${Regex.escape(first)}(?!\p{L})""").containsMatchIn(msg)
+        val q = (if (named) NAMED else EVERYONES).replace("{sender}", lines.first().first).replace("{group}", group)
+            .replace("{owner}", me).replace("{msg}", msg).replace("{what}", t.what)
+        return a.yes(SYSTEM, q) >= if (named) MIN_NAMED else MIN_EVERYONES
+    }
+
+    /** An event from others' messages: one that hasn't been, that the user or theirs (a group: its members
+     *  or their children) take part in — not one told of (false: leave it out)? null: not asked. */
+    internal fun attended(a: Misheard.Asker, t: ParsedTask, chat: Chat, owner: String): Boolean? {
+        if (!t.event || t.sources.isEmpty()) return null
+        val me = owner.trim()
+        val lines = t.sources.map(::split)
+        if (lines.any { (w, _) -> w.isEmpty() || w == "אני" || w == me }) return null
+        val q = (if (chat.group) EVENT_GROUP else EVENT_ONE).replace("{sender}", lines.first().first).replace("{group}", chat.name)
+            .replace("{msg}", lines.joinToString(" ") { it.second }).replace("{what}", t.what)
+        return a.yes(if (chat.group) SYSTEM else SYSTEM_ONE, q) >= MIN_EVENT
+    }
+
     /** Who's to do each (a group; one person), and, with one person, whether it's to do at all. */
     internal fun sure(a: Misheard.Asker, items: List<ParsedTask>, chat: Chat, owner: String, notes: MutableList<String>): List<ParsedTask> =
         items.mapNotNull { t ->
             try {
-                if (chat.group) doer(a, t, chat.name, owner)?.let { who -> notes += "«${t.what}»: ${who}'s, not the user's"; t.copy(who = who) } ?: t
-                else {
+                // Its words aren't kept in the trail: left out, they're nowhere else either.
+                if (!chat.service && attended(a, t, chat, owner) == false) null.also { notes += "an event of ${t.what.split(' ').size} words: only told of — left out" }
+                else if (chat.group) {
+                    val whose = doer(a, t, chat.name, owner)?.let { who -> notes += "«${t.what}»: ${who}'s, not the user's"; t.copy(who = who) } ?: t
+                    if (toDoInGroup(a, whose, chat.name, owner) == false) null.also { notes += "a task of ${whose.what.split(' ').size} words: not asked of the group — left out" } else whose
+                } else {
                     val mine = doerWith(a, t, chat.name, owner)?.let { me -> notes += "«${t.who}: ${t.what}»: asked of the user — mine"; t.copy(who = me) } ?: t
                     // A service's are asked by ServiceTasks.
                     // Its words aren't kept in the trail: left out, they're nowhere else either.

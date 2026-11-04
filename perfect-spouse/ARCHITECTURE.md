@@ -253,7 +253,7 @@ flowchart TD
 | The owner's voice | `MyVoice.label` | ERes2Net voiceprint against `files/voice.json` | Similarity ≥ 0.35, margin ≥ 0.10; up to 90 s per speaker |
 | Summary | `Summarizer`, §6 | Gemma 4 E4B | 8192 context |
 | Misheard words | `Misheard`, `Words` | Words seen fewer than 20 times are suspects; candidates are one-letter edits and the model's spelling, scored by P("כן") | Fix at ≥ 70 and 5 above the original; leave out under 50 |
-| Whose, and when | `CallTasks.check` | §10. A day kept only if a sentence it came from says one (`saysWhen`), or it's an event's day | — |
+| Whose, real, and when | `CallTasks.check` | §10. The owner's tasks and every event asked whether they're real (`real`, 0.9.39). A day kept only if a sentence it came from says one (`saysWhen`), or it's an event's day | — |
 | One event, not three | `Dedup.run/apply` | §10 | Up to 6 days, 4 pairs |
 | Save and remind | `Store.save`, `Chats.saveCallReminders`, `Reminders.sync` | §9 | — |
 | Notify | `TranscribeService.notifyNew` | Only when something of the owner's was made; "להזכיר לי" and up to 2 "לשתף עם" | Channel `done` |
@@ -300,9 +300,13 @@ flowchart TD
 | Shared into the app | `SharedFiles.kt`, `ui/SharedFileSheet.kt` | A picture, PDF, Office file or text, saved in the chosen person's chat as theirs |
 
 **When a chat is summarized** (`ChatSummaryJob`): each new message
-replaces the chat's job, so it runs once the chat is quiet: 5 min for a
-person, 30 min for a group, 60 s for a service, and at most 3 hours after
-the first unsummarized message.
+replaces the chat's job, so it runs once the chat is quiet: a minute for a
+person or a group (0.9.39), 60 s for a service, and at most 3 hours after
+the first unsummarized message. What came before is read with it: a
+summary of the last 30 minutes is written again whole with the new
+messages (`Chats.rolling`), or else the last 12 messages of 3 hours are
+context (`Chats.earlier`); `Chats.notFromEarlier` leaves out what only the
+earlier ones are behind.
 
 **Media first** (`TranscribeService.chat`): files are matched to their
 messages (a file from 2 min before to 6 h after, a voice note's length
@@ -323,7 +327,9 @@ another minute.
 3. `ServiceTasks.check`: a service's tasks, each asked again (§10).
 4. `Misheard.items`: if any text came from a voice note or a picture.
 5. Cancellations and changes (`parseChanges`, `applyChanges`): only if the
-   messages say so.
+   messages say so, in a word or asked (`SavedChanges.backed`); an earlier
+   item listed again at a time the new messages say is moved
+   (`SavedChanges.relisted`).
 6. `Shopping.fromSentences`: one-to-one chats marked for shopping, messages
    from the last 2 days (§10).
 7. `Lists.fromTasks`, then `Shopping.fromTasks`: tasks that belong on one
@@ -332,8 +338,10 @@ another minute.
    word stems).
 9. `MessageTasks.check`: whose (in a group, and since 0.9.35 one-to-one);
    with one person, whether a task of the user's from their messages alone
-   is to do at all, not only to answer (0.9.36); and a day kept only if a
-   source message says one (§10).
+   is to do at all, not only to answer (0.9.36); in a group, whether it's on
+   each member or asked of the user (0.9.39); an event, whether the user or
+   theirs take part (0.9.39); and a day kept only if a source message says
+   one (§10).
 10. `Dedup.run/apply`.
 11. `Chats.saveSummary`: personal notes for one-to-one chats only; an
     event's reminder; `Reminders.sync`.
@@ -507,6 +515,10 @@ Gemma (§13).
 | `MessageTasks.doer` | In a group: the owner's, the writer's, or everyone's? | The words of the answer | Groups |
 | `MessageTasks.doerWith` | One-to-one, made the writer's: do they ask the owner to do it? | P("כן") ≥ 0.8 | One-to-one chats |
 | `MessageTasks.toDo` | One-to-one, the user's from the other's messages alone: something to do, not only to answer? | P("כן") < 0.5: left out | One-to-one chats |
+| `MessageTasks.toDoInGroup` | A group's, everyone's or the user's: on each member? Named: asked of the user? | P("כן") < 0.35 / 0.5: left out | Groups |
+| `MessageTasks.attended` | An event: the user's, their household's or the group's, not one told of? | P("כן") < 0.4: left out | Chats (not services) |
+| `CallTasks.real` | The owner's task: asked, or promised? An event: theirs or their family's, to come? | P("כן") < 0.5 / 0.35: left out | Calls |
+| `SavedChanges.backed` | A cancellation without a cancel word: cancelled, or no longer needed? | P("כן") ≥ 0.5 | Calls and chats |
 | `ServiceTasks.check` | Does the message ask it of the user (or is it needed for its event), so something goes wrong if it isn't done? | "1: כן / 1: לא" per task | Services |
 | `Family.ask` | The user's tasks for a family member, in a group about them | Tasks | Groups about family |
 | `Dedup` | Which events on this day are the same one? | Groups of numbers, temperature 0 | Calls and chats |
@@ -587,6 +599,8 @@ llama-server -m ~/.cache/slm-models/gemma4-e4b-qat-ud-q4kxl.gguf --port 8111 -c 
 | `MisheardMacTest` | `MISHEARD_LLAMA`, `MISHEARD_WORDS` | Misheard words, a call's tasks |
 | `MessageTasksMacTest` | `MESSAGES_LLAMA` | One-to-one: whose, and to do or only to answer |
 | `ChatSummaryMacTest` | `SUMMARY_LLAMA` | A chat's whole summary, then MessageTasks, as the phone runs them |
+| `RollingMacTest` | `ROLLING_LLAMA` | Conversations summarized in parts: moved, cancelled, nothing made twice |
+| `OverEagerMacTest` | `EAGER_LLAMA` (`EAGER_VARIANTS` for the wordings tried) | Calls' and groups' tasks and events: real, or only talked about |
 | `ShoppingMacTest` | (see the test) | The open shopping list |
 | `VoiceRequestsMacTest` | `VOICE_LLAMA` | Requests said aloud |
 

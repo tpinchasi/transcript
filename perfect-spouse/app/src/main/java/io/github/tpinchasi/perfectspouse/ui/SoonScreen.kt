@@ -293,7 +293,7 @@ fun SoonScreen(padding: PaddingValues) {
             Column(Modifier.padding(horizontal = 20.dp).tourTarget(TourSpot.SOON_LIST)) {
                 SectionTitle("אירועים קרובים", Modifier.padding(top = 12.dp))
                 if (data.events.isEmpty()) QuietNote("אין אירועים היום")
-                data.events.forEach { item -> SoonRow(item, Day.TODAY, data.owner) { sheet = item } }
+                data.events.forEach { item -> SwipeItem(item) { SoonRow(item, Day.TODAY, data.owner) { sheet = item } } }
                 MoreLink("לכל האירועים") { nav.home(Tab.EVENTS) }
             }
         }
@@ -302,7 +302,7 @@ fun SoonScreen(padding: PaddingValues) {
                 SectionTitle("משימות קרובות", Modifier.padding(top = 8.dp))
                 if (data.tasks.isEmpty()) QuietNote("אין משימות להיום")
                 val now = System.currentTimeMillis()
-                data.tasks.forEach { item -> SoonRow(item, if (io.github.tpinchasi.perfectspouse.Reminders.late(item.task, now)) Day.LATE else Day.TODAY, data.owner) { sheet = item } }
+                data.tasks.forEach { item -> SwipeItem(item) { SoonRow(item, if (io.github.tpinchasi.perfectspouse.Reminders.late(item.task, now)) Day.LATE else Day.TODAY, data.owner) { sheet = item } } }
                 MoreLink("לכל המשימות") { nav.home(Tab.TASKS) }
             }
         }

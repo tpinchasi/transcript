@@ -730,13 +730,27 @@ class TranscribeService : Service() {
         val family = if (chat.group) Family.of(this, name) else emptyList()
         // Whose lines of a long document come first: the user's, their family's.
         val names = MyVoice.load(this).name.split(' ') + family.ifEmpty { Family.all(this) }.flatMap { it.names }
+        // A minute's quiet is enough (ChatSummaryJob): the conversation's earlier part, summarized
+        // already, is read with these. Going on from a summary of the last half hour, it's written
+        // again whole (rolling); otherwise its last messages are context. (The user's, 4.11.2026.)
+        val rolling = Chats.rolling(chat, messages)
+        val earlier = Chats.earlier(chat, messages, rolling)
         val (header, lines) = Chats.summaryInput(
-            chat, messages, hebrew, profile.about, open, MyVoice.load(this).name, profile.shopping, Family.describe(family), names,
+            chat, messages, hebrew, profile.about, open, MyVoice.load(this).name, profile.shopping, Family.describe(family), names, earlier,
         )
         val s = Summarizer(this, modelFile, Device.summaryThreads())
         summarizer = s
-        val r = s.summarizeChat(header, lines, hebrew, profile.focus, profile.remind, progress, changes = open.isNotEmpty(), group = chat.group, service = chat.service)
-        val (text, read) = Chats.parseTasks(r.text)
+        val r = s.summarizeChat(
+            header, lines, hebrew, profile.focus, profile.remind, progress, changes = open.isNotEmpty(), group = chat.group, service = chat.service,
+            earlier = when {
+                rolling != null -> Summarizer.Earlier.ROLLING
+                earlier.isNotEmpty() -> Summarizer.Earlier.CONTEXT
+                else -> Summarizer.Earlier.NONE
+            },
+        )
+        val (text, parsedAll) = Chats.parseTasks(r.text)
+        // Only the new messages': the earlier ones' were made when they were summarized.
+        val read = Chats.notFromEarlier(parsedAll, earlier, messages, MyVoice.load(this).name)
         // What names them, asked about on its own (Family).
         val about = Family.aboutThem(messages, family)
         val all = if (about.isEmpty()) read else try {
@@ -754,8 +768,15 @@ class TranscribeService : Service() {
         // misheard ones repaired, or the item left out (Misheard).
         val heardOrRead = messages.any { it.voice?.transcript != null || it.media?.text != null || !it.media?.speech.isNullOrEmpty() }
         val parsed = if (heardOrRead) Misheard.items(this, s, sent, emptyList(), name) else sent
-        // A cancellation only if the messages say one (the model may see one that isn't).
-        val changes = Chats.parseChanges(r.text, open).filter { !it.cancelled || Chats.saysCancelled(messages) }
+        // A cancellation only if the messages say one (the model may see one that isn't): in a word, or
+        // asked (SavedChanges.backed). What the summary lists again at a time they say: moved (relisted).
+        val said = Chats.newLines(lines).joinToString("\n")
+        val asked = mutableListOf<String>()
+        val changes = (
+            SavedChanges.backed(Misheard.asker(s), Chats.parseChanges(r.text, open), said, asked::add) +
+                if (earlier.isEmpty()) emptyList() else SavedChanges.relisted(parsedAll, open, earlier.first().time, messages.first().time, said)
+            ).distinctBy { it.task.id }
+        if (asked.isNotEmpty()) Trail.note(this, "changes ($name): " + asked.joinToString("; "))
         Chats.applyChanges(this, name, changes)
         // Their sentences while their shopping list is open: what they add to it (Shopping.fromSentences).
         if (!chat.group && !chat.service) Shopping.fromSentences(this, s, name, messages)
@@ -782,14 +803,18 @@ class TranscribeService : Service() {
         val had = Chats.load(this, name)?.tasks.orEmpty().map { it.id }.toSet()
         Chats.saveSummary(
             this, name,
-            ChatSummary(text, r.model, r.ms, r.passes, messages.first().time, messages.last().time, messages.size, r.loadMs),
+            ChatSummary(
+                text, r.model, r.ms, r.passes, rolling?.from ?: messages.first().time, messages.last().time,
+                (rolling?.messages ?: 0) + messages.size, r.loadMs,
+            ),
             checked.tasks,
             Chats.parseNotes(r.text),
             family.flatMap { it.names }.toSet(),
+            replaces = rolling, tasksFrom = messages.first().time, tasksTo = messages.last().time,
         )
         // New ones a sharing group's rule takes: shared with it (Sharing).
         Sharing.assign(this, s, name, Chats.load(this, name)?.tasks.orEmpty().filter { it.id !in had })
-        notifyChatDone(name, changes)
+        notifyChatDone(name, changes, from = messages.first().time)
     }
 
     /**
@@ -819,7 +844,9 @@ class TranscribeService : Service() {
     }
 
     /** `changes`: what the messages cancelled or moved, said in the notification. */
-    private fun notifyChatDone(chat: String, changes: List<Change> = emptyList()) {
+    /** `from`: where these messages begin, in a summary written again whole (rolling): what came
+     *  before was told of then. */
+    private fun notifyChatDone(chat: String, changes: List<Change> = emptyList(), from: Long? = null) {
         val intent = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(MainActivity.EXTRA_CHAT, chat)
@@ -829,12 +856,13 @@ class TranscribeService : Service() {
         )
         val c = Chats.load(this, chat) ?: return
         val summary = c.summary ?: return
+        val since = from ?: summary.from
         val owner = MyVoice.load(this).name
         // What's for an event goes with it (Chats.eventFor): not a reminder of its own.
         val fromThis = c.tasks.filter {
-            !it.done && it.source.isEmpty() && it.from >= summary.from && it.to <= summary.to && Reminders.isMine(it, owner) && Chats.eventOf(it, c.tasks) == null
+            !it.done && it.source.isEmpty() && it.from >= since && it.to <= summary.to && Reminders.isMine(it, owner) && Chats.eventOf(it, c.tasks) == null
         }
-        val those = c.messages.filter { it.time in summary.from..summary.to }
+        val those = c.messages.filter { it.time in since..summary.to }
         val email = those.isNotEmpty() && those.all { it.email }
         if (c.service) {
             notifyServiceDone(chat, fromThis, c.tasks, open, changedLines(changes), email)
@@ -843,8 +871,8 @@ class TranscribeService : Service() {
         // A sign-up sheet to sign up in (Links.offered: free rows, no turn taken here, not ignored), not told of yet.
         val sheets = Links.offered(c).filter { it.media?.notified == false }
         val signUp = sheets.map { Links.offer(it) }
-        val changed = changedLines(changes) + listOfNotNull(Shopping.line(Shopping.addedFrom(this, chat, summary.from, summary.to))) +
-            Lists.lines(Lists.addedFrom(this, chat, summary.from, summary.to)) + signUp
+        val changed = changedLines(changes) + listOfNotNull(Shopping.line(Shopping.addedFrom(this, chat, since, summary.to))) +
+            Lists.lines(Lists.addedFrom(this, chat, since, summary.to)) + signUp
         val profile = Profiles.load(this, chat)
         // "רק מה שביקשתי לדעת" creates nothing (watchChat); "בלי התראות": none.
         if (profile.show == ContactProfile.Show.ALERT || Watch.saysNoNotifications(profile.remind)) return
@@ -861,7 +889,7 @@ class TranscribeService : Service() {
         }
         val sms = those.all { it.sms }
         val id = 2_000_000 + (chat.hashCode() and 0xFFFF)
-        val fromSummary = c.tasks.filter { it.source.isEmpty() && it.from >= summary.from && it.to <= summary.to }
+        val fromSummary = c.tasks.filter { it.source.isEmpty() && it.from >= since && it.to <= summary.to }
         val signUpAction = if (sheets.isEmpty()) null else Notification.Action.Builder(
             null, "להירשם",
             PendingIntent.getActivity(
@@ -988,9 +1016,11 @@ class TranscribeService : Service() {
                 this, s, Misheard.items(this, s, said, sentences, recording.fileName), sentences, recording.time.toLocalDate(), recording.fileName, open,
                 recording.time.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
             )
-            // A cancellation only if the call says one.
+            // A cancellation only if the call says one: in a word, or asked (SavedChanges.backed).
             val words = transcript.segments.joinToString(" ") { it.text }
-            changes = Chats.parseChanges(r.text, open).filter { !it.cancelled || Chats.saysCancelled(words) }
+            val asked = mutableListOf<String>()
+            changes = SavedChanges.backed(Misheard.asker(s), Chats.parseChanges(r.text, open), words, asked::add)
+            if (asked.isNotEmpty()) Trail.note(this, "changes (${recording.fileName}): " + asked.joinToString("; "))
             Chats.applyChanges(this, contact, changes)
             val start = recording.time.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             val listed = if (profile.noReminders) Chats.withoutChanged(parsed, changes)

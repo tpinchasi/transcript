@@ -374,6 +374,56 @@ class ChangesTest {
     }
 
     @Test
+    fun underAnotherHeading() {
+        // "- בוטל: 1" among the reminders (the Mac's Gemma, a conversation going on): a change, not a reminder.
+        val reply = "**בקצרה:** היא כבר קנתה.\n**אירועים:**\n- תור לד״ר כהן | 2026-10-20 10:30\n**תזכורות:**\n- בוטל: 1"
+        val changes = Chats.parseChanges(reply, open)
+        assertTrue(changes.size == 1 && changes[0].task == party && changes[0].cancelled)
+        assertTrue(Chats.parseTasks(reply).second.none { it.who == "בוטל" })
+        // Only a whole line just so: not a sentence that begins so.
+        assertTrue(Chats.parseChanges("**תזכורות:**\n- בוטל: 1 בגלל מזג האוויר", open).isEmpty())
+    }
+
+    @Test
+    fun listedAgainAtAnotherTime() {
+        // Saved from the earlier part (messages 1 to 2); the new ones begin at 3.
+        val parsed = listOf(
+            ParsedTask("", "יום הולדת לאליזה ושי", at("2026-10-16", "20:00"), timed = true, event = true),
+            ParsedTask("", "תור לד״ר כהן", at("2026-10-22", "10:30"), timed = true, event = true),
+        )
+        // The new hour said: moved; the new day not said: not.
+        val changes = SavedChanges.relisted(parsed, open, since = 1, until = 3, said = "מיכל: המסיבה זזה ל-20:00", zone = zone)
+        assertTrue(changes.size == 1 && changes[0].task == party && changes[0].at == at("2026-10-16", "20:00") && changes[0].timed)
+        // The new day said, as summaryInput writes it in.
+        assertEquals(doctor, SavedChanges.relisted(parsed, open, 1, 3, "התור עבר ליום חמישי [2026-10-22]", zone).single().task)
+        // At its own time; or saved from other messages than the earlier part's: not.
+        val same = ParsedTask("", "תור לד״ר כהן", at("2026-10-20", "10:30"), timed = true, event = true)
+        assertTrue(SavedChanges.relisted(listOf(same), open, 1, 3, "10:30", zone).isEmpty())
+        assertTrue(SavedChanges.relisted(parsed, open, since = 5, until = 9, said = "ל-20:00 [2026-10-22]", zone = zone).isEmpty())
+        // In fewer words, the changes section left out: moved, and not made again.
+        val fewer = ParsedTask("", "יום הולדת לאליזה", at("2026-10-16", "20:00"), timed = true, event = true)
+        val moved = SavedChanges.relisted(listOf(fewer), open, 1, 3, "המסיבה זזה ל-20:00", zone)
+        assertEquals(party, moved.single().task)
+        assertTrue(Chats.withoutChanged(listOf(fewer), moved).isEmpty())
+        // An hour inside another number isn't it.
+        assertTrue(SavedChanges.relisted(parsed.take(1), open, 1, 3, "120:00 או 20:30", zone).isEmpty())
+    }
+
+    @Test
+    fun cancelledInOtherWords() {
+        class Answers(val p: Float) : Misheard.Asker {
+            override fun ask(system: String, user: String, maxTokens: Int) = ""
+            override fun yes(system: String, user: String) = p
+        }
+        val changes = listOf(Change(party, cancelled = true), Change(doctor, cancelled = false, at = at("2026-10-21", "10:30"), timed = true))
+        // Said with a cancel word: as before, not asked.
+        assertEquals(changes, SavedChanges.backed(Answers(0f), changes, "המסיבה בוטלה"))
+        // In other words: asked; a move isn't.
+        assertEquals(changes, SavedChanges.backed(Answers(0.9f), changes, "עזוב, כבר קניתי"))
+        assertEquals(changes.drop(1), SavedChanges.backed(Answers(0.1f), changes, "עזוב, כבר קניתי"))
+    }
+
+    @Test
     fun appliedWithTheirAlarms() {
         val changes = listOf(Change(party, cancelled = false, at = at("2026-10-18"), timed = true), Change(doctor, cancelled = true))
         val (moved, cancelled) = Chats.changed(open, changes)

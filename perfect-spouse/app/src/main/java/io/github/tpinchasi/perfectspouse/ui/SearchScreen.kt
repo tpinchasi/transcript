@@ -128,7 +128,7 @@ fun SearchScreen() {
                 }
             }
             items(found, key = { it.person + "\u0001" + it.task.id }) { item ->
-                ReminderRow(item, owner, onDone = { on -> markDone(context, nav, item.person, item.task, on) }, onOpen = { sheet = item })
+                SwipeItem(item) { ReminderRow(item, owner, onDone = { on -> markDone(context, nav, item.person, item.task, on) }, onOpen = { sheet = item }) }
             }
         }
     }

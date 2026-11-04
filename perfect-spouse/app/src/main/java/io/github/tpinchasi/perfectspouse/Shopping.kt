@@ -162,13 +162,20 @@ object Shopping {
         update(context) { items -> items.map { if (it.id == id) it.copy(bought = if (bought) System.currentTimeMillis() else null) else it } }
     }
 
-    fun remove(context: Context, id: Long) {
-        update(context) { items -> items.filterNot { it.id == id } }
+    /** Returns where it was, for "לבטל" (restore). */
+    fun remove(context: Context, id: Long): Int {
+        var at = -1
+        update(context) { items -> at = items.indexOfFirst { it.id == id }; items.filterNot { it.id == id } }
+        return at
     }
 
-    /** Puts back what was removed by mistake ("לבטל"). */
-    fun restore(context: Context, removed: List<ShoppingItem>) {
-        update(context) { items -> (items + removed.filter { r -> items.none { it.id == r.id } }).sortedBy { it.id } }
+    /** Puts back what was removed by mistake ("לבטל"): at `at`, where it was, or else by id. */
+    fun restore(context: Context, removed: List<ShoppingItem>, at: Int = -1) {
+        update(context) { items ->
+            val back = removed.filter { r -> items.none { it.id == r.id } }
+            if (at < 0) (items + back).sortedBy { it.id }
+            else items.toMutableList().apply { addAll(at.coerceAtMost(size), back) }
+        }
     }
 
     /** Removes what was bought; returns it (for "לבטל"). */
@@ -230,7 +237,9 @@ object Shopping {
             val list = if (m.sender != null) readList(m.text) else null
             val off = crossedOff(m.text)
             when {
-                list != null -> add(context, list.items, person, m.time)
+                list != null && list.sure -> add(context, list.items, person, m.time)
+                // Asked of the model when the chat is summarized (fromSentences).
+                list != null -> continue
                 off.isNotEmpty() -> crossOff(context, off, m.time)
                 m.sender != null -> {
                     val items = load(context)
@@ -283,7 +292,10 @@ object Shopping {
         val items = lines.flatMap(::split).map { it.replace(OPENER, "").trim() }.filter { it.isNotEmpty() }
         val ws = items.map(::words)
         if (ws.isEmpty() || ws.any { it.isEmpty() || it.size > 3 || talk(it) }) return emptyList()
-        if (!ws.any { w -> w.any(::isGrocery) } && !(items.size == 1 && ws[0].size == 1)) return emptyList()
+        // A third of them groceries, or what was on their list before; a word alone too. Any
+        // other word alone ("ביטוח") went on the list (the user's, 4.11.2026): the model is asked.
+        val things = ws.count { w -> w.any { isGrocery(it) || stem(it) in known } }
+        if (things * 3 < items.size) return emptyList()
         return items
     }
 
@@ -337,6 +349,10 @@ object Shopping {
     private const val ASKS_TO_BUY = "ל{n} ולי יש רשימת קניות משותפת, ו{n} מוסיף/ה לה דברים בהודעות. עכשיו {n} כתב/ה לי:\n\"{m}\"\nהאם {n} מבקש/ת בהודעה הזאת להוסיף משהו לרשימה, כדי שאקנה אותו? ענה רק \"כן\" או \"לא\"."
     private const val WHAT_TO_BUY = "{n} כתב/ה לי:\n\"{m}\"\nמה {n} מבקש/ת שאקנה? כתוב רק את הדברים, מופרדים בפסיקים, בלי הסברים."
     private const val SENTENCE_WORDS = 40
+    /** A list the rules aren't sure of: products, or something else. Tried on the Mac (4.11.2026), with
+     *  its lines kept: a school's notice, two lists of errands → no; groceries by names the rules don't
+     *  know, a pharmacy's, a hardware store's, a baby's → yes. Asked as ASKS_TO_BUY, it took errands too. */
+    private const val LIST_TO_BUY = "{n} שלח/ה לי:\n{m}\nהאם זו רשימה של מוצרים שצריך לקנות, ולא משימות, הודעה או תוכנית? ענה רק \"כן\" או \"לא\"."
 
     /**
      * Whether to ask the model about `m` (`before`: the chat's messages
@@ -346,10 +362,17 @@ object Shopping {
      * (addsToOpenList). Not an answer to the user's question, as there.
      */
     internal fun toAsk(m: ChatMessage, before: List<ChatMessage>, items: List<ShoppingItem>, person: String): Boolean {
-        if (m.sender == null || m.voice != null || m.media != null || !openList(items, person, m.time)) return false
+        if (m.sender == null || m.voice != null || m.media != null) return false
         val t = clean(m.text)
-        if (words(t).size !in 2..SENTENCE_WORDS) return false
-        if (readList(t) != null || crossedOff(t).isNotEmpty() || addsToOpenList(m, before, knownTo(items, person)).isNotEmpty()) return false
+        val list = readList(t)
+        if (list?.sure == true) return false
+        // A list the rules aren't sure of: asked whenever it comes, as a list is taken.
+        if (list == null) {
+            if (!openList(items, person, m.time)) return false
+            val ws = words(t)
+            if (ws.size !in 1..SENTENCE_WORDS || ws.size == 1 && talk(ws)) return false
+            if (crossedOff(t).isNotEmpty() || addsToOpenList(m, before, knownTo(items, person)).isNotEmpty()) return false
+        }
         return before.none { it.sender == null && '?' in it.text && it.time in m.time - ANSWER_MS..m.time }
     }
 
@@ -371,6 +394,13 @@ object Shopping {
         return named
     }
 
+    /** A list the rules aren't sure of (readList): its items, if the model says it asks to buy them. */
+    internal fun listAsked(a: Misheard.Asker, person: String, text: String, list: ListMessage, log: (String) -> Unit): List<String> {
+        val p = a.yes(SENTENCE_SYSTEM, LIST_TO_BUY.replace("{n}", person).replace("{m}", clean(text)))
+        log("a list of ${list.items.size} lines: ${"%.2f".format(p)}")
+        return if (p < 0.5f) emptyList() else list.items.map { it.text }
+    }
+
     /**
      * `person`'s messages in `messages` (a chat being summarized) that the
      * rules left while their list was open: each asked of the model (toAsk,
@@ -390,8 +420,10 @@ object Shopping {
         val added = mutableListOf<ShoppingItem>()
         for (m in asked) {
             if (!toAsk(m, chat.filter { it.time < m.time }, load(context), person)) continue
+            val at = java.time.Instant.ofEpochMilli(m.time).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withNano(0)
             val things = try {
-                inSentence(a, person, m.text) { notes += "${java.time.Instant.ofEpochMilli(m.time).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withNano(0)}: $it" }
+                readList(clean(m.text))?.let { list -> listAsked(a, person, m.text, list) { notes += "$at: $it" } }
+                    ?: inSentence(a, person, m.text) { notes += "$at: $it" }
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -466,7 +498,10 @@ object Shopping {
 
     /** What readList found: the items, and the message's other lines (what
      *  the summary still reads: "תודה", "ותאסוף את נועה ב-4"). */
-    data class ListMessage(val items: List<Entry>, val rest: String)
+    /** `sure`: it asks ("תקנה בבקשה:") or a third of its lines are groceries: on the list at once.
+     *  Otherwise the model is asked first (fromSentences): a checklist of errands, or a note of
+     *  short lines ("…\nבהצלחה לכולנו"), went on the list whole (the user's, 4.11.2026). */
+    data class ListMessage(val items: List<Entry>, val rest: String, val sure: Boolean = true)
 
     private val MARKS = Regex("""[‎‏‪-‮⁦-⁩]""")
     /** "_______", "-----", "=====". */
@@ -552,6 +587,7 @@ object Shopping {
             else -> itemLines.size >= 3 && talk <= 1 && (itemLines.size >= 5 || groceries * 3 >= itemLines.size)
         }
         if (!isList) return null
+        val sure = kinds.any { it == Kind.ASK } || groceries * 3 >= itemLines.size
         var section = ""
         val items = mutableListOf<Entry>()
         val rest = mutableListOf<String>()
@@ -563,7 +599,7 @@ object Shopping {
                 else -> {}
             }
         }
-        return ListMessage(items, rest.joinToString("\n"))
+        return ListMessage(items, rest.joinToString("\n"), sure)
     }
 
     private fun kindOf(b: String, line: String): Kind {

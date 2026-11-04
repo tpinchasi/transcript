@@ -1050,9 +1050,11 @@ object Chats {
      *  they sent is on the shopping list already, and only said here. */
     /** `family`: a group's, who of the user's family it's about (Family.describe). */
     /** `names`: the user's and their family's, whose lines of a long document come first (Documents.condense). */
+    /** `earlier`: messages before these, already summarized (earlierThan, or the conversation's
+     *  start when it rolls: rolling), above a line "=== הודעות חדשות ===" (Summarizer.Earlier). */
     fun summaryInput(
         chat: Chat, messages: List<ChatMessage>, hebrew: Boolean, about: String = "", open: List<ChatTask> = emptyList(), owner: String = "",
-        shopping: Boolean = false, family: String = "", names: List<String> = emptyList(),
+        shopping: Boolean = false, family: String = "", names: List<String> = emptyList(), earlier: List<ChatMessage> = emptyList(),
     ): Pair<String, List<String>> {
         val zone = ZoneId.systemDefault()
         fun day(t: Long) = Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
@@ -1100,7 +1102,21 @@ object Chats {
         } + saved(open, hebrew)
         val me = if (hebrew) "אני" else "Me"
         val lines = mutableListOf<String>()
-        var lastDay: java.time.LocalDate? = null
+        if (earlier.isNotEmpty()) {
+            linesOf(earlier, lines, hebrew, me, shopping, names, dateFormat, zone, null)
+            lines += if (hebrew) NEW_HE else NEW_EN
+        }
+        linesOf(messages, lines, hebrew, me, shopping, names, dateFormat, zone, null)
+        return header to lines
+    }
+
+    /** `messages` as summaryInput's lines, into `lines`, a line for each new day; returns the last day. */
+    private fun linesOf(
+        messages: List<ChatMessage>, lines: MutableList<String>, hebrew: Boolean, me: String, shopping: Boolean, names: List<String>,
+        dateFormat: DateTimeFormatter, zone: ZoneId, startDay: java.time.LocalDate?,
+    ): java.time.LocalDate? {
+        fun day(t: Long) = Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
+        var lastDay = startDay
         for (m in messages) {
             val d = day(m.time)
             if (d != lastDay) lines += "--- ${d.format(dateFormat)} ---"
@@ -1134,7 +1150,7 @@ object Chats {
                 media?.isLink == true -> who to m.text
                 media != null -> who to mediaLine(media, hebrew)
                 m.voice == null && shopping && m.sender != null && m.media == null -> who to (
-                    Shopping.readList(m.text)?.let { list ->
+                    Shopping.readList(m.text)?.takeIf { it.sure }?.let { list ->
                         (list.rest.lines().filter { it.isNotBlank() } + "[רשימת קניות: ${list.items.size} פריטים — כבר ברשימת הקניות]").joinToString(" ")
                     } ?: m.text
                     )
@@ -1148,7 +1164,38 @@ object Chats {
             }
             pieces(annotateDates(text.replace('\n', ' '), d)).forEach { lines += "$label: $it" }
         }
-        return header to lines
+        return lastDay
+    }
+
+    /** A conversation goes on if its last summary ended this long before its new messages, at most:
+     *  then it's summarized again, whole (rolling). A minute's quiet is enough to summarize (ChatSummaryJob). */
+    const val ROLL_MS = 30 * 60_000L
+    /** Nor if that summary had more messages than this: its last ones are read for context instead. */
+    const val ROLL_MAX = 40
+    private const val CONTEXT_MESSAGES = 12
+    private const val CONTEXT_MS = 3 * 3600_000L
+
+    private const val NEW_HE = "=== הודעות חדשות ==="
+    private const val NEW_EN = "=== New messages ==="
+
+    /** Of summaryInput's lines, the new messages' (after the earlier ones, if there are). */
+    fun newLines(lines: List<String>): List<String> {
+        val i = lines.indexOfFirst { it == NEW_HE || it == NEW_EN }
+        return if (i < 0) lines else lines.drop(i + 1)
+    }
+
+    /** The summary `messages` continue (its last ended less than ROLL_MS before them, of up to ROLL_MAX messages), if any. */
+    fun rolling(chat: Chat, messages: List<ChatMessage>): ChatSummary? {
+        val first = messages.firstOrNull()?.time ?: return null
+        return chat.summary?.takeIf { it.to < first && first - it.to <= ROLL_MS && it.messages <= ROLL_MAX }
+    }
+
+    /** What's read before `messages` (summaryInput's `earlier`): the rolling summary's messages, or else the
+     *  last CONTEXT_MESSAGES of the CONTEXT_MS before them. */
+    fun earlier(chat: Chat, messages: List<ChatMessage>, rolling: ChatSummary?): List<ChatMessage> {
+        val first = messages.firstOrNull()?.time ?: return emptyList()
+        if (rolling != null) return chat.messages.filter { it.time in rolling.from..rolling.to }
+        return chat.messages.filter { it.time < first && first - it.time <= CONTEXT_MS }.takeLast(CONTEXT_MESSAGES)
     }
 
     /** At most this many saved reminders and events are listed (soonest first). */
@@ -1391,6 +1438,8 @@ object Chats {
     private val CHANGE_HEADINGS = listOf("ביטולים ושינויים", "Changes")
     private val CANCELLED = Regex("""(?i)^(?:בוטלה?|מבוטלת?|cancel+ed)\s*:?\s*(\d+)""")
     private val MOVED = Regex("""(?i)^(?:זזה?|הוזזה?|נדחתה?|שונתה?|moved|rescheduled)\s*:?\s*(\d+)""")
+    /** A whole line in the form asked: "בוטל: 1", "זז: 2 | 2026-10-18 17:00". */
+    private val CHANGE_LINE = Regex("""(?i)^(?:בוטלה?|מבוטלת?|cancel+ed|זזה?|הוזזה?|נדחתה?|שונתה?|moved|rescheduled)\s*:\s*\d+\s*(?:\|.*)?""")
     /** Messages that say something is off: only then is a cancellation the summary lists applied. */
     private val CANCEL_WORDS = Regex("""(?i)בוטל|מבוטל|ביטול|לבטל|מבטל|לא\s+(?:מתקיי|יתקיי|תתקיי)|cancel|called\s+off""")
 
@@ -1398,13 +1447,16 @@ object Chats {
      * The saved reminders and events (`open`, as numbered in the summary's
      * input) that the reply's "ביטולים ושינויים" says were cancelled or moved:
      * "- בוטל: 2", "- זז: 1 | 2026-10-18 17:00". A number not on the list, or a
-     * move to the same time or to none, isn't a change.
+     * move to the same time or to none, isn't a change. A line just so under
+     * another heading is one too: "- בוטל: 1" among the reminders (the Mac's
+     * Gemma, summarizing a conversation going on, 4.11.2026).
      */
     fun parseChanges(reply: String, open: List<ChatTask>, zone: ZoneId = ZoneId.systemDefault()): List<Change> {
+        if (open.isEmpty()) return emptyList()
         val lines = reply.lines()
         val start = lines.indexOfFirst { heading(it, CHANGE_HEADINGS) }
-        if (start < 0) return emptyList()
-        return section(lines, start).mapNotNull { l ->
+        val elsewhere = lines.map { it.trim().trimStart('-', '*', '•', ' ').trim('*', ' ') }.filter { CHANGE_LINE.matches(it) }
+        return ((if (start < 0) emptyList() else section(lines, start)) + elsewhere).mapNotNull { l ->
             CANCELLED.find(l)?.let { m -> open.getOrNull(m.groupValues[1].toInt() - 1)?.let { Change(it, cancelled = true) } }
                 ?: MOVED.find(l)?.let { m ->
                     val t = open.getOrNull(m.groupValues[1].toInt() - 1) ?: return@let null
@@ -1422,7 +1474,8 @@ object Chats {
     fun withoutChanged(tasks: List<ParsedTask>, changes: List<Change>): List<ParsedTask> {
         fun key(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
         val changed = changes.map { key(it.task.what) }.toSet()
-        return tasks.filter { key(it.what) !in changed }
+        // A moved one listed at its new time in other words, too (SavedChanges.relisted).
+        return tasks.filter { t -> key(t.what) !in changed && changes.none { c -> c.at != null && c.at == t.due && c.task.event == t.event && alike(c.task.what, t.what) } }
     }
 
     /** Whether `messages` (or a call's words) say something is cancelled (the guard on the summary's cancellations). */
@@ -1681,6 +1734,16 @@ object Chats {
      * apart or together (Dedup). Asked for after a wedding's invitation,
      * sent twice as pictures, became two events (22.10.2026).
      */
+    /** Of `tasks` (a summary's, with `earlier` messages read before `messages`), not those only the
+     *  earlier ones are behind: told not to, the model may write one of theirs again. Kept when no
+     *  message has its words (said in other words): the merge's and Dedup's to tell. */
+    fun notFromEarlier(tasks: List<ParsedTask>, earlier: List<ChatMessage>, messages: List<ChatMessage>, owner: String = ""): List<ParsedTask> {
+        if (earlier.isEmpty()) return tasks
+        val inNew = withSources(tasks, messages, owner)
+        val inEarlier = withSources(tasks, earlier, owner)
+        return tasks.filterIndexed { i, _ -> inNew[i].sources.isNotEmpty() || inEarlier[i].sources.isEmpty() }
+    }
+
     fun withSources(tasks: List<ParsedTask>, messages: List<ChatMessage>, owner: String = ""): List<ParsedTask> {
         if (messages.isEmpty()) return tasks
         val me = if (owner.isBlank()) "אני" else owner.trim()
@@ -1726,7 +1789,13 @@ object Chats {
      *  until ticked off or removed. */
     /** `names`: not to link a reminder to an event by (Family: the child's
      *  name is in most of what's about them). */
-    fun saveSummary(context: Context, name: String, summary: ChatSummary, tasks: List<ParsedTask>, notes: List<String> = emptyList(), names: Set<String> = emptySet()) {
+    /** `replaces`: the summary this one continues (rolling), written again whole: it goes. The tasks
+     *  are merged over `tasksFrom`…`tasksTo` (the new messages' only): the earlier part's, the user's
+     *  by now (ticked, moved, kept), stay as they are. */
+    fun saveSummary(
+        context: Context, name: String, summary: ChatSummary, tasks: List<ParsedTask>, notes: List<String> = emptyList(), names: Set<String> = emptySet(),
+        replaces: ChatSummary? = null, tasksFrom: Long = summary.from, tasksTo: Long = summary.to,
+    ) {
         var before = emptyList<ChatTask>()
         val after = update(context, name) { chat ->
             before = chat.tasks
@@ -1734,9 +1803,9 @@ object Chats {
                 // By time: one of earlier messages (CatchUp) may come after later ones.
                 // One of the same messages already (summarized twice: asked for
                 // twice): replaced, not kept beside it — two crashed the person's page.
-                summaries = (chat.summaries.filterNot { it.from == summary.from && it.to == summary.to } + summary)
+                summaries = (chat.summaries.filterNot { it.from == summary.from && it.to == summary.to || it == replaces } + summary)
                     .sortedBy { it.to }.takeLast(MAX_SUMMARIES),
-                tasks = merge(chat.tasks, if (chat.service) forService(tasks) else forEvents(tasks), "", summary.from, summary.to, names),
+                tasks = merge(chat.tasks, if (chat.service) forService(tasks) else forEvents(tasks), "", tasksFrom, tasksTo, names),
                 // A group's details have no one subject, a service's aren't personal: not kept.
                 notes = if (chat.group || chat.service) chat.notes else mergeNotes(chat.notes, notes, "", summary.to),
             )
@@ -1816,6 +1885,14 @@ object Chats {
 
     /** Words a reminder and an event can share that don't say which event. */
     private val ANY_EVENT = setOf("יום", "אירוע", "אירועים", "event")
+
+    /** One says all the other does, in other words or with more ("ארוחת ערב עם אבא",
+     *  "ארוחת ערב עם אבא בבית של אבא"): merge's test for an event said again. */
+    fun alike(a: String, b: String): Boolean {
+        fun words(s: String) = stems(s).filter { w -> ANY_EVENT.none { sameWord(w, it) } }.toSet()
+        fun within(x: String, y: String) = words(x).let { w -> w.isNotEmpty() && shared(w, words(y)) == w.size }
+        return within(a, b) || within(b, a)
+    }
 
     /** Words that say what kind of thing it is, not which. */
     private val ANY_KIND = ANY_EVENT + setOf("משימה", "משימות", "תזכורת", "תזכורות", "task", "reminder")

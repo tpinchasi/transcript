@@ -139,8 +139,17 @@ class Summarizer(
         private const val NOTES_HE = """**לזכור:** פרטים אישיים על האנשים {where} (לא עליי) ששווה לזכור גם בעוד חודש, גם כאלה שנאמרו בדרך אגב: מה אוהבים ומה לא (אוכל, בגדים, מקומות), דברים שראו ורצו ורעיונות למתנה, מידות ותחביבים, מה מעסיק או מדאיג, ותאריכים ואנשים חשובים בחייהם. רק מה שנאמר, כל פרט בשורה משלו, בצורה: "- פרט". אל תחזור על בקשות ואירועים שכבר כתבת. אם אין — "0"."""
         private const val NOTES_EN = """**To remember:** personal details about the people {where} (not me) worth remembering a month from now, even ones said in passing: likes and dislikes (food, clothes, places), things they saw and wanted and gift ideas, sizes and hobbies, what's on their mind or worrying them, and important dates and people in their lives. Only what was said, each detail on its own line, as: "- detail". Don't repeat requests or events already listed. If none, "0"."""
         /** With what's already saved listed (Chats.summaryInput): which of it the messages cancel or move (Chats.parseChanges). */
-        private const val CHANGES_HE = """**ביטולים ושינויים:** רק אם {in} נאמר שאחד מהאירועים או מהתזכורות שכבר נשמרו (הרשימה הממוספרת ב{details}) בוטל או זז: שורה לכל אחד, בצורה "- בוטל: מספר" או "- זז: מספר | מועד חדש", המועד בצורה YYYY-MM-DD HH:MM. מה שזז — אל תכתוב אותו שוב באירועים. אם אין — "0"."""
-        private const val CHANGES_EN = """**Changes:** only if {in} says one of the events or reminders already saved (the numbered list in the {details}) was cancelled or moved: one line each, as "- Cancelled: number" or "- Moved: number | new time", the time as YYYY-MM-DD HH:MM. Don't list what moved again under Events. If none, "0"."""
+        /** Earlier messages with the new ones (Chats.summaryInput's `earlier`): a minute after the last
+         *  message, summaries come in parts; the parts before are read with them, so a reply, a change
+         *  or "never mind" is understood and nothing is made twice (the user's, 4.11.2026). */
+        private const val EARLIER_CONTEXT_HE = """**הודעות קודמות:** השורות שלפני "=== הודעות חדשות ===" הן ההודעות האחרונות שלפני אלה, וכבר סוכמו: הן רק בשביל ההקשר. כתוב את הסיכום, האירועים והתזכורות רק על ההודעות החדשות, והיעזר בקודמות כדי להבין אותן (תשובה, המשך או שינוי של מה שנאמר קודם). אל תכתוב שוב אירוע או תזכורת שעולים רק מההודעות הקודמות."""
+        private const val EARLIER_CONTEXT_EN = """**Earlier messages:** the lines before "=== New messages ===" are the last messages before these, already summarized: they're only context. Write the summary, events and reminders about the new messages only, using the earlier ones to understand them (a reply, a follow-up, or a change to what was said). Don't list again an event or reminder that comes only from the earlier messages."""
+        /** The same conversation going on (its summary is written again, whole): the earlier part too, in the summary. */
+        private const val EARLIER_ROLLING_HE = """**הודעות קודמות:** השורות שלפני "=== הודעות חדשות ===" הן תחילת אותה שיחה, וכבר סוכמו. כתוב את "בקצרה" ואת "עיקרי הדברים" על כל השיחה, הקודמות והחדשות יחד. אירועים ותזכורות — רק מההודעות החדשות, כולל מה שהן מבקשות בעקבות הקודמות: מה שעלה מהקודמות כבר נשמר, ואל תכתוב אותו שוב."""
+        private const val EARLIER_ROLLING_EN = """**Earlier messages:** the lines before "=== New messages ===" are the start of the same conversation, already summarized. Write "In short" and "Key points" about the whole conversation, earlier and new together. Events and reminders only from the new messages, including what they ask following the earlier ones: what came from the earlier ones is saved already; don't list it again."""
+
+        private const val CHANGES_HE = """**ביטולים ושינויים:** רק אם {in} נאמר שאחד מהאירועים או מהתזכורות שכבר נשמרו (הרשימה הממוספרת ב{details}) בוטל, זז, או שכבר אין בו צורך (כבר נעשה, או שביקשו לוותר עליו): שורה לכל אחד, בצורה "- בוטל: מספר" (גם למה שכבר אין בו צורך) או "- זז: מספר | מועד חדש", המועד בצורה YYYY-MM-DD HH:MM. מה שזז — אל תכתוב אותו שוב באירועים; על מה שבוטל — אל תכתוב תזכורת. אם אין — "0"."""
+        private const val CHANGES_EN = """**Changes:** only if {in} says one of the events or reminders already saved (the numbered list in the {details}) was cancelled, moved, or isn't needed any more (done already, or let go): one line each, as "- Cancelled: number" (for what isn't needed too) or "- Moved: number | new time", the time as YYYY-MM-DD HH:MM. Don't list what moved again under Events, nor write a reminder about what's cancelled. If none, "0"."""
         private const val PART_NOTES_HE = " וכן פרטים אישיים ששווה לזכור (מה אוהבים, משאלות, מה מעסיק)."
         private const val PART_NOTES_EN = " Also personal details worth remembering (likes, wishes, what's on their mind)."
 
@@ -226,6 +235,12 @@ class Summarizer(
         /** The prompts of a chat summary done in one pass: system, user. (To
          *  try the prompt out on a computer; see ChatsTest.) */
         /** `changes`: the input lists what's saved (Chats.savedList): ask which of it is cancelled or moved. */
+        private fun withEarlier(style: Style, hebrew: Boolean, earlier: Earlier): Style = when (earlier) {
+            Earlier.NONE -> style
+            Earlier.CONTEXT -> style.copy(format = style.format + "\n" + if (hebrew) EARLIER_CONTEXT_HE else EARLIER_CONTEXT_EN)
+            Earlier.ROLLING -> style.copy(format = style.format + "\n" + if (hebrew) EARLIER_ROLLING_HE else EARLIER_ROLLING_EN)
+        }
+
         private fun withChanges(style: Style, hebrew: Boolean, changes: Boolean, call: Boolean = false): Style {
             if (!changes) return style
             val section = (if (hebrew) CHANGES_HE else CHANGES_EN)
@@ -293,9 +308,12 @@ class Summarizer(
                 (if (who.isNotEmpty()) "\nWho $title is: $who" else "")
         }
 
-        fun chatPrompt(header: String, lines: List<String>, hebrew: Boolean, focus: String, remind: String, changes: Boolean = false, group: Boolean = false, service: Boolean = false): Pair<String, String> =
-            Prompts(withChanges(withProfile(if (hebrew) CHAT_HE else CHAT_EN, hebrew, call = false, focus.trim(), remind.trim(), group, service), hebrew, changes), header)
+        fun chatPrompt(header: String, lines: List<String>, hebrew: Boolean, focus: String, remind: String, changes: Boolean = false, group: Boolean = false, service: Boolean = false, earlier: Earlier = Earlier.NONE): Pair<String, String> =
+            Prompts(chatStyle(hebrew, focus, remind, changes, group, service, earlier), header)
                 .let { it.system to it.single(lines.joinToString("\n")) }
+
+        private fun chatStyle(hebrew: Boolean, focus: String, remind: String, changes: Boolean, group: Boolean, service: Boolean, earlier: Earlier) =
+            withChanges(withEarlier(withProfile(if (hebrew) CHAT_HE else CHAT_EN, hebrew, call = false, focus.trim(), remind.trim(), group, service), hebrew, earlier), hebrew, changes)
 
         /** The same for a call, with its header (see header()). */
         fun callPrompt(header: String, lines: List<String>, hebrew: Boolean, focus: String, remind: String, open: List<ChatTask> = emptyList()): Pair<String, String> =
@@ -388,7 +406,17 @@ class Summarizer(
         changes: Boolean = false,
         group: Boolean = false,
         service: Boolean = false,
-    ): Result = run(withChanges(withProfile(if (hebrew) CHAT_HE else CHAT_EN, hebrew, call = false, focus.trim(), remind.trim(), group, service), hebrew, changes), header, lines, progress)
+        earlier: Earlier = Earlier.NONE,
+    ): Result = run(chatStyle(hebrew, focus, remind, changes, group, service, earlier), header, lines, progress)
+
+    /** What the lines before the new messages are (Chats.summaryInput's `earlier`). */
+    enum class Earlier {
+        NONE,
+        /** The last messages before them: context only. */
+        CONTEXT,
+        /** The same conversation's start: its summary is written again, whole (Chats.rolling). */
+        ROLLING,
+    }
 
 
 

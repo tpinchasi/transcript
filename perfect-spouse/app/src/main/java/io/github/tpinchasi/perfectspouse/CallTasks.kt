@@ -22,12 +22,26 @@ import kotlin.coroutines.cancellation.CancellationException
  * - When: kept if a sentence it came from has a day or an hour in it, or
  *   it's the day of an event of the same call or one saved (a cake for
  *   Friday's party); otherwise none.
+ * - Real: each of the owner's, asked about the sentences it came from — were
+ *   they asked to do it after the call, or did they say they would? Each
+ *   event — one that hasn't been, that they or theirs take part in, not one
+ *   told of? A beta tester (0.9.35, 4.11.2026): a call's tasks were "mostly
+ *   not real or not relevant"; "most calls … should produce no new task or
+ *   event". Tuned on the Mac (MessageTasksMacTest).
  */
 object CallTasks {
     private const val TAG = "CallTasks"
     private const val SYSTEM = "אתה קורא משפטים משיחות טלפון בעברית."
     private const val WHO = "{who} אמר/ה בשיחה עם בעל הטלפון: \"{s}\"\nמי צריך לעשות את זה: \"{what}\"? ענה רק \"{who}\" או \"בעל הטלפון\"."
     private const val OWNER = "בעל הטלפון"
+    private const val FROM_CALL = "משיחת טלפון של בעל הטלפון עם {who}:\n{lines}\n\n"
+    private const val REAL_TASK = FROM_CALL + "האם בעל הטלפון צריך לעשות את זה אחרי השיחה: \"{what}\" — כי ביקשו ממנו, או כי אמר שיעשה? ענה רק כן או לא."
+    private const val REAL_EVENT = FROM_CALL + "האם \"{what}\" הוא אירוע שבעל הטלפון צריך לזכור כי הוא או משפחתו ישתתפו בו או הוזמנו אליו — ולא אירוע של אחרים, או כזה שכבר היה? ענה רק כן או לא."
+    /** P("כן") under these: not real. On the Mac, of 22 tasks: every one asked or promised at 0.65 or
+     *  more, every one only talked about at 0.28 or less; of 10 events, theirs at 0.48 or more, others'
+     *  (one they said they won't go to, one that's been) at 0.26 or less. */
+    private const val MIN_REAL_TASK = 0.5f
+    private const val MIN_REAL_EVENT = 0.35f
 
     /** An hour said: "17:00", "בחמש", "עד שש וחצי", "בערב", "בעוד שעה". */
     private val HOUR = Regex(
@@ -66,6 +80,24 @@ object CallTasks {
         return if (OWNER in r) "אני" else null
     }
 
+    /** Where `t` came from: each sentence it's traced to, with the one before and the one after; the owner as OWNER. */
+    internal fun around(t: ParsedTask, said: List<Misheard.Said>): List<String> {
+        val at = Misheard.traced(t.what, said).first.map { said.indexOf(it) }
+        return at.flatMap { listOf(it - 1, it, it + 1) }.filter { it in said.indices }.distinct().sorted()
+            .map { i -> said[i].let { (if (it.who == "אני") OWNER else it.who.ifEmpty { "?" }) + ": " + it.sentence } }
+    }
+
+    /** Whether `t` is real (see the object): one of the owner's asked of them or promised; an event they
+     *  or theirs take part in, not one told of. null: not asked — another's task, or no sentence it's from. */
+    internal fun real(a: Misheard.Asker, t: ParsedTask, said: List<Misheard.Said>): Boolean? {
+        if (!t.event && t.who.trim() != "אני") return null
+        val lines = around(t, said)
+        if (lines.isEmpty()) return null
+        val other = said.firstOrNull { it.who != "אני" && it.who.isNotEmpty() }?.who ?: "מישהו"
+        val q = (if (t.event) REAL_EVENT else REAL_TASK).replace("{who}", other).replace("{lines}", lines.joinToString("\n")).replace("{what}", t.what)
+        return a.yes(SYSTEM, q) >= if (t.event) MIN_REAL_EVENT else MIN_REAL_TASK
+    }
+
     fun check(
         context: Context, s: Summarizer, items: List<ParsedTask>, said: List<Misheard.Said>, day: LocalDate, where: String,
         saved: List<ChatTask> = emptyList(), saidAt: Long = System.currentTimeMillis(),
@@ -85,9 +117,20 @@ object CallTasks {
                 t
             }
         }
+        // Talked about, not asked, promised or attended: left out.
+        val kept = whose.filter { t ->
+            try {
+                real(a, t, said) != false || false.also { notes += "«${t.who}: ${t.what}»: ${if (t.event) "only told of" else "not asked or promised"} — left out" }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "asking if real failed", e)
+                true
+            }
+        }
         val zone = ZoneId.systemDefault()
         val savedDays = saved.filter { it.event }.mapNotNull { e -> (e.at ?: e.due)?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } }.toSet()
-        val out = undated(whose, said, day, zone, savedDays) { notes += it }
+        val out = undated(kept, said, day, zone, savedDays) { notes += it }
         if (notes.isNotEmpty()) Trail.note(context, "a call's tasks ($where):\n" + notes.joinToString("\n") { "  $it" })
         return out
     }

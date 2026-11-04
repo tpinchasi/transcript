@@ -62,6 +62,13 @@ object WhatsAppFolder {
         return true
     }
 
+    /** "לבטל" (Settings): the folder given back; picked again with "לאפשר". */
+    fun release(context: Context) {
+        val uri = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("tree", null)?.let(Uri::parse)
+        if (uri != null) runCatching { context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("tree").apply()
+    }
+
     /** The picked folder, while the app may still read it. */
     private fun tree(context: Context): Uri? {
         val uri = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("tree", null)?.let(Uri::parse) ?: return null

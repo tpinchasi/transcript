@@ -255,8 +255,10 @@ fun CallScreen(fileName: String) {
             if (todo.isNotEmpty()) {
                 item { SectionTitle("משימות") }
                 items(todo, key = { "t${it.id}" }) { task ->
-                    ReminderRow(People.Item(d.person, task, "בשיחה"), d.owner, { on -> markDone(context, nav, d.person, task, on) },
-                        { sheet = People.Item(d.person, task, "בשיחה") }, showPerson = false)
+                    SwipeItem(People.Item(d.person, task, "בשיחה")) {
+                        ReminderRow(People.Item(d.person, task, "בשיחה"), d.owner, { on -> markDone(context, nav, d.person, task, on) },
+                            { sheet = People.Item(d.person, task, "בשיחה") }, showPerson = false)
+                    }
                 }
             }
             if (events.isNotEmpty()) {

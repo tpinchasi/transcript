@@ -172,7 +172,7 @@ fun SummaryText(text: String, compact: Boolean = false) {
 
 /** "שלי" text for a reminder: the user's own without "who", others' with it. */
 fun taskText(t: ChatTask, owner: String): String =
-    if (t.who.isNotEmpty() && !Reminders.isMine(t, owner)) "${t.who}: ${t.what}" else t.what
+    if (t.who.isNotEmpty() && (!Reminders.isMine(t, owner) || Reminders.everyones(t))) "${t.who}: ${t.what}" else t.what
 
 /** When a reminder is, as its row says: its day (and hour), "באיחור" first if it's late, and how it repeats. */
 fun whenLine(t: ChatTask, now: Long): String? {

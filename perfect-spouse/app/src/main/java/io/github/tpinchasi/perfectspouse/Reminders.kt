@@ -55,8 +55,15 @@ object Reminders {
     }
 
     /** Whether a reminder is the user's to do: theirs by name ("אני", "Me",
-     *  their own name), or nobody's in particular; and every event. */
-    fun isMine(t: ChatTask, owner: String): Boolean = t.event || isMine(t.who, owner)
+     *  their own name), or nobody's in particular; and every event. And a
+     *  group's for everyone ("כולם") with a day: a deadline the whole group
+     *  has is the user's too. A beta tester missed one in a group, with no
+     *  reminder (4.11.2026); everyone's without a day, as a question to the
+     *  group mostly is (MessageTasks.doer), stay theirs. */
+    fun isMine(t: ChatTask, owner: String): Boolean = t.event || isMine(t.who, owner) || everyones(t)
+
+    /** A group's for everyone, with a day: the user's too (isMine), shown as everyone's. */
+    fun everyones(t: ChatTask): Boolean = t.who.trim() == Chats.EVERYONE && t.due != null
 
     /** Whether `who` (a reminder's) is the user: by name, or nobody's in particular. */
     fun isMine(who: String, owner: String): Boolean {

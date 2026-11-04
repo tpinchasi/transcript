@@ -235,7 +235,7 @@ fun PersonScreen(name: String) {
             if (mine.isEmpty()) item { Pending("כשיהיו משימות הן יופיעו כאן") }
             items(mine, key = { "m${it.id}" }) { t ->
                 val item = People.Item(name, t, Chats.via(d.chat, t))
-                TodoRow(item, d.owner, { on -> markDone(context, nav, name, t, on) }) { sheet = item }
+                SwipeItem(item) { TodoRow(item, d.owner, { on -> markDone(context, nav, name, t, on) }) { sheet = item } }
             }
             if (others.isNotEmpty()) {
                 item {
@@ -248,7 +248,7 @@ fun PersonScreen(name: String) {
                 }
                 if (showOthers) items(others, key = { "o${it.id}" }) { t ->
                     val item = People.Item(name, t, Chats.via(d.chat, t))
-                    TodoRow(item, d.owner, { on -> markDone(context, nav, name, t, on) }) { sheet = item }
+                    SwipeItem(item) { TodoRow(item, d.owner, { on -> markDone(context, nav, name, t, on) }) { sheet = item } }
                 }
             }
 

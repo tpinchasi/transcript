@@ -76,6 +76,20 @@ class ShoppingMacTest {
         "אמא שלי קנתה לנו ביצים" to "",
         "מה אתה רוצה לאכול בערב?" to "",
         "אני מכינה שקשוקה" to "",
+        // A word alone, while her list is open (4.11.2026: "ביטוח" and "לקלוד" went on it).
+        "זיתים" to "זיתים",
+        "קולורבי" to "קולורבי",
+        "ביטוח" to "",
+        "לקלוד" to "",
+        "חתונה" to "",
+    )
+
+    /** Lists the rules aren't sure of (few groceries): on the list, or not. The notice went on it line by line (4.11.2026). */
+    private val lists = listOf(
+        "שלום הורים יקרים,\nמחר מתקיים מפגש הכנה:\nמפגש א'-ב' 16:10-17:00\nמפגש ג'-ד' 15:15-16:10\nההגעה והחזרה למפגש באחריות ההורים\nבהצלחה לכולנו" to false,
+        "ביטוח\nבנים למיסים\nחשבון חשמל\nגז\nארנונה" to false,
+        "קולורבי\nפינק ליידי\nשרי תמר\nרוזה\nמילקי" to true,
+        "- קרם ידיים\n- משחת שיניים\n- דאודורנט\n- צמר גפן" to true,
     )
 
     @Test
@@ -94,5 +108,16 @@ class ShoppingMacTest {
             steps.forEach { out.appendText("      $it\n") }
         }
         out.appendText("requests $asks/${cases.count { it.second.isNotEmpty() }}, others $others/${cases.count { it.second.isEmpty() }}\n")
+        var right = 0
+        for ((text, buy) in lists) {
+            val list = Shopping.readList(text)!!
+            val steps = mutableListOf<String>()
+            val got = if (list.sure) list.items.map { it.text } else Shopping.listAsked(server, "חיים שלי", text, list) { steps += it }
+            val ok = got.isNotEmpty() == buy
+            if (ok) right++
+            out.appendText("${if (ok) "OK " else "BAD"} ${if (list.sure) "sure" else "asked"}: ${text.lines().first()}… -> ${got.size} items\n")
+            steps.forEach { out.appendText("      $it\n") }
+        }
+        out.appendText("lists $right/${lists.size}\n")
     }
 }

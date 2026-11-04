@@ -242,7 +242,7 @@ fun FamilyScreen(name: String) {
             item { SectionTitle("מה פתוח") }
             if (items.isEmpty()) item { Pending("אין משהו פתוח שנוגע ל${Dates.bidi(name)}.") }
             items(items, key = { it.person + "\u0001" + it.task.id }) { i ->
-                ReminderRow(i, owner, { on -> markDone(context, nav, i.person, i.task, on) }, { sheet = i })
+                SwipeItem(i) { ReminderRow(i, owner, { on -> markDone(context, nav, i.person, i.task, on) }, { sheet = i }) }
             }
         }
     }

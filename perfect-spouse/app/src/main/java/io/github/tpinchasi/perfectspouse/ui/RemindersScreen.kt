@@ -2,9 +2,7 @@ package io.github.tpinchasi.perfectspouse.ui
 
 import android.content.Intent
 import android.provider.CalendarContract
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -43,13 +41,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -59,7 +54,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -141,7 +135,7 @@ fun EventsScreen(padding: PaddingValues) {
         items(rows, key = { r -> if (r is People.Item) r.person + "\u0001" + r.task.id else (r as Bucket).name }) { r ->
             when (r) {
                 is Bucket -> SectionTitle(r.title, Modifier.padding(horizontal = 16.dp))
-                is People.Item -> SwipeableReminder(r, owner, highlight = r.task.id == highlight, onOpen = { sheet = r })
+                is People.Item -> SwipeItem(r) { ReminderRow(r, owner, { on -> markDone(context, nav, r.person, r.task, on) }, { sheet = r }, highlight = r.task.id == highlight) }
             }
         }
     }
@@ -160,51 +154,6 @@ fun EventsScreen(padding: PaddingValues) {
 /** A task or an event changed: said, with "שינוי" (its sheet again, as it is now) and "ביטול" (UX review round 3, 27.10.2026). */
 fun Nav.tellItem(context: android.content.Context, message: String, person: String, id: Long, undo: () -> Unit) =
     tellWithEdit(message, edit = { editing.value = People.items(context).firstOrNull { it.person == person && it.task.id == id } }, undo = undo)
-
-/** Swipe from the start edge: done; from the end edge: in an hour. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SwipeableReminder(item: People.Item, owner: String, highlight: Boolean, onOpen: () -> Unit) {
-    val context = LocalContext.current
-    val nav = LocalNav.current
-    fun done(on: Boolean) = markDone(context, nav, item.person, item.task, on)
-    if (item.task.done || item.task.event) {
-        ReminderRow(item, owner, ::done, onOpen, highlight = highlight)
-        return
-    }
-    val state = rememberSwipeToDismissBoxState()
-    // Acted on once the swipe has settled (the check while dragging can be
-    // called more than once), then back in place: the list redraws from the
-    // saved reminders.
-    LaunchedEffect(state.currentValue) {
-        when (state.currentValue) {
-            SwipeToDismissBoxValue.StartToEnd -> done(true)
-            SwipeToDismissBoxValue.EndToStart -> {
-                Chats.setDue(context, item.person, item.task, System.currentTimeMillis() + Reminders.SNOOZE_MS)
-                Jobs.changes.value++
-                nav.tellItem(context, "נזכיר לך בעוד שעה", item.person, item.task.id) {
-                    Chats.restoreTask(context, item.person, item.task)
-                    Jobs.changes.value++
-                }
-            }
-            SwipeToDismissBoxValue.Settled -> return@LaunchedEffect
-        }
-        state.reset()
-    }
-    SwipeToDismissBox(
-        state = state,
-        backgroundContent = {
-            val toDone = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-            Box(
-                Modifier.fillMaxSize().background(if (toDone) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer)
-                    .padding(horizontal = 20.dp),
-                contentAlignment = if (toDone) Alignment.CenterStart else Alignment.CenterEnd,
-            ) {
-                Icon(if (toDone) Icons.Default.Check else Icons.Default.Snooze, if (toDone) "בוצע" else "בעוד שעה")
-            }
-        },
-    ) { ReminderRow(item, owner, ::done, onOpen, highlight = highlight) }
-}
 
 /** A reminder's actions: done, later, a new time, its reminders, where it
  *  came from, delete. `askWhen`: opened to add a reminder ("להזכיר לי", from
@@ -489,8 +438,7 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                 Action(Icons.Default.Delete, if (rule != null && !t.event) "מחיקת כל הפעמים" else "מחיקה") {
                     if (registration != null) clearFromSheet()
                     else {
-                        Chats.setTask(context, item.person, t, null)
-                        nav.tell("התזכורת נמחקה") { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
+                        deleteItem(context, nav, item.person, t)
                         changed()
                     }
                 }

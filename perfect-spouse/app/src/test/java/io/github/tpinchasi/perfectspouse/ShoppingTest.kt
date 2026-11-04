@@ -227,7 +227,7 @@ class ShoppingTest {
             listOf(
                 "תפוא שק" to listOf("תפוא שק"),
                 "שמנת מתוקה\nפדישור" to listOf("שמנת מתוקה", "פדישור"),
-                "זיתים" to listOf("זיתים"),
+                // "זיתים", a word alone that isn't one of the groceries: the model's (theModelIsAskedAboutSentences).
                 "אין לבנה" to listOf("לבנה"),
                 "כן תביא תותים קפואים" to listOf("תותים קפואים"),
             ),
@@ -259,9 +259,35 @@ class ShoppingTest {
     fun theModelIsAskedAboutSentences() {
         val list = listOf(ShoppingItem(1, "תפוא 8", from = her, time = at("09:16:06") - 15 * 3600_000L))
         val asked = morning.filterIndexed { i, m -> Shopping.toAsk(m, morning.take(i), list, her) }.map { it.text }
-        assertEquals(listOf("ואולי קצת יותר בננות ואז נוכל להוסיף לשייק"), asked)
+        assertEquals(listOf("זיתים", "ואולי קצת יותר בננות ואז נוכל להוסיף לשייק"), asked)
         // No list open: none.
         assertTrue(morning.none { Shopping.toAsk(it, emptyList(), emptyList(), her) })
+    }
+
+    /** Her messages of 4.11.2026 that went on the list by rules, and shouldn't have: the model is asked now. */
+    @Test
+    fun notThingsToBuy() {
+        val notice = "שלום הורים יקרים,\nמחר מתקיים מפגש הכנה:\nמפגש א'-ב' 16:10-17:00\nמפגש ג'-ד' 15:15-16:10\nההגעה והחזרה למפגש באחריות ההורים\nבהצלחה לכולנו"
+        val errands = "ביטוח\nבנים למיסים\nחשבון חשמל\nגז\nארנונה"
+        for (text in listOf(notice, errands)) {
+            assertEquals(false, Shopping.readList(text)?.sure)
+            // Asked of the model, list open or not.
+            assertTrue(Shopping.toAsk(ChatMessage(1_000_000, her, text), emptyList(), emptyList(), her))
+        }
+        // Her list, groceries, an asking line: sure, on the list at once, not asked.
+        assertEquals(true, Shopping.readList(resource("list-1.txt"))?.sure)
+        assertEquals(true, Shopping.readList("חלב\nלחם\nביצים\nקוטג'")?.sure)
+        assertEquals(true, Shopping.readList("תקני בדרך:\nמגבות\nנרות")?.sure)
+        // A word alone, with her list open: a grocery by rules, any other the model's.
+        val open = listOf(ShoppingItem(1, "חלב", from = her, time = 999_000))
+        fun adds(text: String) = Shopping.addsToOpenList(ChatMessage(1_000_000, her, text), emptyList())
+        assertEquals(listOf("לחם"), adds("לחם"))
+        for (word in listOf("ביטוח", "לקלוד")) {
+            assertEquals(emptyList<String>(), adds(word))
+            assertTrue(Shopping.toAsk(ChatMessage(1_000_000, her, word), emptyList(), open, her))
+        }
+        // Talk isn't asked about.
+        assertTrue(!Shopping.toAsk(ChatMessage(1_000_000, her, "בסדר"), emptyList(), open, her))
     }
 
     /** Only what the message names goes on: not a thing the model adds of its own. */

@@ -161,6 +161,9 @@ mic button is on אירועים and משימות; the gear is on אירועים.
   משימות", "שינוי מועד לתזכורת" (a new time, or "ביטול התזכורת"), "שיתוף",
   "שינוי מועד האירוע", "יצירת אירוע חוזר", "מה יצר את…?", "מחיקה". No icon
   of where it came from beside items: the sheet says.
+- a swipe (0.9.39, `ui/Swipe.kt`): from the right, the start in Hebrew, a
+  task is done; from the left, a task or an event is deleted. Each says so
+  with "ביטול". The same on every list of them.
 
 **משימות** (was קניות; `TasksScreen.kt`):
 - **משימות מועדפות:** tasks the user starred (`ChatTask.favorite`), first.
@@ -607,8 +610,10 @@ What comes onto it:
       "אין לבנה". "אין", "נגמר", "חסר", "צריך" add only groceries, or what
       was on their list before ("אין בעיה" doesn't).
     - **Short lines of things:** up to three words each, no question, not
-      talk ("אז לא", "שניה", "אוהבת אותך"). One word alone counts
-      ("זיתים"); more words count only with a grocery among them.
+      talk ("אז לא", "שניה", "אוהבת אותך"), and at least a third of them
+      groceries or things they asked for before. One word alone that isn't
+      a known grocery ("זיתים") goes to the model, as a sentence does
+      (0.9.39).
     - **Not an answer** to the user's question of the last 2 minutes ("חלבון
       אפשר.." to "שניצל תירס? חלבון?").
     - **A sentence goes to the summary model** when the chat is summarized
@@ -647,6 +652,18 @@ Tried on the emulator, with a WhatsApp-like notification: the real list
 (29 items, 3 headlines), a cross-off, a request in a sentence through the
 summary model, and "תוסיף לרשימה חלב לחם ושתי חבילות ביצים" by voice (8
 seconds to the sheet).
+
+**What isn't a shopping list** (0.9.39). The user's list had "ביטוח",
+"בהצלחה לכולנו", "לקלוד", "בנים למיסים" and a school's schedule ("15:15-16:10
+מפגש ג׳-ד׳") on it: a message of short lines was taken for a list, and
+lone words while their list was open went on. Now a message of short lines
+is a list for sure only if it asks for one ("תביא:", "צריך לקנות") or a
+third of its lines are groceries; otherwise the model is asked whether it's
+a list of things to buy, "not tasks, a message or a plan", and it goes on
+only on yes (`Shopping.listAsked`). On the Mac (`ShoppingMacTest`): 4 of 4
+lists, and the single words 5 of 5. Swiping an item away and tapping
+"ביטול" put it back and took it away again: the row kept its swiped-away
+state. Now it's back in place first, and the item returns where it was.
 
 ## Family members, and the groups about them
 
@@ -1171,9 +1188,11 @@ writes for it (`PhonePromptsTest`, `PHONE_PROMPTS`):
   since 15.10.2026 for reading pictures too). Gemma had put Arabic words in ("מواعד רכבת").
 - **A weekday after its date** ("25/10/2026, יום א'") is that date, not the
   next such day.
-- **A conversation** is summarized after 5 minutes of quiet with a person,
-  30 with a group (from 22.10.2026: until then an hour for both, and 5
-  minutes before 14.10.2026), or 3 hours after its first new message.
+- **A conversation** is summarized after a minute of quiet, with a person
+  or a group (0.9.39; from 22.10.2026 it was 5 minutes with a person and
+  30 with a group, before that an hour for both), or 3 hours after its
+  first new message. What came just before is read with it: see "A
+  conversation summarized as it goes".
 
 ## Why an item was made, and one event, not three
 
@@ -1285,6 +1304,22 @@ drop anything matching what it changed (`Chats.withoutChanged`). A service's
 SMS that cancels or moves an appointment is read even without a date
 (`Sms.worthReading`). Calls work the same way: their summary gets the
 person's list, and a cancellation counts only if the call's words say one.
+
+**Since 0.9.39** (`SavedChanges.kt`), with a conversation summarized in
+parts a minute apart:
+- **A cancellation in other words** ("עזוב את החלב, אני כבר קניתי, אין
+  צורך") is asked about rather than dropped: "is it said here that … is
+  cancelled, or no longer needed?", kept at P("כן") ≥ 0.5 (0.96 there).
+  With a cancel word, as before, nothing is asked. The prompt now asks for
+  "בוטל" for what's no longer needed too (done already, or let go), and not
+  to write a reminder about it.
+- **A change line under another heading** ("- בוטל: 1" among the
+  reminders) counts, if it's the whole line.
+- **Listed again at another time:** a saved item from the earlier part that
+  the summary lists again, in the same words or one saying all the other
+  does (`Chats.alike`), at a time the new messages say (the new date, or the
+  new hour), is moved. The model often gives the wrong number, or no
+  changes section at all, but lists the item again at its new time.
 
 **Tried** with llama.cpp and the same Gemma file, 3 runs each:
 - a class group's birthday moved to 18/10: "זז: 1 | 2026-10-18 17:00" every
@@ -2066,6 +2101,74 @@ No "what to show" anywhere: "רק מה שביקשתי לדעת", "רק סיכו�
 כשיש לי משהו" went for contacts too, as for groups in 0.9.25 (the user,
 28.10.2026). A profile saved with one of them reads as "הכול"
 (`Profiles.load`); the friend and colleague kinds no longer start with one.
+
+## A conversation summarized as it goes (0.9.39)
+
+A beta tester on 0.9.35 waited long for a chat's summary. The wait was by
+design: 5 minutes of quiet with a person, 30 with a group, so a
+conversation would be read whole. Now a minute is enough for both
+(`ChatSummaryJob`), and so as not to lose what came just before, it's read
+with the new messages (`Chats.rolling`, `Chats.earlier`):
+- **Going on** (its last summary ended at most 30 minutes before, and had at
+  most 40 messages): the earlier part is read again, above a line "===
+  הודעות חדשות ===", and the summary is written again whole, replacing that
+  one. Events and reminders come only from the new messages, including what
+  they ask after the earlier ones.
+- **Otherwise** the last 12 messages of the 3 hours before are read as
+  context only.
+- **What it decided** stays the user's: what the earlier part made isn't
+  made again (`Chats.notFromEarlier`: an item only the earlier messages are
+  behind is left out), and what the new messages change of it is cancelled
+  or moved ("Cancellations and changes", `SavedChanges`). The notification
+  speaks only of what the new messages made.
+
+**Tried** on the Mac's Gemma (`RollingMacTest`), four conversations in
+parts: a meeting moved by its hour, then "forget the milk, I bought it";
+a class trip put off to Sunday, then "בהצלחה לכולם"; an appointment moved
+to Monday, then "don't forget it"; a dinner an hour later asked to start
+earlier. All end as they should: moved, cancelled, nothing made twice,
+nothing from good wishes.
+
+## Fewer tasks and events (0.9.39)
+
+The same tester: "Tasks generated from calls are mostly not real or not
+relevant", and "most calls and messages should produce no new task or
+event". The summary is asked to miss nothing, so each item is now asked
+about once more, on its own, against what it came from (P("כן"), as the
+other checks):
+- **A call's** (`CallTasks.real`): each of the owner's tasks, about the
+  sentences it came from with the ones around them — "does the owner need
+  to do it after the call, because they were asked or said they would?"
+  (under 0.5: left out); each event — "one the owner must remember because
+  they or their family will take part or were invited, not others', not
+  one that's been?" (under 0.35).
+- **A group's** (`MessageTasks.toDoInGroup`): a task of everyone's, "does
+  each member of the group need to do it?"; of the user's, the same, or if
+  the message names them, "does it ask the owner to do it?". Asked as one
+  question, "can someone give Yoav a lift tomorrow?" and "does anyone know
+  a swimming class?" were yes.
+- **Events in messages** (`MessageTasks.attended`): "one that hasn't been,
+  that the owner or their household (in a group: its members or their
+  children) take part in or are invited to — not only told of?" (under
+  0.4: left out). Someone's own plans ("my meeting with my boss tomorrow")
+  are left out too.
+
+On the Mac (`OverEagerMacTest`), 79 of 79: 32 call items, 31 group tasks,
+16 events. The wordings that lost were kept in the test, side by side.
+
+## The beta tester's easy fixes (0.9.39)
+
+- **Delete apart from done, by a swipe** (see "Screens").
+- **Deadlines in groups:** a group's task for everyone with a day ("כולם:
+  להעביר 30 ש״ח לוועד") is the user's too: on בית, and its alarm rings
+  (`Reminders.everyones`).
+- **"לבטל" beside each permission** (Settings → "הרשאות", `ui/Revoke.kt`), as
+  easy as granting. Where Android lets an app give one back (recordings,
+  calls, SMS: Android 13 and on), it asks, closes the app, and Android
+  takes it back within about a minute (tried on the emulator, with the
+  notification listener bound). Otherwise it opens Android's page at that
+  one switch: notifications, notification access, exact alarms, all files.
+  The WhatsApp folder is let go at once.
 
 ## Not done yet
 

@@ -28,12 +28,13 @@ import android.util.Log
 class ChatSummaryJob : JobService() {
     companion object {
         private const val TAG = "ChatSummaryJob"
-        /** A group's: half an hour. (An hour for everyone from 14.10.2026, when
-         *  5 minutes had cut a conversation with pauses into several summaries.) */
-        const val GROUP_QUIET_MS = 30 * 60_000L
-        /** A person's: 5 minutes, so what they asked arrives soon (asked for,
-         *  22.10.2026); a conversation with longer pauses is summarized in parts. */
-        const val PERSON_QUIET_MS = 5 * 60_000L
+        /** A minute, a group's and a person's (asked for, 4.11.2026: a beta
+         *  tester waited about an hour for a few messages). Until then a group
+         *  waited half an hour and a person 5 minutes, because shorter cut a
+         *  conversation with pauses into parts; now a part going on from the
+         *  last half hour's is summarized again with it (Chats.rolling). */
+        const val GROUP_QUIET_MS = 60_000L
+        const val PERSON_QUIET_MS = 60_000L
         private const val MAX_WAIT_MS = 3 * 60 * 60_000L
         private const val EXTRA_CHAT = "chat"
 

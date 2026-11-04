@@ -143,7 +143,7 @@ fun TasksScreen(padding: PaddingValues) {
             }
         }
         items(data.favorites, key = { "fav\u0001${it.person}\u0001${it.task.id}" }) { item ->
-            TaskRow(item, data.owner, Modifier.padding(horizontal = 20.dp), onDone = { on -> markDone(context, nav, item.person, item.task, on) }) { sheet = item }
+            SwipeItem(item) { TaskRow(item, data.owner, Modifier.padding(horizontal = 20.dp), onDone = { on -> markDone(context, nav, item.person, item.task, on) }) { sheet = item } }
         }
         // Each task group: its heading (opens it, to add and change), and what's open in it, to tick off here.
         data.lists.forEach { l ->
@@ -187,7 +187,7 @@ fun TasksScreen(padding: PaddingValues) {
         if (data.dated.isNotEmpty()) {
             item(key = "caption\u0001dated") { Caption("עם מועד", Modifier.padding(horizontal = 20.dp)) }
             items(data.dated, key = { "${it.person}\u0001${it.task.id}" }) { item ->
-                TaskRow(item, data.owner, Modifier.padding(horizontal = 20.dp), onDone = { on -> markDone(context, nav, item.person, item.task, on) }) { sheet = item }
+                SwipeItem(item) { TaskRow(item, data.owner, Modifier.padding(horizontal = 20.dp), onDone = { on -> markDone(context, nav, item.person, item.task, on) }) { sheet = item } }
             }
         }
         if (data.dated.isEmpty() || data.open.isNotEmpty()) item(key = "caption\u0001open") {
@@ -201,7 +201,7 @@ fun TasksScreen(padding: PaddingValues) {
             )
         }
         items(data.open, key = { "${it.person}\u0001${it.task.id}" }) { item ->
-            TaskRow(item, data.owner, Modifier.padding(horizontal = 20.dp), onDone = { on -> markDone(context, nav, item.person, item.task, on) }) { sheet = item }
+            SwipeItem(item) { TaskRow(item, data.owner, Modifier.padding(horizontal = 20.dp), onDone = { on -> markDone(context, nav, item.person, item.task, on) }) { sheet = item } }
         }
         if (data.done > 0) item {
             Text(
@@ -353,7 +353,7 @@ fun DoneTasksScreen() {
     BackScreen("הושלמו") { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)) {
             items(done, key = { "${it.person}\u0001${it.task.id}" }) { item ->
-                TaskRow(item, owner, Modifier.padding(horizontal = 20.dp), onDone = { on -> markDone(context, nav, item.person, item.task, on) }) { sheet = item }
+                SwipeItem(item) { TaskRow(item, owner, Modifier.padding(horizontal = 20.dp), onDone = { on -> markDone(context, nav, item.person, item.task, on) }) { sheet = item } }
             }
         }
     }
