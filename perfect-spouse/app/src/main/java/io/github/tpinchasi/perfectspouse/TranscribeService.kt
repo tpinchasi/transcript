@@ -50,8 +50,9 @@ class TranscribeService : Service() {
         private const val NOTIF_PROGRESS = 1
         /** The ongoing notification's text when there's nothing more to say. */
         private const val WORKING = "פועל ברקע"
-        /** Background work (Jobs.background): a pause after each piece, and
-         *  while the phone is warm (Device.hot), up to [MAX_COOLING_MS]. */
+        /** Background work (Jobs.background): a pause after each piece (not
+         *  where the NPU does the heavy steps, 0.9.43), and while the phone
+         *  is warm (Device.hot), up to [MAX_COOLING_MS]. */
         private const val BACKGROUND_PAUSE_MS = 60_000L
         private const val MAX_COOLING_MS = 20 * 60_000L
         private const val WAIT_POLL_MS = 5_000L
@@ -454,10 +455,15 @@ class TranscribeService : Service() {
     }
 
     /** Background work may go on: a minute after its last piece, and not
-     *  while the phone is warm (Device.hot) — for up to 20 minutes at a time. */
+     *  while the phone is warm (Device.hot) — for up to 20 minutes at a time.
+     *  With Whisper on the NPU, no minute's pause (asked for, 5.11.2026): it
+     *  was for the CPU doing it all (14.10.2026), and an earlier call now
+     *  takes 1–2 minutes of work, so the pause added up to half of that. */
     private fun backgroundReady(): Boolean {
         val now = SystemClock.elapsedRealtime()
-        if (backgroundEndedAt != 0L && now - backgroundEndedAt < BACKGROUND_PAUSE_MS) return false
+        if (backgroundEndedAt != 0L && now - backgroundEndedAt < BACKGROUND_PAUSE_MS &&
+            !Npu.usable(this, Npu.Engine.WHISPER)
+        ) return false
         if (Device.hot(this, waiting = coolingSince != 0L) && (coolingSince == 0L || now - coolingSince < MAX_COOLING_MS)) {
             if (coolingSince == 0L) coolingSince = now
             return false

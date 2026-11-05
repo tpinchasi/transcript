@@ -86,6 +86,14 @@ object Npu {
     fun why(context: Context, engine: Engine): String? =
         prefs(context).takeIf { it.getInt("${engine.key}.failed", 0) == version }?.getString("${engine.key}.why", null)
 
+    /** As [state] is ON, without looking for a step that never finished:
+     *  safe while a step on the NPU goes on elsewhere (the voice button). */
+    fun usable(context: Context, engine: Engine): Boolean {
+        val p = prefs(context)
+        val k = engine.key
+        return decide(Settings.load(context).npu, chip(), p.getInt("$k.refused", 0) == version, p.getInt("$k.failed", 0) == version) == State.ON
+    }
+
     /** Whether `engine` goes on the NPU now. */
     fun wanted(context: Context, engine: Engine): Boolean = state(context, engine) == State.ON
 

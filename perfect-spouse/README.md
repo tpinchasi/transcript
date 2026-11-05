@@ -765,7 +765,8 @@ It's done gently, after anything new: 25 calls brought in at full speed
 kept an S25 Ultra scorching hot for two hours (14.10.2026). So what's
 brought in from before (`Jobs.background`), and what waited for the models
 to download (`Backlog`), runs on a quarter of the cores instead of three
-quarters: 2 threads instead of 6 on the S25 Ultra (`Device.gentle`), with a minute's pause after each call or chat, and
+quarters: 2 threads instead of 6 on the S25 Ultra (`Device.gentle`), with a minute's pause after each call or chat (none where Whisper is on
+the NPU, 0.9.43), and
 waits while the phone is warm (`Device.hot`: Android's "moderate" thermal
 status, or the battery at 41°C; until 0.9.42 its "light" status and 39°C,
 which kept the backlog waiting at a 40°C surface that didn't feel hot) for
