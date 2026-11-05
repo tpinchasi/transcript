@@ -1545,6 +1545,32 @@ turns alternate as they were said (7.7 seconds for those 42 on the
 emulator, 3.1 before). A call transcribed before can be done again: its
 menu → "לתמלל מחדש" (all of it, speakers too, summarized again).
 
+## Agents with tools, a beta (0.9.45)
+
+Settings → מתקדם → "סוכנים עם כלים (בטא)": כבוי (the default), למדוד, פעיל.
+A chat's summary, a request said at home, a search question and a help
+question go to agents that call tools (Gemma 4's own tool calls) instead
+of answering in lines the app reads back: the Planner proposes each event,
+reminder and change with a call, the Assistant proposes a task, searches
+(again in other words if nothing came back) or looks in help. What they
+propose goes through the same checks as today's before anything is
+saved. למדוד runs them beside today's way, which still saves, and writes
+both to the trail ("agents (…), measured: today 41s, …; the agent 37s …",
+then the items each found). פעיל uses them, and today's way when they
+fail. Only Hebrew chats short enough for one pass go to the Planner.
+
+On a labelled set on the Mac (`AgentsMacTest`: 14 chats × 3 runs, the 15
+requests said at home, 6 search and 4 help questions), 6.11.2026:
+
+| | Today | Agents |
+|---|---|---|
+| Chats: expected items found | 39/39 | 38/39 |
+| Chats: items beyond those | 30 | 9 |
+| Chats: seconds a chat (Mac) | 4.3 | 5.5 |
+| Requests said at home | 15/15 | 14/15 (the miss: "תתקשר" for "להתקשר") |
+| Search | 6/6 | 4/6 (two ran out of room before calling; today's then) |
+| Help | 4/4 | 4/4, slower |
+
 ## Two people, not one (0.9.44)
 
 Asked for two speakers, sherpa-onnx sometimes gave a whole call to one: a

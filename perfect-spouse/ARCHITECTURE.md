@@ -579,6 +579,39 @@ Gemma (§13).
 P("כן") is the probability that the answer's first token is "כן", read
 from the model in one step (`LlamaLib.nativeFirstTokenProbability`).
 
+### Agents with tools (beta, 0.9.45)
+
+Settings → מתקדם → "סוכנים עם כלים (בטא)" (`Settings.agents`, `AgentsMode`):
+off by default; למדוד runs them beside today's code, which still saves;
+פעיל runs them instead, with today's code when they fail. The design and
+its decisions are in the A2A design page (5.11.2026): A2A's objects
+in-process, both agents measured against today's code, proposals saved
+after today's checks.
+
+| Piece | File | What |
+|---|---|---|
+| A2A objects | `agents/A2a.kt` | AgentCard, Budget, A2aTask (states), Part, Artifact: in-process, no network |
+| Tools | `agents/Tools.kt` | A tool's JSON schema, its validation, the Kotlin that runs it; READ or PROPOSE (nothing a model calls saves) |
+| Runtime | `agents/AgentRuntime.kt` | Turn, check each call against its schema, run it, add the results, again; over budget or two bad turns: failed |
+| Gemma with tools | `LlamaLib.nativeChatTools`, `cpp/chat_tools.cpp` | One turn in the OpenAI chat format through Gemma 4's own tool tokens; the tool-call grammar once a call starts; the context kept between an agent's turns, so the next reads only the tools' results |
+| Planner | `agents/Planner.kt` | A chat's summary: today's prompt plus "the items through the tools first, then the rest"; propose_event, propose_task, propose_change |
+| Assistant | `agents/Assistant.kt` | A request said at home (propose_task, then VoiceRequests' yes/no), search (search, again in other words if nothing came back), help (get_help) |
+| Where they take over | `agents/Agents.kt` | Off / measure / on for each; the trail's "agents (…)" lines |
+
+The Planner's proposals are written as today's reply's lines
+(`Planner.reply`), so `Chats.parseTasks` and everything after it — the
+checks above, Misheard, Lists, Shopping, Dedup — run unchanged: the Checker
+is today's code, and the two ways compare item for item. Only Hebrew chats
+that fit one pass go to the Planner; longer ones go today's way, in parts.
+Gemma calls the tools only when told to call them first and write after
+their results; told to write first, it wrote the items as text. A section of
+items it writes anyway is left out of the reply (and said in the trail).
+
+In למדוד, each chat, request, search and help question writes a trail line
+with both ways' time and what each found: "agents (חיים שלי), measured:
+today 41s, 1 event(s), 2 task(s); the agent 37s in 2 turn(s), …", then the
+items in both, only in today's, only in the agent's.
+
 ## 11. Storage and retention
 
 **In the app's private files:**
@@ -652,6 +685,7 @@ llama-server -m ~/.cache/slm-models/gemma4-e4b-qat-ud-q4kxl.gguf --port 8111 -c 
 | `OverEagerMacTest` | `EAGER_LLAMA` (`EAGER_VARIANTS` for the wordings tried) | Calls' and groups' tasks and events: real, or only talked about |
 | `ShoppingMacTest` | (see the test) | The open shopping list |
 | `VoiceRequestsMacTest` | `VOICE_LLAMA` | Requests said aloud |
+| `AgentsMacTest` | `AGENTS_LLAMA`, `AGENTS_RUNS`, `AGENTS_ONLY` (chats, voice, search, help) | Today's code against the agents on a labelled set: found, extra, wrong owner, seconds |
 
 Without the variable, each returns at once, so the normal suite (`./gradlew
 testPlayReleaseUnitTest`) doesn't need the server.

@@ -439,6 +439,49 @@ class Summarizer(
         }
     }
 
+    /**
+     * Gemma with tools, for the agents (agents/AgentRuntime): one turn per
+     * call, in the OpenAI chat format (LlamaLib.nativeChatTools). Between an
+     * agent's turns its context is kept (`keep`), so the next turn reads only
+     * the tools' results.
+     */
+    fun toolModel(contextTokens: Int = CONTEXT_TOKENS, progress: (Float) -> Unit = {}): io.github.tpinchasi.perfectspouse.agents.ToolModel =
+        object : io.github.tpinchasi.perfectspouse.agents.ToolModel {
+            override fun turn(messages: org.json.JSONArray, tools: org.json.JSONArray, maxTokens: Int, keep: Boolean): io.github.tpinchasi.perfectspouse.agents.ToolModel.Reply {
+                if (cancelled) throw CancellationException("cancelled")
+                val (h, _) = SummaryModel.acquire(context, modelFile)
+                handle = h
+                LlamaLib.nativeSetHebrewOnly(h, true)
+                try {
+                    val out = Npu.computing(context, Npu.Engine.GEMMA, SummaryModel.onNpu) {
+                        LlamaLib.nativeChatTools(
+                            h, messages.toString().toByteArray(), tools.toString().toByteArray(), maxTokens, contextTokens,
+                            Device.limit(threads, SummaryModel.allOnNpu), TEMPERATURE, keep,
+                        ) { phase, done, total -> progress(if (phase == 0) 0.7f * done / total.coerceAtLeast(1) else 0.7f + 0.3f * done / total.coerceAtLeast(1)) }
+                    } ?: throw CancellationException("cancelled")
+                    return io.github.tpinchasi.perfectspouse.agents.ToolModel.reply(org.json.JSONObject(String(out, Charsets.UTF_8)))
+                } finally {
+                    handle = 0L
+                    SummaryModel.release(context)
+                }
+            }
+        }
+
+    /** Whether `system` and `user`, with `extra` tokens of tools and their
+     *  results and a reply, fit one pass (as [run]'s single pass): longer
+     *  ones go today's way, in parts. */
+    fun fitsOnePass(system: String, user: String, extra: Int): Boolean {
+        val (h, _) = SummaryModel.acquire(context, modelFile)
+        handle = h
+        try {
+            return tokens(user) <= SINGLE_PASS_TOKENS + 800 &&
+                tokens(system) + tokens(user) + TEMPLATE_TOKENS + extra + MAX_OUTPUT_TOKENS <= CONTEXT_TOKENS
+        } finally {
+            handle = 0L
+            SummaryModel.release(context)
+        }
+    }
+
     /** How sure the model is that its answer to a yes/no question starts with
      *  `word` ("כן"): 0..1, from the prompt alone (Misheard). */
     fun yes(system: String, user: String, word: String = "כן", contextTokens: Int = ASK_CONTEXT_TOKENS): Float {

@@ -197,8 +197,11 @@ object Search {
     fun understand(context: Context, question: String, items: List<People.Item>, now: ZonedDateTime = ZonedDateTime.now()): Query? {
         val file = Models.summaryModelFile(context) ?: return null
         val people = people(context, items)
-        val (system, user) = prompt(question, now, people)
-        val reply = Summarizer(context, file, Device.summaryThreads()).ask(system, user, maxTokens = 100)
-        return parse(reply, people.map { it.first }, question)
+        val s = Summarizer(context, file, Device.summaryThreads())
+        // Today's, or the Assistant's (agents, a beta in מתקדם).
+        return io.github.tpinchasi.perfectspouse.agents.Agents.search(context, s, question, items) {
+            val (system, user) = prompt(question, now, people)
+            parse(s.ask(system, user, maxTokens = 100), people.map { it.first }, question)
+        }
     }
 }

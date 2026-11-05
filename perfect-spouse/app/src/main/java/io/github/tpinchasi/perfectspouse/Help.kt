@@ -395,10 +395,13 @@ object Help {
 
     /** An answer from the topics found, by the summary model; null if it isn't in yet. */
     fun answer(context: Context, question: String, topics: List<Topic>): String? {
-        if (topics.isEmpty()) return null
         val file = Models.summaryModelFile(context) ?: return null
-        val (system, user) = prompt(question, topics)
-        return Summarizer(context, file, Device.summaryThreads()).ask(system, user, maxTokens = 220)
-            .trim().takeIf { it.isNotEmpty() }
+        val s = Summarizer(context, file, Device.summaryThreads())
+        // Today's, or the Assistant's (agents, a beta in מתקדם): it looks in help itself.
+        return io.github.tpinchasi.perfectspouse.agents.Agents.help(context, s, question) {
+            if (topics.isEmpty()) return@help null
+            val (system, user) = prompt(question, topics)
+            s.ask(system, user, maxTokens = 220).trim().takeIf { it.isNotEmpty() }
+        }
     }
 }

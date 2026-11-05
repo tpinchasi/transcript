@@ -76,6 +76,25 @@ object LlamaLib {
         threads: Int,
     ): Float
 
+    /** One turn of a conversation with tools, in the OpenAI chat format: `messages` a JSON array
+     *  of {role: system|user|assistant|tool, content, tool_calls?: [{id?, type:"function", function:{name, arguments: "<json string>"}}], tool_call_id?, name?},
+     *  `tools` a JSON array of {type:"function", function:{name, description, parameters}} (may be "[]").
+     *  Returns UTF-8 JSON {"content": "...", "tool_calls": [{"id": "...", "name": "...", "arguments": "<json string>"}]}
+     *  (tool_calls [] when none), or null if cancelled. Throws RuntimeException on failure, like nativeChat.
+     *  `keep`: keep this turn's context (whatever its size) for the next turn, which starts with the same
+     *  tokens (an agent's next turn then reads only what was added); false: kept only under nativeKeepContext's rule. */
+    @JvmStatic external fun nativeChatTools(
+        handle: Long,
+        messages: ByteArray,
+        tools: ByteArray,
+        maxTokens: Int,
+        nCtx: Int,
+        threads: Int,
+        temperature: Float,
+        keep: Boolean,
+        listener: ProgressListener?,
+    ): ByteArray?
+
     /** One system+user chat turn; returns the reply (UTF-8), or null if cancelled.
      *  Throws RuntimeException on failure (e.g. prompt longer than the context). */
     @JvmStatic external fun nativeChat(

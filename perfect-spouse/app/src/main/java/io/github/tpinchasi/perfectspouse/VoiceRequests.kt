@@ -46,13 +46,22 @@ object VoiceRequests {
     /** What's to be done, and when (`due` null: no time said). */
     data class Request(val what: String, val due: Long?, val timed: Boolean)
 
+    /** The owner as a sentence said to them names them: their first name. */
+    internal fun firstName(owner: String) = owner.trim().substringBefore(' ').ifEmpty { "בעל הטלפון" }
+
+    /** P("כן") that `text` asks `owner` to do something: [MIN_YES] and up, a request (the agents' Checker too). */
+    internal fun asks(a: Misheard.Asker, person: String, owner: String, text: String): Float =
+        a.yes(SYSTEM, ASKS.replace("{person}", person).replace("{owner}", firstName(owner)).replace("{text}", text))
+
+    internal fun isRequest(p: Float) = p >= MIN_YES
+
     /** `person` asked `owner` to do something in `text`: what, or null if it isn't a request. */
     fun understand(a: Misheard.Asker, person: String, owner: String, text: String, now: ZonedDateTime = ZonedDateTime.now(), log: (String) -> Unit = {}): Request? {
-        val me = owner.trim().substringBefore(' ').ifEmpty { "בעל הטלפון" }
+        val me = firstName(owner)
         fun fill(s: String, t: String) = s.replace("{person}", person).replace("{owner}", me).replace("{text}", t)
-        val yes = a.yes(SYSTEM, fill(ASKS, text))
+        val yes = asks(a, person, owner, text)
         log("a request? P(כן) ${"%.2f".format(yes)}")
-        if (yes < MIN_YES) return null
+        if (!isRequest(yes)) return null
         val tomorrow = now.toLocalDate().plusDays(1).toString()
         val reply = a.ask(SYSTEM, fill(WHAT, VoiceReminder.annotate(text, now)).replace("{now}", now.format(NOW)).replace("{tomorrow}", tomorrow), 80)
         val parsed = VoiceReminder.parse(reply, emptyList(), text, now.zone, now)
@@ -70,7 +79,11 @@ object VoiceRequests {
         val voice = "$person's voice (${"%.2f".format(similarity)})"
         val notes = mutableListOf<String>()
         val r = try {
-            understand(Misheard.asker(Summarizer(context, file, Device.summaryThreads())), person, owner, text) { notes += it }
+            val s = Summarizer(context, file, Device.summaryThreads())
+            // Today's, or the Assistant's (agents, a beta in מתקדם).
+            io.github.tpinchasi.perfectspouse.agents.Agents.voice(context, s, person, owner, text, notes) {
+                understand(Misheard.asker(s), person, owner, text) { notes += it }
+            }
         } catch (e: Exception) {
             Log.w(TAG, "couldn't read it", e)
             notes += "failed: ${e.message}"

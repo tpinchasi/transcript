@@ -55,7 +55,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(llama)
 
-add_library(llamajni SHARED llama_jni.cpp)
+add_library(llamajni SHARED llama_jni.cpp llama_core.cpp chat_tools.cpp)
 target_compile_features(llamajni PRIVATE cxx_std_17)
 target_link_libraries(llamajni PRIVATE llama llama-common mtmd android log)
 target_link_options(llamajni PRIVATE -Wl,--exclude-libs,ALL)

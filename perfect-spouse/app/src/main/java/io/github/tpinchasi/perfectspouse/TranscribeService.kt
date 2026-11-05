@@ -827,14 +827,19 @@ class TranscribeService : Service() {
         )
         val s = Summarizer(this, modelFile, Device.summaryThreads())
         summarizer = s
-        val r = s.summarizeChat(
-            header, lines, hebrew, profile.focus, profile.remind, progress, changes = open.isNotEmpty(), group = chat.group, service = chat.service,
-            earlier = when {
-                rolling != null -> Summarizer.Earlier.ROLLING
-                earlier.isNotEmpty() -> Summarizer.Earlier.CONTEXT
-                else -> Summarizer.Earlier.NONE
-            },
-        )
+        val asEarlier = when {
+            rolling != null -> Summarizer.Earlier.ROLLING
+            earlier.isNotEmpty() -> Summarizer.Earlier.CONTEXT
+            else -> Summarizer.Earlier.NONE
+        }
+        // Today's, or the Planner's (agents, a beta in מתקדם), with the same prompt.
+        val (system, user) = Summarizer.chatPrompt(header, lines, hebrew, profile.focus, profile.remind, open.isNotEmpty(), chat.group, chat.service, asEarlier)
+        val r = io.github.tpinchasi.perfectspouse.agents.Agents.chat(this, s, name, system, user, open, hebrew, { progress("מסכמים…", it) }) {
+            s.summarizeChat(
+                header, lines, hebrew, profile.focus, profile.remind, progress, changes = open.isNotEmpty(), group = chat.group, service = chat.service,
+                earlier = asEarlier,
+            )
+        }
         val (text, parsedAll) = Chats.parseTasks(r.text)
         // Only the new messages': the earlier ones' were made when they were summarized.
         val read = Chats.notFromEarlier(parsedAll, earlier, messages, MyVoice.load(this).name)

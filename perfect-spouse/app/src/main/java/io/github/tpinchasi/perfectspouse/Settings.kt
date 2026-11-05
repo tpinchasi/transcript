@@ -62,6 +62,9 @@ data class Settings(
     val listenTo: Int = -1,
     /** Gemma and Whisper run on the Snapdragon NPU where they can (Npu), under "מתקדם". */
     val npu: Boolean = true,
+    /** Beta, under "מתקדם": agents with tools (agents/) for chat summaries and the Assistant —
+     *  off, beside today's code to measure them (today's saves), or instead of it (today's as the fallback). */
+    val agents: AgentsMode = AgentsMode.OFF,
 ) {
     /** Whether a service's messages (not followed) are read at all: by SMS or by email. */
     val serviceReminders: Boolean get() = smsReminders || emailReminders
@@ -158,6 +161,7 @@ data class Settings(
                 listenFrom = p.getInt("listenFrom", -1),
                 listenTo = p.getInt("listenTo", -1),
                 npu = p.getBoolean("npu", true),
+                agents = runCatching { AgentsMode.valueOf(p.getString("agents", "OFF")!!) }.getOrDefault(AgentsMode.OFF),
             )
         }
 
@@ -182,6 +186,7 @@ data class Settings(
                 .putInt("listenFrom", s.listenFrom)
                 .putInt("listenTo", s.listenTo)
                 .putBoolean("npu", s.npu)
+                .putString("agents", s.agents.name)
                 .apply()
         }
 
@@ -190,3 +195,6 @@ data class Settings(
             change(load(context)).also { save(context, it) }
     }
 }
+
+/** Settings.agents: today's code only; the agents beside it, measured (today's saves); the agents instead (today's if they fail). */
+enum class AgentsMode { OFF, MEASURE, ON }
