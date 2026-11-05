@@ -766,8 +766,10 @@ kept an S25 Ultra scorching hot for two hours (14.10.2026). So what's
 brought in from before (`Jobs.background`), and what waited for the models
 to download (`Backlog`), runs on a quarter of the cores instead of three
 quarters: 2 threads instead of 6 on the S25 Ultra (`Device.gentle`), with a minute's pause after each call or chat, and
-waits while the phone is warm (`Device.hot`: Android's thermal status, or
-the battery at 39°C) for up to 20 minutes at a time. A new call or message
+waits while the phone is warm (`Device.hot`: Android's "moderate" thermal
+status, or the battery at 41°C; until 0.9.42 its "light" status and 39°C,
+which kept the backlog waiting at a 40°C surface that didn't feel hot) for
+up to 20 minutes at a time. A new call or message
 meanwhile goes first, and hurries the one from before: jobs run one at a
 time, and at 2 threads one can take minutes (a picture took 5, 15.10.2026),
 so it finishes at full speed (`TranscribeService.hurry`). Only that work is

@@ -126,14 +126,18 @@ object Device {
     fun powerSaving(): Boolean = runCatching { saving() }.getOrDefault(false)
 
     /** Warm enough to wait before more background work: Android says the
-     *  phone is heating up, or the battery is at 39°C (37.5°C to stop
-     *  waiting, once waiting). The S25 Ultra sits at 34°C, 38°C charging. */
+     *  phone is moderately warm (where it starts slowing it down), or the
+     *  battery is at 41°C (39.5°C to stop waiting, once waiting). The S25
+     *  Ultra sits at 34°C, 38°C charging. Until 0.9.42 it waited from
+     *  Android's first level and a 39°C battery: on the S25 Ultra that's a
+     *  40°C surface, which didn't feel hot (the user, 5.11.2026), and most
+     *  of the work is on the NPU by now, which stays cooler. */
     fun hot(context: Context, waiting: Boolean): Boolean {
         val pm = context.getSystemService(PowerManager::class.java)
-        if (pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_LIGHT) return true
+        if (pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) return true
         val tenths = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
-        return tenths >= if (waiting) 375 else 390
+        return tenths >= if (waiting) 395 else 410
     }
 
     /**
