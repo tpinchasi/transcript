@@ -2119,7 +2119,10 @@ object Chats {
     }
 
     /** Ticks a reminder off (`done`), back on, or removes it (null). A
-     *  repeating one ticked off moves on to its next time instead. */
+     *  repeating one ticked off moves on to its next time instead. An event
+     *  removed takes what's for it with it ([parts]): left, they showed on
+     *  their own, its event gone ("כולם: …" for a carnival long past, 0.9.39,
+     *  5.11.2026). */
     fun setTask(context: Context, name: String, task: ChatTask, done: Boolean?) {
         val now = System.currentTimeMillis()
         var before = emptyList<ChatTask>()
@@ -2133,6 +2136,7 @@ object Chats {
                     it.id == task.id -> done?.let { d -> it.copy(done = d, cancelled = it.cancelled && d) }
                     // An event taking place after all ("מתקיים בכל זאת"): what's for it is back too.
                     task.event && task.cancelled && done == false && it.of == task.id && it.cancelled -> it.copy(done = false, cancelled = false)
+                    task.event && done == null && it.of == task.id -> null
                     else -> it
                 }
             })

@@ -2172,6 +2172,10 @@ On the Mac (`OverEagerMacTest`), 79 of 79: 32 call items, 31 group tasks,
   (`Reminders.everyones`). Only until its day is gone (0.9.40): in 0.9.39
   every group's past ones came up on בית at once, late, and looked like
   tasks seen to coming back (the user, 5.11.2026).
+- **An event deleted takes what's for it** (0.9.40, `Chats.setTask`): its
+  tasks ("להביא תחפושת") were left behind its back, their event gone, and
+  showed on their own; one was a carnival of 30.10, a week after.
+  "ביטול" brings them back with it.
 - **"לבטל" beside each permission** (Settings → "הרשאות", `ui/Revoke.kt`), as
   easy as granting. Where Android lets an app give one back (recordings,
   calls, SMS: Android 13 and on), it asks, closes the app, and Android

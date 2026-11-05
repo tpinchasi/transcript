@@ -98,12 +98,13 @@ internal fun moved(state: SwipeToDismissBoxState): Int = runCatching { state.req
 internal fun revealed(state: SwipeToDismissBoxState): Alignment =
     if (moved(state) > 0) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight
 
-/** Deletes a task or an event (all its times, a repeating one), with "ביטול". */
+/** Deletes a task or an event (all its times, a repeating one; an event with what's for it), with "ביטול". */
 fun deleteItem(context: Context, nav: Nav, person: String, task: ChatTask) {
+    val parts = Chats.load(context, person)?.tasks?.let { Chats.parts(task, it) }.orEmpty()
     Chats.setTask(context, person, task, null)
     Jobs.changes.value++
     nav.tell(if (task.event) "האירוע נמחק" else "המשימה נמחקה") {
-        Chats.restoreTask(context, person, task)
+        (listOf(task) + parts).forEach { Chats.restoreTask(context, person, it) }
         Jobs.changes.value++
     }
 }
