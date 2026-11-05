@@ -298,7 +298,7 @@ flowchart TD
 | Live, during the call (Samsung) | `LiveSession` | FFmpeg's AAC decoder reads the growing file. Whisper every ~60 s, cut at the quietest 100 ms | Looks every 3 s, then 15 s. After hang-up, waits for the file to settle (5 s, up to 60 s) and for MediaStore |
 | How much | `Settings.callMinutes`, `Pipeline.cutPoint`, `CutCalls` | The first 5 minutes by default, cut at a pause. The rest on request, or while charging (`WholeCallsJob`) | Offered for 48 h |
 | Speech to text | `Pipeline.run`, `WhisperLib` | ivrit.ai Whisper, Hebrew, greedy, token timestamps, entropy threshold 2.4 | 300 s pieces |
-| Speakers | `Diarization`, `Speakers.assignSpeakers` | pyannote segmentation 3.0 + ERes2Net embeddings, always 2 clusters; the embeddings on the NPU where it can (0.9.41, §2). Runs after Whisper, not alongside | Turns of at least 3 words / 1.5 s |
+| Speakers | `Diarization`, `Speakers.assignSpeakers` | pyannote segmentation 3.0 + ERes2Net embeddings: split finely (threshold 0.7), then the groups joined by one voiceprint each from up to 30 s of their speech, down to 2 speakers or until the closest two are under 0.6 alike (0.9.44; asked for 2 clusters, sherpa put both people in one on some calls); the embeddings on the NPU where it can (0.9.41, §2). Runs after Whisper, not alongside | Turns of at least 3 words / 1.5 s |
 | The owner's voice | `MyVoice.label` | ERes2Net voiceprint against `files/voice.json` | Similarity ≥ 0.35, margin ≥ 0.10; up to 90 s per speaker |
 | Summary | `Summarizer`, §6 | Gemma 4 E4B | 8192 context |
 | Misheard words | `Misheard`, `Words` | Words seen fewer than 20 times are suspects; candidates are one-letter edits and the model's spelling, scored by P("כן") | Fix at ≥ 70 and 5 above the original; leave out under 50 |
@@ -658,9 +658,9 @@ testPlayReleaseUnitTest`) doesn't need the server.
 
 ## 14. Known gaps and leftovers
 
-- **Calls have 2 speakers, always.** `Settings.speakers` is fixed at 2, so
-  a third voice is merged into one of them (and `Diarization`'s
-  auto-threshold is never used).
+- **Calls have at most 2 speakers.** `Settings.speakers` is fixed at 2, so
+  a third voice is joined to the closer of the two (and `Diarization`'s
+  AUTO_THRESHOLD is used only when no group has 3 s of speech for a voiceprint).
 - **A call's tasks have no sources.** They don't go through
   `Chats.withSources`, so Dedup's prompt calls new call events "from
   messages", and "מה יצר את המשימה?" has only the summary's "why" for them.

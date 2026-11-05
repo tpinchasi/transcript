@@ -1545,6 +1545,20 @@ turns alternate as they were said (7.7 seconds for those 42 on the
 emulator, 3.1 before). A call transcribed before can be done again: its
 menu → "לתמלל מחדש" (all of it, speakers too, summarized again).
 
+## Two people, not one (0.9.44)
+
+Asked for two speakers, sherpa-onnx sometimes gave a whole call to one: a
+3:24 call with תומר עקירב came out 146 s to one speaker and 2 s to the
+other, and so did a 1:20 call (5.11.2026). It groups 10-second stretches,
+and the stretches where both talk at once are unlike either voice, so
+with two groups wanted the two voices are joined first. Now it splits
+finely, and the groups are joined by their own voiceprints (one each,
+from up to 30 s of their longer turns), the closest first, down to two,
+and to one only if they're alike. Groups too short for a voiceprint
+(both at once, noise) are left out. On 16 calls on the Mac: the 14 that
+were right stay the same (97–100% of the time), and those two come out
+83/60 s and 26/38 s. A few seconds more on the CPU for each call.
+
 ## The speakers on the NPU (0.9.41)
 
 Who said what was the slowest step left: about 100 seconds for a 4:40
