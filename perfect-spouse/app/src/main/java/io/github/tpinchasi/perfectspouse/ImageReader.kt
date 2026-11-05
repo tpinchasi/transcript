@@ -65,7 +65,7 @@ class ImageReader(
         LlamaLib.nativeSetHebrewOnly(h, true)
         try {
             progress("מתכוננים לקרוא תמונות…", 0f)
-            require(LlamaLib.nativeLoadVision(h, visionFile.path, Device.limit(threads))) { "Couldn't load ${visionFile.name} — is the file complete?" }
+            require(LlamaLib.nativeLoadVision(h, visionFile.path, Device.limit(threads, SummaryModel.allOnNpu))) { "Couldn't load ${visionFile.name} — is the file complete?" }
             val marker = LlamaLib.nativeMediaMarker()
             return files.mapIndexed { i, f ->
                 if (cancelled) throw CancellationException("cancelled")
@@ -106,7 +106,7 @@ class ImageReader(
         val out = Npu.computing(context, Npu.Engine.GEMMA, SummaryModel.onNpu) {
             LlamaLib.nativeChatImage(
                 h, SYSTEM.toByteArray(), "$marker\n$PROMPT".toByteArray(), w, hgt, rgb,
-                MAX_OUTPUT_TOKENS, CONTEXT_TOKENS, Device.limit(threads), 0.2f,
+                MAX_OUTPUT_TOKENS, CONTEXT_TOKENS, Device.limit(threads, SummaryModel.allOnNpu), 0.2f,
             ) { phase, done, total ->
                 progress(if (phase == 0) 0.6f * done / total.coerceAtLeast(1) else 0.6f + 0.4f * done / total.coerceAtLeast(1))
             }

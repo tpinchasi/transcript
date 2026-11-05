@@ -160,9 +160,12 @@ class Pipeline(private val context: Context) {
         onProgress: (Int) -> Unit,
     ): List<RawSegment> {
         checkCancelled()
-        val bytes = Npu.computing(context, Npu.Engine.WHISPER, Models.whisperOnNpu(handle)) {
-            if (audioCtx > 0) WhisperLib.nativeTranscribeWindow(handle, samples, settings.language, threads, settings.beamSize, audioCtx) { onProgress(it) }
-            else WhisperLib.nativeTranscribe(handle, samples, settings.language, threads, settings.beamSize) { onProgress(it) }
+        val onNpu = Models.whisperOnNpu(handle)
+        // Its encoder on the NPU: the threads only decode (Device.npuTranscriptionThreads).
+        val n = if (onNpu) Device.npuTranscriptionThreads() else threads
+        val bytes = Npu.computing(context, Npu.Engine.WHISPER, onNpu) {
+            if (audioCtx > 0) WhisperLib.nativeTranscribeWindow(handle, samples, settings.language, n, settings.beamSize, audioCtx) { onProgress(it) }
+            else WhisperLib.nativeTranscribe(handle, samples, settings.language, n, settings.beamSize) { onProgress(it) }
         } ?: run { checkCancelled(); error("transcription failed") }
         return parseSegments(bytes, offset)
     }

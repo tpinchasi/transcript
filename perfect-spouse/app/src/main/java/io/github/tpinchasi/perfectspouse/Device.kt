@@ -72,6 +72,17 @@ object Device {
     fun transcriptionThreads(): Int = limit(threads())
 
     /**
+     * Whisper with its encoder on the NPU: the CPU only decodes, so 4
+     * threads, gentle or not — on the S25 Ultra a 4:40 call took 42s at 6,
+     * 47s at 4 and 66s at 2 (5.11.2026); gentle's 2 cost a third more for
+     * little heat saved. Power saving still holds it back.
+     */
+    fun npuTranscriptionThreads(): Int =
+        if (powerSaving()) minOf(NPU_WHISPER_THREADS, gentleThreads()) else minOf(NPU_WHISPER_THREADS, allowedCores()).coerceAtLeast(1)
+
+    private const val NPU_WHISPER_THREADS = 4
+
+    /**
      * What was brought in from before someone was added (CatchUp) runs on a
      * quarter of the cores (2 on the S25 Ultra), with a pause after each call
      * and while the phone is warm (TranscribeService): 25 calls at full speed
@@ -91,6 +102,11 @@ object Device {
 
     /** `threads`, or fewer while [gentle] or in power saving. */
     fun limit(threads: Int): Int = if (gentle || powerSaving()) minOf(threads, gentleThreads()) else threads
+
+    /** As [limit], for the summary model: all on the NPU, not fewer while [gentle] — the NPU does the
+     *  work, and held to 2 threads the CPU's small part took a call's summary from 21s to 38s (S25 Ultra,
+     *  5.11.2026). Power saving still holds it back (the user's own choice). */
+    fun limit(threads: Int, allOnNpu: Boolean): Int = if (allOnNpu && !powerSaving()) threads else limit(threads)
 
     /** Whether the phone is in power saving, once [watch] gave a way to tell. */
     @Volatile internal var saving: () -> Boolean = { false }

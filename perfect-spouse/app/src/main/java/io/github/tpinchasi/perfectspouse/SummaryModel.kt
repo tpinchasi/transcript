@@ -47,6 +47,10 @@ object SummaryModel {
     @Volatile var onNpu = false
         private set
 
+    /** All its layers on the NPU (Device.limit). */
+    @Volatile var allOnNpu = false
+        private set
+
     /** The model, loaded if it isn't already, and how long loading took
      *  (0: it was loaded). Give it back with [release]. */
     @Synchronized
@@ -66,6 +70,7 @@ object SummaryModel {
             handle = h
             path = file.path
             onNpu = npuHandle != 0L
+            allOnNpu = onNpu && npuLayers == LlamaLib.ALL_LAYERS
             ms = SystemClock.elapsedRealtime() - t
             val where = when {
                 npuHandle == 0L -> "on the CPU" + (copy?.let { ", $it layers copied" } ?: "")
@@ -142,6 +147,7 @@ object SummaryModel {
         handle = 0L
         path = null
         onNpu = false
+        allOnNpu = false
         freeAfter = false
     }
 }

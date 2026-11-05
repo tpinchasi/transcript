@@ -429,9 +429,9 @@ class Summarizer(
         try {
             val t0 = SystemClock.elapsedRealtime()
             val out = Npu.computing(context, Npu.Engine.GEMMA, SummaryModel.onNpu) {
-                LlamaLib.nativeChat(h, system.toByteArray(), user.toByteArray(), maxTokens, contextTokens, Device.limit(threads), temperature) { _, _, _ -> }
+                LlamaLib.nativeChat(h, system.toByteArray(), user.toByteArray(), maxTokens, contextTokens, Device.limit(threads, SummaryModel.allOnNpu), temperature) { _, _, _ -> }
             } ?: throw CancellationException("cancelled")
-            Log.i("Summarizer", "asked: ${SystemClock.elapsedRealtime() - t0}ms (loading ${loadMs}ms), ${Device.limit(threads)} threads" + if (Device.powerSaving()) " (power saving)" else "")
+            Log.i("Summarizer", "asked: ${SystemClock.elapsedRealtime() - t0}ms (loading ${loadMs}ms), ${Device.limit(threads, SummaryModel.allOnNpu)} threads" + if (Device.powerSaving()) " (power saving)" else "")
             return String(out, Charsets.UTF_8).trim()
         } finally {
             handle = 0L
@@ -446,7 +446,7 @@ class Summarizer(
         handle = h
         try {
             val p = Npu.computing(context, Npu.Engine.GEMMA, SummaryModel.onNpu) {
-                LlamaLib.nativeFirstTokenProbability(h, system.toByteArray(), user.toByteArray(), word.toByteArray(), contextTokens, Device.limit(threads))
+                LlamaLib.nativeFirstTokenProbability(h, system.toByteArray(), user.toByteArray(), word.toByteArray(), contextTokens, Device.limit(threads, SummaryModel.allOnNpu))
             }
             if (p < 0) throw CancellationException("cancelled")
             return p
@@ -477,7 +477,7 @@ class Summarizer(
                 passes++
                 val out = Npu.computing(context, Npu.Engine.GEMMA, SummaryModel.onNpu) {
                     LlamaLib.nativeChat(
-                        h, p.system.toByteArray(), user.toByteArray(), MAX_OUTPUT_TOKENS, CONTEXT_TOKENS, Device.limit(threads), TEMPERATURE,
+                        h, p.system.toByteArray(), user.toByteArray(), MAX_OUTPUT_TOKENS, CONTEXT_TOKENS, Device.limit(threads, SummaryModel.allOnNpu), TEMPERATURE,
                     ) { phase, done, total ->
                         // Reading the prompt is most of the time on a phone; writing the rest.
                         val f = if (phase == 0) 0.7f * done / total.coerceAtLeast(1) else 0.7f + 0.3f * done / total.coerceAtLeast(1)
@@ -517,7 +517,7 @@ class Summarizer(
                 chat(p.combine(notes.joinToString("\n\n")), "מסכמים…", 0.8f, 0.2f)
             }
             val ms = SystemClock.elapsedRealtime() - t0
-            Log.i("Summarizer", "${lines.size} lines, $passes passes: ${ms}ms (loading ${loadMs}ms), ${Device.limit(threads)} threads" + if (Device.powerSaving()) " (power saving)" else "")
+            Log.i("Summarizer", "${lines.size} lines, $passes passes: ${ms}ms (loading ${loadMs}ms), ${Device.limit(threads, SummaryModel.allOnNpu)} threads" + if (Device.powerSaving()) " (power saving)" else "")
             return Result(text, modelFile.name.removeSuffix(".gguf"), ms, passes, loadMs)
         } finally {
             handle = 0L
