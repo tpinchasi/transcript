@@ -195,7 +195,8 @@ There is no WorkManager.
 **Queue and heat** (`Jobs.kt`, `TranscribeService`): a live call jumps the
 queue. Background work pauses 60 s between pieces and waits while the phone
 is hot (from 39°C or Android's "light" level, until 37.5°C, at most 20
-min). An automatic job gives up after 2 crashed attempts. When Android
+min), saying only "ממשיכים בעוד…", not why (0.9.40). An automatic job gives
+up after 2 crashed attempts. When Android
 blocks a background start, the app posts "tap to transcribe/summarize"
 instead.
 

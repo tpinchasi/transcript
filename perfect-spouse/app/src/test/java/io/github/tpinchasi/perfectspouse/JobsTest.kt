@@ -61,10 +61,8 @@ class JobsTest {
             "מסכמים הודעות · \u2068הורי כיתה ג׳2\u2069",
             Jobs.title(Jobs.Running(Jobs.CHAT, "הורי כיתה ג׳2", "", 0f, chat = "הורי כיתה ג׳2", work = Jobs.Work.MESSAGES)),
         )
-        // Cooling says so before power saving; power saving before work from before.
-        assertEquals(true, Jobs.whySlow(Jobs.Work.COOLING, gentle = true, powerSaving = true)!!.contains("חם"))
-        assertEquals(true, Jobs.whySlow(Jobs.Work.MESSAGES, gentle = true, powerSaving = true)!!.contains("חיסכון"))
-        assertNull(Jobs.whySlow(Jobs.Work.CALL, gentle = false, powerSaving = false))
+        // A wait says when it goes on, not why: heat and going slowly worried people (5.11.2026).
+        Jobs.Work.entries.forEach { w -> assertEquals(w.text, false, Regex("חם|חום|תחמם|תקרר|לאט").containsMatchIn(w.text)) }
         // Two jobs for the same chat (its new messages, and its earlier ones) are taken off apart.
         val earlier = Jobs.ChatJob("חיים שלי", since = 5, background = true)
         val now = Jobs.ChatJob("חיים שלי", auto = true)

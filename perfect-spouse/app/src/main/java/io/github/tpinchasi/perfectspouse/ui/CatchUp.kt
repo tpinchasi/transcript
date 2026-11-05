@@ -203,7 +203,7 @@ fun CatchUpContent(names: List<String>, onStarted: (String) -> Unit, onSkip: () 
                 onStarted(
                     "מביאים " + CatchUp.describe(what) + ". " +
                         if (io.github.tpinchasi.perfectspouse.Models.summaryModelFile(context) == null) "ממתינים לסיום תהליך ההורדה"
-                        else "זה ייקח זמן: עובדים לאט, כדי שהטלפון לא יתחמם.",
+                        else "הסיכומים יגיעו בהדרגה.",
                 )
             },
             modifier = Modifier.fillMaxWidth(),

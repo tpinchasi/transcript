@@ -20,6 +20,8 @@ import java.util.concurrent.CancellationException
 class Pipeline(private val context: Context) {
     companion object {
         private const val CHUNK_SECONDS = 300
+        /** What the speech model takes, loaded and transcribing, with some to spare. */
+        private const val WHISPER_BYTES = 1536L * 1024 * 1024
         /** sherpa-onnx's diarization stops getting faster beyond ~4 threads. */
         private const val DIARIZATION_THREADS = 4
 
@@ -101,13 +103,19 @@ class Pipeline(private val context: Context) {
     }
 
 
-    fun openWhisper(model: ModelRef): Long {
+    /** `onScreen`: the voice button's, whose question to the summary model follows at once. */
+    fun openWhisper(model: ModelRef, onScreen: Boolean = false): Long {
         // Not both models at once where memory is tight: the summary model,
         // kept loaded between jobs, holds ~2.9GB, and the speech model ~1GB
         // more. On an 8GB S24 Android then killed the home screen
         // (wallpaper gone, a black screen, 16.10.2026). Live calls freed it
         // already; calls, voice messages and voice reminders now do too.
-        if (Device.memoryTight(context)) SummaryModel.freeIfIdle()
+        // On the NPU (Npu), not unless the speech model leaves 1.5GB free:
+        // the summary model's memory there can't be given back, it left an
+        // S25 Ultra 0.93GB of 4.8GB, and with the speech model beside it in
+        // another app Android killed 75 apps in 20s, this one twice
+        // (5.11.2026). In the background this app could be one of them.
+        if (Device.memoryTight(context) || (SummaryModel.onNpu && !onScreen && !Device.roomFor(context, WHISPER_BYTES))) SummaryModel.freeIfIdle()
         val handle = Models.openWhisper(context, model)
         require(handle != 0L) { "Couldn't load ${model.name} — is the file complete?" }
         whisperHandle = handle
@@ -116,7 +124,7 @@ class Pipeline(private val context: Context) {
 
     fun closeWhisper(handle: Long) {
         whisperHandle = 0L
-        WhisperLib.nativeFree(handle)
+        Models.freeWhisper(handle)
     }
 
     /** The text of a short recording (a WhatsApp voice message), with an
@@ -152,10 +160,10 @@ class Pipeline(private val context: Context) {
         onProgress: (Int) -> Unit,
     ): List<RawSegment> {
         checkCancelled()
-        val bytes = (
+        val bytes = Npu.computing(context, Npu.Engine.WHISPER, Models.whisperOnNpu(handle)) {
             if (audioCtx > 0) WhisperLib.nativeTranscribeWindow(handle, samples, settings.language, threads, settings.beamSize, audioCtx) { onProgress(it) }
             else WhisperLib.nativeTranscribe(handle, samples, settings.language, threads, settings.beamSize) { onProgress(it) }
-            ) ?: run { checkCancelled(); error("transcription failed") }
+        } ?: run { checkCancelled(); error("transcription failed") }
         return parseSegments(bytes, offset)
     }
 

@@ -773,7 +773,9 @@ time, and at 2 threads one can take minutes (a picture took 5, 15.10.2026),
 so it finishes at full speed (`TranscribeService.hurry`). Only that work is
 held back: a voice reminder meanwhile gets full speed (`Device.gentleThread`).
 In power saving, everything gets the quarter, new work and voice reminders
-too (`Device.powerSaving`), from the next piece of work once it's turned on. "לסכם מחדש" isn't gentle: the user is waiting for it. The same sheet is on each
+too (`Device.powerSaving`), from the next piece of work once it's turned on.
+None of this is told as heat or going slowly (0.9.40): "הסיכומים יגיעו
+בהדרגה". "לסכם מחדש" isn't gentle: the user is waiting for it. The same sheet is on each
 person's page (⋮ → "להביא שיחות והודעות קודמות"), and on the last page of
 first start for the people chosen there.
 
@@ -1489,8 +1491,16 @@ through llama.cpp's and whisper.cpp's Hexagon backends:
   supported by the backend.
 - **If it fails.** A load on it that gives nothing goes back to the CPU at
   once. A native abort can't be caught, so a mark is left before each step
-  on the NPU. If the app died during one twice in a row, the NPU isn't used
-  in this version.
+  on the NPU, a load or (0.9.40) a computation. If the app died during one
+  twice in a row, the NPU isn't used in this version. If it died computing,
+  the job it was doing is done again on the CPU (`Npu.computing`,
+  `Npu.forLoad`). The NPU does fail now and then: on 5.11.2026 an S25
+  Ultra's summary of a call stopped with "dspqueue_read failed" (the NPU's
+  side of the work hit an exception, and llama.cpp's backend aborts on
+  that), and the same summary went through a minute later; the same steps
+  on the phone (a whole call, then its summary) didn't fail again in three
+  tries. The backend aborts on a failed exchange in a dozen places, so
+  letting the app go on instead is a patch to it, not yet made.
 - **The setting:** Settings → "מתקדם", closed until opened (asked for,
   4.11.2026). "מעבד הבינה המלאכותית (NPU)" is on by default. Its line says
   whether it's used here, and why not. Turning it off and on tries again.
@@ -1792,10 +1802,8 @@ transcribing them works the phone for minutes.
     מתוך 42 דק׳" with "לתמלל את כל השיחה".
   - On בקרוב, "N שיחות תומללו רק בחלקן · לבחור": those cut in the last 48
     hours, to pick from ("לא צריך" sets them aside).
-  - The dialog says about how long it takes (by how fast the start went).
-    Over 15 minutes left, it adds that the phone will work hard and may
-    heat up and use battery, and offers "בזמן טעינה": a job that waits for
-    the charger (`WholeCallsJob`).
+  - The dialog says about how long it takes (by how fast the start went),
+    and nothing of heat or battery (0.9.40: it worried people).
   - Only the rest is transcribed: what's there stays, the speakers are
     found again over the whole call, and the call is summarized again (its
     open reminders replaced, as "לסכם מחדש").
@@ -1872,10 +1880,10 @@ sync icon beside the gear while the app is at work, a call going on
 included (`ui/WorkScreen.kt`, `Look.WorkButton`; 18.10.2026: the
 notification showed work the app had no way to):
 - **The job being done:** what and for whom, its stage, how far along, for
-  how long, and about how much longer (once a tenth is done). And why it's
-  slow when it's held back: work from before (a quarter of the cores),
-  power saving, a pause between jobs from before, or waiting for the phone
-  to cool down. "לעצור" stops it.
+  how long, and about how much longer (once a tenth is done). Not why it's
+  slow when it's held back (0.9.40: the heat and going slowly worried
+  people): a pause between jobs from before says "ממשיכים בעוד רגע", waiting
+  for the phone to cool "ממשיכים בעוד כמה דקות". "לעצור" stops it.
 - **The queue:** each call and chat waiting, with what's to be done, each
   with an X to take it off. "לעצור הכול" stops everything (also on the
   notification).
@@ -2169,6 +2177,25 @@ On the Mac (`OverEagerMacTest`), 79 of 79: 32 call items, 31 group tasks,
   notification listener bound). Otherwise it opens Android's page at that
   one switch: notifications, notification access, exact alarms, all files.
   The WhatsApp folder is let go at once.
+
+## No word of heat (0.9.40)
+
+The app went on holding back to keep the phone cool, but stopped saying so:
+"כדי שהטלפון לא יתחמם", "מחכים שהטלפון יתקרר", "המכשיר עלול להתחמם",
+"ולכן לאט יותר" worried people (the user, 5.11.2026). The waits say only
+when the work goes on, and the help and the NPU's line speak of speed and
+battery.
+
+**The two models apart on the NPU.** Kept loaded after a job, the summary
+model on the NPU left an S25 Ultra 0.93GB of 4.8GB free, memory Android
+can't take back as it can a file's. With the speech model beside it, in
+another app as it happened, Android killed 75 apps in 20 seconds, this one
+twice. So before the speech model loads in the background, the summary model
+is freed unless 1.5GB would be left (`Pipeline.openWhisper`,
+`SummaryModel.onNpu`); the voice button keeps it, its question coming at
+once. On the CPU, as before. Keeping the speech model loaded instead would
+have saved 10 of 51 seconds on a 4:40 call (its load takes 0.9s; the first
+transcription warms the NPU), so it isn't kept.
 
 ## Not done yet
 

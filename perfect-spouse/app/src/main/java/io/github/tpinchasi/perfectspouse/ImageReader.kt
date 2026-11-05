@@ -103,11 +103,13 @@ class ImageReader(
             rgb[3 * i + 1] = Color.green(c).toByte()
             rgb[3 * i + 2] = Color.blue(c).toByte()
         }
-        val out = LlamaLib.nativeChatImage(
-            h, SYSTEM.toByteArray(), "$marker\n$PROMPT".toByteArray(), w, hgt, rgb,
-            MAX_OUTPUT_TOKENS, CONTEXT_TOKENS, Device.limit(threads), 0.2f,
-        ) { phase, done, total ->
-            progress(if (phase == 0) 0.6f * done / total.coerceAtLeast(1) else 0.6f + 0.4f * done / total.coerceAtLeast(1))
+        val out = Npu.computing(context, Npu.Engine.GEMMA, SummaryModel.onNpu) {
+            LlamaLib.nativeChatImage(
+                h, SYSTEM.toByteArray(), "$marker\n$PROMPT".toByteArray(), w, hgt, rgb,
+                MAX_OUTPUT_TOKENS, CONTEXT_TOKENS, Device.limit(threads), 0.2f,
+            ) { phase, done, total ->
+                progress(if (phase == 0) 0.6f * done / total.coerceAtLeast(1) else 0.6f + 0.4f * done / total.coerceAtLeast(1))
+            }
         } ?: throw CancellationException("cancelled")
         return String(out, Charsets.UTF_8).trim()
     }

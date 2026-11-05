@@ -64,7 +64,10 @@ object Npu {
         val k = engine.key
         if (p.getInt("$k.trying", 0) == version) {
             val crashes = p.getInt("$k.crashes", 0) + 1
-            p.edit().remove("$k.trying").putInt("$k.crashes", crashes).commit()
+            // Died computing: the job it was doing is done again, on the CPU (forLoad).
+            val computing = p.getBoolean("$k.computing", false)
+            p.edit().remove("$k.trying").remove("$k.computing").putInt("$k.crashes", crashes).putBoolean("$k.cpuOnce", computing).commit()
+            Trail.note(context, "NPU (${engine.key}): the app stopped during a step on it" + if (computing) "; the next one on the CPU" else "")
             if (crashes >= CRASHES) failed(context, engine, "the app stopped during a step on the NPU, $crashes times in a row")
         }
         return decide(Settings.load(context).npu, chip(), p.getInt("$k.refused", 0) == version, p.getInt("$k.failed", 0) == version)
@@ -85,6 +88,18 @@ object Npu {
     /** Whether `engine` goes on the NPU now. */
     fun wanted(context: Context, engine: Engine): Boolean = state(context, engine) == State.ON
 
+    /** Whether `engine`, loading now, goes on the NPU: as [wanted], but not once after the app died
+     *  computing on it — the job it was doing is done again on the CPU, not crashed on twice. */
+    @Synchronized
+    fun forLoad(context: Context, engine: Engine): Boolean {
+        if (!wanted(context, engine)) return false
+        val p = prefs(context)
+        if (!p.getBoolean("${engine.key}.cpuOnce", false)) return true
+        p.edit().remove("${engine.key}.cpuOnce").commit()
+        Trail.note(context, "NPU (${engine.key}): this time on the CPU")
+        return false
+    }
+
     /** Whether the engine found the NPU; if not, the phone didn't let the app reach it. */
     fun found(context: Context, engine: Engine, there: Boolean) {
         if (!there) {
@@ -94,11 +109,26 @@ object Npu {
     }
 
     /** A step on the NPU, marked meanwhile ([state] finds it if the app dies during it). */
-    fun <T> guarded(context: Context, engine: Engine, step: () -> T): T {
+    fun <T> guarded(context: Context, engine: Engine, step: () -> T): T = marked(context, engine, false, step)
+
+    /**
+     * A computation (`onNpu`: its model is there), marked as [guarded]. The
+     * NPU fails now and then: an S25 Ultra's summary of a call, right after
+     * the call was transcribed (5.11.2026), "dspqueue_read failed", and
+     * llama.cpp's NPU backend aborts the app; the same summary, done again
+     * a minute later, went through, and so did the same steps on the phone
+     * since (a whole call, then the summary, twice). So a crash there counts
+     * as a load's does (two in a row: on the CPU from then on), and the job
+     * that was going on is done again on the CPU ([forLoad]).
+     */
+    fun <T> computing(context: Context, engine: Engine, onNpu: Boolean, step: () -> T): T =
+        if (onNpu) marked(context, engine, true, step) else step()
+
+    private fun <T> marked(context: Context, engine: Engine, compute: Boolean, step: () -> T): T {
         val k = engine.key
-        prefs(context).edit().putInt("$k.trying", version).commit()
+        prefs(context).edit().putInt("$k.trying", version).putBoolean("$k.computing", compute).commit()
         val r = step()
-        prefs(context).edit().remove("$k.trying").putInt("$k.crashes", 0).commit()
+        prefs(context).edit().remove("$k.trying").remove("$k.computing").putInt("$k.crashes", 0).commit()
         return r
     }
 

@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.tpinchasi.perfectspouse.Dates
-import io.github.tpinchasi.perfectspouse.Device
 import io.github.tpinchasi.perfectspouse.Jobs
 import io.github.tpinchasi.perfectspouse.Backlog
 import io.github.tpinchasi.perfectspouse.Models
@@ -60,7 +59,9 @@ private class Waiting(val key: String, val title: String, val detail: String, va
 
 /**
  * "מה קורה עכשיו": the job being done — what, for whom, how far along, for
- * how long, and why it may be slow — and the queue after it. The job can be
+ * how long — and the queue after it. Not why it may be slow (held back while
+ * the phone is warm, gently for what's from before, battery saver): that
+ * worried people (the user, 5.11.2026). The job can be
  * stopped, and each thing in the queue taken off; neither is picked up again
  * by itself (Jobs.skipped, Chat.skippedTo), but "לסכם" on its page does it.
  * Asked for: long work left people not knowing what the app was doing, with
@@ -81,13 +82,7 @@ fun WorkScreen() {
     val summaryOnly by Jobs.summaryOnly.collectAsState()
     val whole by Jobs.whole.collectAsState()
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    var gentle by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    Ticker(1000) {
-        now = SystemClock.elapsedRealtime()
-        gentle = Device.gentleThread != null
-        saving = Device.powerSaving()
-    }
+    Ticker(1000) { now = SystemClock.elapsedRealtime() }
     val recordings by loaded(queue.toList() to current, emptyMap<Long, Recording>()) { Recordings.list(context).associateBy { it.id } }
     // Before the summary model is in: what waits for it (Backlog).
     val refresh = rememberRefresh()
@@ -182,7 +177,6 @@ fun WorkScreen() {
                     CurrentCard(
                         j,
                         elapsedMs = if (current != null) now - since else null,
-                        why = Jobs.whySlow(j.work, gentle, saving),
                         canStop = current != null && current != Jobs.LIVE_CALL && j.work != Jobs.Work.PAUSE && j.work != Jobs.Work.COOLING,
                     ) {
                         TranscribeService.stop(context)
@@ -220,7 +214,7 @@ fun WorkScreen() {
 }
 
 @Composable
-private fun CurrentCard(job: Jobs.Running, elapsedMs: Long?, why: String?, canStop: Boolean, onStop: () -> Unit) {
+private fun CurrentCard(job: Jobs.Running, elapsedMs: Long?, canStop: Boolean, onStop: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(Jobs.title(job), style = MaterialTheme.typography.titleMedium)
@@ -234,7 +228,6 @@ private fun CurrentCard(job: Jobs.Running, elapsedMs: Long?, why: String?, canSt
                         (left?.let { if (it < 60_000) " · עוד פחות מדקה" else " · עוד כ-" + Dates.length(it / 1000.0) } ?: ""),
                 )
             }
-            why?.let { SmallNote(it) }
             if (canStop) OutlinedButton(onClick = onStop) { Text("לעצור") }
         }
     }

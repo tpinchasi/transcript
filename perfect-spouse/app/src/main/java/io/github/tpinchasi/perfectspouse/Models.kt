@@ -129,16 +129,26 @@ object Models {
     fun openWhisper(context: Context, model: ModelRef): Long {
         val dir = context.applicationInfo.nativeLibraryDir
         WhisperLib.init(dir)
-        if (Npu.wanted(context, Npu.Engine.WHISPER)) {
+        if (Npu.forLoad(context, Npu.Engine.WHISPER)) {
             val there = Npu.guarded(context, Npu.Engine.WHISPER) { WhisperLib.nativeLoadNpu(dir) }
             Npu.found(context, Npu.Engine.WHISPER, there)
             if (there) {
                 val h = Npu.guarded(context, Npu.Engine.WHISPER) { open(context, model, true) }
-                if (h != 0L) return h.also { Trail.note(context, "speech model loaded, the encoder on the NPU") }
+                if (h != 0L) return h.also { onNpu += it; Trail.note(context, "speech model loaded, the encoder on the NPU") }
                 Npu.failed(context, Npu.Engine.WHISPER, "loading on the NPU failed")
             }
         }
         return open(context, model, false)
+    }
+
+    /** The speech models open with their encoder on the NPU (Npu.computing). */
+    private val onNpu: MutableSet<Long> = java.util.Collections.synchronizedSet(mutableSetOf())
+
+    fun whisperOnNpu(handle: Long) = handle in onNpu
+
+    fun freeWhisper(handle: Long) {
+        onNpu -= handle
+        WhisperLib.nativeFree(handle)
     }
 
     private fun open(context: Context, model: ModelRef, npu: Boolean): Long =

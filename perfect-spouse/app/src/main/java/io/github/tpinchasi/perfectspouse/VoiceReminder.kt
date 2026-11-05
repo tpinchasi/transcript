@@ -44,7 +44,7 @@ object VoiceReminder {
     fun transcribe(context: Context, pcm: PcmFile): String {
         val model = Models.speech(context) ?: error("no speech model")
         val p = Pipeline(context)
-        val h = p.openWhisper(model)
+        val h = p.openWhisper(model, onScreen = true)
         try {
             return p.transcribePiece(h, pcm.read(0, pcm.size), 0.0, Settings.load(context), Device.transcriptionThreads(), window(pcm.size)) {}
                 .joinToString(" ") { it.text.trim() }.trim()

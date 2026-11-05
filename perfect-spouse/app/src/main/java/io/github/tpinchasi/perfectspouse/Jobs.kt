@@ -23,9 +23,11 @@ object Jobs {
         MESSAGES("מסכמים הודעות"),
         VOICE("מקשיבים להודעות קוליות"),
         PICTURES("קוראים תמונות ומסמכים"),
-        /** Between calls brought in from before (Device.gentle). */
-        PAUSE("הפסקה קצרה, כדי שהטלפון לא יתחמם"),
-        COOLING("מחכים שהטלפון יתקרר"),
+        /** Between calls brought in from before (Device.gentle). Neither wait says why: telling of
+         *  heat and of going slowly worried people (the user, 5.11.2026). */
+        PAUSE("ממשיכים בעוד רגע"),
+        /** While the phone is warm (Device.hot). */
+        COOLING("ממשיכים בעוד כמה דקות"),
     }
 
     /** WhatsApp work: transcribe new voice messages (in all followed chats if
@@ -123,15 +125,6 @@ object Jobs {
         c.background -> "הודעות מלפני שהוספת, אחרי השאר"
         c.auto -> "הודעות חדשות לסכם"
         else -> "סיכום שביקשת"
-    }
-
-    /** Why the job may take long, if it's held back. */
-    fun whySlow(work: Work, gentle: Boolean, powerSaving: Boolean): String? = when {
-        work == Work.PAUSE -> "הפסקה של דקה בין עבודות מלפני שהוספת, כדי שהטלפון לא יתחמם."
-        work == Work.COOLING -> "הטלפון חם, אז מחכים שיתקרר (עד 20 דקות) לפני שממשיכים."
-        powerSaving -> "חיסכון בסוללה פועל: רבע מהמעבד, ולכן לאט יותר."
-        gentle -> "עבודה מלפני שהוספת: ברבע מהמעבד, כדי שהטלפון לא יתחמם. כשמגיע משהו חדש, היא מסיימת במלוא המהירות."
-        else -> null
     }
 
     /** How much longer, going by how far it got in `elapsedMs`; null while

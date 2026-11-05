@@ -428,9 +428,9 @@ class Summarizer(
         LlamaLib.nativeSetHebrewOnly(h, true)
         try {
             val t0 = SystemClock.elapsedRealtime()
-            val out = LlamaLib.nativeChat(
-                h, system.toByteArray(), user.toByteArray(), maxTokens, contextTokens, Device.limit(threads), temperature,
-            ) { _, _, _ -> } ?: throw CancellationException("cancelled")
+            val out = Npu.computing(context, Npu.Engine.GEMMA, SummaryModel.onNpu) {
+                LlamaLib.nativeChat(h, system.toByteArray(), user.toByteArray(), maxTokens, contextTokens, Device.limit(threads), temperature) { _, _, _ -> }
+            } ?: throw CancellationException("cancelled")
             Log.i("Summarizer", "asked: ${SystemClock.elapsedRealtime() - t0}ms (loading ${loadMs}ms), ${Device.limit(threads)} threads" + if (Device.powerSaving()) " (power saving)" else "")
             return String(out, Charsets.UTF_8).trim()
         } finally {
@@ -445,9 +445,9 @@ class Summarizer(
         val (h, _) = SummaryModel.acquire(context, modelFile)
         handle = h
         try {
-            val p = LlamaLib.nativeFirstTokenProbability(
-                h, system.toByteArray(), user.toByteArray(), word.toByteArray(), contextTokens, Device.limit(threads),
-            )
+            val p = Npu.computing(context, Npu.Engine.GEMMA, SummaryModel.onNpu) {
+                LlamaLib.nativeFirstTokenProbability(h, system.toByteArray(), user.toByteArray(), word.toByteArray(), contextTokens, Device.limit(threads))
+            }
             if (p < 0) throw CancellationException("cancelled")
             return p
         } finally {
@@ -475,12 +475,14 @@ class Summarizer(
             fun chat(user: String, stage: String, base: Float, span: Float): String {
                 if (cancelled) throw CancellationException("cancelled")
                 passes++
-                val out = LlamaLib.nativeChat(
-                    h, p.system.toByteArray(), user.toByteArray(), MAX_OUTPUT_TOKENS, CONTEXT_TOKENS, Device.limit(threads), TEMPERATURE,
-                ) { phase, done, total ->
-                    // Reading the prompt is most of the time on a phone; writing the rest.
-                    val f = if (phase == 0) 0.7f * done / total.coerceAtLeast(1) else 0.7f + 0.3f * done / total.coerceAtLeast(1)
-                    progress(stage, base + span * f)
+                val out = Npu.computing(context, Npu.Engine.GEMMA, SummaryModel.onNpu) {
+                    LlamaLib.nativeChat(
+                        h, p.system.toByteArray(), user.toByteArray(), MAX_OUTPUT_TOKENS, CONTEXT_TOKENS, Device.limit(threads), TEMPERATURE,
+                    ) { phase, done, total ->
+                        // Reading the prompt is most of the time on a phone; writing the rest.
+                        val f = if (phase == 0) 0.7f * done / total.coerceAtLeast(1) else 0.7f + 0.3f * done / total.coerceAtLeast(1)
+                        progress(stage, base + span * f)
+                    }
                 } ?: throw CancellationException("cancelled")
                 return String(out, Charsets.UTF_8).trim()
             }

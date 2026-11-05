@@ -43,6 +43,10 @@ object SummaryModel {
 
     val loaded: Boolean @Synchronized get() = handle != 0L
 
+    /** Loaded on the NPU (all its layers, or some): its memory there can't be given back to Android. */
+    @Volatile var onNpu = false
+        private set
+
     /** The model, loaded if it isn't already, and how long loading took
      *  (0: it was loaded). Give it back with [release]. */
     @Synchronized
@@ -53,17 +57,18 @@ object SummaryModel {
             val t = SystemClock.elapsedRealtime()
             val copy = Device.layersToCopy(context)
             val npuLayers = npuLayers(context, copy)
-            val onNpu = if (npuLayers == 0) 0L else Npu.guarded(context, Npu.Engine.GEMMA) { LlamaLib.nativeLoad(file.path, npuLayers) }
+            val npuHandle = if (npuLayers == 0) 0L else Npu.guarded(context, Npu.Engine.GEMMA) { LlamaLib.nativeLoad(file.path, npuLayers) }
                 .also { if (it == 0L) Npu.failed(context, Npu.Engine.GEMMA, "loading on the NPU failed") }
-            val h = onNpu.takeIf { it != 0L }
+            val h = npuHandle.takeIf { it != 0L }
                 ?: if (copy == null) LlamaLib.nativeLoad(file.path, 0) else LlamaLib.nativeLoadCopying(file.path, copy)
             require(h != 0L) { "Couldn't load ${file.name} — is the file complete?" }
             LlamaLib.nativeKeepContext(h, KEEP_CONTEXT_TOKENS)
             handle = h
             path = file.path
+            onNpu = npuHandle != 0L
             ms = SystemClock.elapsedRealtime() - t
             val where = when {
-                onNpu == 0L -> "on the CPU" + (copy?.let { ", $it layers copied" } ?: "")
+                npuHandle == 0L -> "on the CPU" + (copy?.let { ", $it layers copied" } ?: "")
                 npuLayers == LlamaLib.ALL_LAYERS -> "on the NPU"
                 else -> "$npuLayers layers on the NPU"
             }
@@ -77,7 +82,7 @@ object SummaryModel {
 
     /** How many layers go on the NPU (Npu); 0: none, the CPU. `copy`: as Device.layersToCopy. */
     private fun npuLayers(context: Context, copy: Int?): Int {
-        if (copy == 0 || !Npu.wanted(context, Npu.Engine.GEMMA)) return 0
+        if (copy == 0 || !Npu.forLoad(context, Npu.Engine.GEMMA)) return 0
         val there = Npu.guarded(context, Npu.Engine.GEMMA) { LlamaLib.nativeNpu() != null }
         Npu.found(context, Npu.Engine.GEMMA, there)
         return if (!there) 0 else copy ?: LlamaLib.ALL_LAYERS
@@ -136,6 +141,7 @@ object SummaryModel {
         }
         handle = 0L
         path = null
+        onNpu = false
         freeAfter = false
     }
 }

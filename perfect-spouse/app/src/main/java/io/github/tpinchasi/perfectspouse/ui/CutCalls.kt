@@ -44,8 +44,9 @@ fun CutCallNote(t: Transcript, busy: Boolean, onWhole: () -> Unit) {
 /**
  * The rest of `calls` (one, from its page; or those of the last 48 hours,
  * from אירועים, to pick from): how long it takes, if it's 2 minutes or
- * more; over 10, a word that the phone will work hard. "לתמלל" or "לא
- * עכשיו" (UX review, 21.10.2026: "בזמן טעינה", "לא צריך" and "ביטול" went).
+ * more. No word of heat or battery (it worried people; the user,
+ * 5.11.2026). "לתמלל" or "לא עכשיו" (UX review, 21.10.2026: "בזמן טעינה",
+ * "לא צריך" and "ביטול" went).
  */
 @Composable
 fun WholeCallsDialog(calls: List<CutCalls.Call>, onDismiss: () -> Unit) {
@@ -54,9 +55,8 @@ fun WholeCallsDialog(calls: List<CutCalls.Call>, onDismiss: () -> Unit) {
     var chosen by remember(calls) { mutableStateOf(calls.map { it.recording.id }.toSet()) }
     val picked = calls.filter { it.recording.id in chosen }
     val estimate = CutCalls.estimateMs(picked)
-    // Said only from 2 minutes; the phone's heat and battery only past 10.
+    // Said only from 2 minutes.
     val takes = if (estimate >= 2 * 60_000) " זה ייקח כ-" + Dates.length(estimate / 1000.0) + "." else ""
-    val long = estimate > 10 * 60_000
     @Composable
     fun about(c: CutCalls.Call) {
         val ms = c.recording.time.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -81,8 +81,7 @@ fun WholeCallsDialog(calls: List<CutCalls.Call>, onDismiss: () -> Unit) {
                     }
                 } else calls.firstOrNull()?.let { about(it) }
                 if (picked.isNotEmpty()) Text(
-                    (if (picked.size > 1) "נתמלל את השיחות כולן ונסכם מחדש." else "נתמלל את השיחה כולה ונסכם מחדש.") + takes +
-                        if (long) "\n\nזו שיחה ארוכה, והמכשיר עלול להתחמם ולצרוך סוללה." else "",
+                    (if (picked.size > 1) "נתמלל את השיחות כולן ונסכם מחדש." else "נתמלל את השיחה כולה ונסכם מחדש.") + takes,
                     Modifier.padding(top = 12.dp),
                 )
             }

@@ -132,6 +132,9 @@ object Device {
         return info.totalMem < 9 * GB || info.availMem < LOW
     }
 
+    /** Whether `bytes` more would still leave 1.5GB free. */
+    fun roomFor(context: Context, bytes: Long): Boolean = memory(context).availMem - bytes >= LOW
+
     /** Under 1.5GB free now: the kept summary model is freed (SummaryModel). */
     fun memoryLow(context: Context): Boolean = memory(context).availMem < LOW
 
