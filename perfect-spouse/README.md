@@ -1511,9 +1511,10 @@ through llama.cpp's and whisper.cpp's Hexagon backends:
   without the kit a release doesn't build. Nothing of the SDK is in the
   repository. Its terms sit behind a Qualcomm login and are yet to be read;
   llama.cpp ships the same compiled files in its public releases.
-- **Licenses.** No Qualcomm runtime ships: the NPU-side code is llama.cpp's
-  and whisper.cpp's (MIT), and `libcdsprpc.so` is the phone's. The models
-  and their licenses are the same.
+- **Licenses.** For Gemma and Whisper no Qualcomm runtime ships: the
+  NPU-side code is llama.cpp's and whisper.cpp's (MIT), and `libcdsprpc.so`
+  is the phone's. The models and their licenses are the same. The speakers
+  (0.9.41, below) use Qualcomm's QNN runtime, under its AI Stack License.
 
 ## What's fixed, and why
 
@@ -1540,6 +1541,49 @@ S25's 42-second call as one speaker. Now 0.1, as in the desktop app: the
 turns alternate as they were said (7.7 seconds for those 42 on the
 emulator, 3.1 before). A call transcribed before can be done again: its
 menu → "לתמלל מחדש" (all of it, speakers too, summarized again).
+
+## The speakers on the NPU (0.9.41)
+
+Who said what was the slowest step left: about 100 seconds for a 4:40
+call, all of it on the CPU. Most of it is voiceprints: sherpa makes one
+for each speaker in every 10-second window, a second apart, ~200 ms each.
+On a Snapdragon 8 Gen 3, 8 Elite or 8 Elite Gen 5 they're now made on the
+NPU, 7 ms each, the same voiceprints (cosine 0.9998). Three recent calls
+on the S25 Ultra (5.11.2026):
+
+| Call | The same speaker as before | Speakers step |
+|---|---|---|
+| 1:20 | 100% of the time | 20.9 s → 6.4 s |
+| 5:32 | 99.4% | 106.9 s → 24.1 s |
+| 1:16 | 100% | 21.8 s → 6.5 s |
+
+The rest of the step, finding where each voice speaks, is still on the CPU.
+
+- **How.** Through Qualcomm's QNN runtime, with the model prepared ahead of
+  time for each chip on the Mac (Qualcomm's desktop tools, in Docker:
+  `../android/npu/build-speakers.sh`). Prepared on the phone instead, it
+  would need Qualcomm's 84 MB compiler, and a phone can only prepare for
+  its own chip. sherpa-onnx is patched to hand each voiceprint's features
+  over (`patches/sherpa-embedding-hook.patch`); everything else in it is
+  as it was. The model takes 10 seconds only, so shorter speech is
+  repeated to fill them: its voiceprint stays within 1–2% from 1.5 seconds
+  of speech, and one voice's voiceprints differ from each other far more.
+- **Only to the phones that can use it.** Asked for, 5.11.2026: "like ivrit"
+  — downloaded per chip. Not from our own storage: Google Play allows native
+  code only from Play, and Qualcomm's license only inside the app. So each
+  chip has a Play module (`speakers/`), installed with the app on phones
+  with that chip only: 18.8 MB more for them, nothing for others. Others'
+  download is in fact 0.5 MB smaller, since the patched sherpa library is
+  smaller than the original.
+- **If it fails**, as with Gemma and Whisper: the CPU from then on in this
+  version, or the call done again on the CPU if the app died during it.
+  Without the module (an APK not from Play, another chip), the CPU.
+- **License.** Qualcomm's AI Stack License: free, its files only inside the
+  app, not on their own; it can be ended without cause. It calls biometric
+  identification high-risk and advises against it. Voiceprints here only
+  tell a call's two sides apart and find the phone's owner, on the phone;
+  nothing leaves it. The runtime's notices ship with it
+  (`assets/speakers/QNN_NOTICE.txt`).
 
 ## Tabs open at once
 

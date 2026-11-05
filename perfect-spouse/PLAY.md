@@ -121,6 +121,16 @@ uploading, App bundle explorer → the version → Downloads → "Signed,
 universal APK"; installed over USB with `adb install -r -i
 com.android.vending <apk>` (Play stays the installer).
 
+From 0.9.41 the universal APK leaves out the speakers' NPU module, which
+Play gives only to phones with its chip (`speakers/`; it isn't fused in,
+since every chip's module has the same file names). On an S25 that APK
+works, with the speakers on the CPU. For the phone's own set: App bundle
+explorer → the version → Downloads → "Device APKs" for the phone's model
+(a .zip of split APKs), installed with `adb install-multiple -r -i
+com.android.vending <all the .apk files>`. Locally,
+`bundletool extract-apks --device-spec` with `"deviceGroups":
+["sm8750"]` shows what an S25 gets.
+
 0.5 adds linking a family member to their contact; its release notes cover
 everything since 0.3, for the closed testers, who are still on 0.3.
 

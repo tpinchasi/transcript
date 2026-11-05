@@ -122,7 +122,9 @@ deleted (`Models.dropReplaced`).
 
 | Library | What's in it | Loaded by |
 |---|---|---|
-| `libwhisperjni.so` (`../android/app/src/main/cpp`) | whisper.cpp at 4da27c4 (after v1.9.5) with the mixed-weights and NPU patches, ggml with a CPU backend picked at runtime, FFmpeg 7.1.1's AAC decoder (LGPL, reads a half-written recording), the sherpa-onnx C API for speakers | `WhisperLib`, `Diarizer`, `Voice` (`calltranscripts/NativeBindings.kt`) |
+| `libwhisperjni.so` (`../android/app/src/main/cpp`) | whisper.cpp at 4da27c4 (after v1.9.5) with the mixed-weights and NPU patches, ggml with a CPU backend picked at runtime, FFmpeg 7.1.1's AAC decoder (LGPL, reads a half-written recording), the sherpa-onnx C API for speakers, and (0.9.41) `qnn_voice.cpp`, the voiceprints on the NPU | `WhisperLib`, `Diarizer`, `Voice` (`calltranscripts/NativeBindings.kt`) |
+| `libsherpa-onnx-c-api-npu.so` (0.9.41) | sherpa-onnx 1.13.8's C API with `patches/sherpa-embedding-hook.patch`: the voiceprints it makes can be handed to the NPU. Built against the AAR's `libonnxruntime.so`; replaces the AAR's `libsherpa-onnx-c-api.so` | `libwhisperjni.so` |
+| `libQnnHtp.so`, `libQnnSystem.so`, `libQnnHtpV75/V79/V81Stub.so` and `…Skel.so` (0.9.41) | Qualcomm's QNN runtime 2.42 (Maven Central's `qnn-runtime`), in a Play module per chip (`speakers/`): only phones with that chip get it, with its generation's stub and skel | `qnn_voice.cpp`, loaded by path |
 | `libwhisper-npu.so`, `libwhisper-htp-v75/v79/v81.so` | whisper.cpp's ggml Hexagon (NPU) backend, loaded only when it's used; the code that runs on the NPU, one per generation | `WhisperLib.nativeLoadNpu` |
 | `libllamajni.so` (`../android/llama`) | llama.cpp b11800 with mtmd (vision), KleidiAI, `armv8.2-a+dotprod+fp16`, and ggml's Hexagon (NPU) backend | `LlamaLib` |
 | `libggml-htp-v75/v79/v81.so` | llama.cpp's code that runs on the NPU | the Hexagon backend, through `libcdsprpc.so` on the phone |
@@ -137,7 +139,7 @@ deleted (`Models.dropReplaced`).
 | Whisper during a call (`LiveSession`) | 4, so the phone stays cooler |
 | Gemma: summaries, checks, pictures, voice requests (`summaryThreads`) | Half the cores |
 | Gemma: the voice button (`voiceThreads`) | The fast cores only (at least 70% of the fastest core's speed): 8 on the S25 Ultra, 6 of 10 on the S24 |
-| Speaker labels | min(4, allowed cores) |
+| Speaker labels | min(4, allowed cores); on the NPU (0.9.41) the voiceprints don't need them, the segmentation still does |
 | Voiceprints | 2 |
 | The streaming recognizer | 1 |
 
@@ -171,6 +173,51 @@ runs only on Linux, are built in Docker by `../android/npu/build-kit.sh`
 into `~/.cache/npu-kit`. These are the NPU-side libraries, an interface
 stub and the SDK headers. Gradle builds the rest, and a release won't
 build without the kit.
+
+**The speakers' voiceprints on the NPU (0.9.41).** Diarization makes a
+voiceprint for each speaker in each 10-second window, one second apart:
+~600 for a 5½-minute call, ~200 ms each on four CPU cores. On the NPU each
+takes 7 ms, with the same voiceprint (cosine 0.9998). This goes through
+Qualcomm's QNN runtime directly (`qnn_voice.cpp`), not ggml:
+
+- **The model, prepared ahead of time per chip** by Qualcomm's desktop
+  tools (QAIRT 2.42, Linux only, in Docker: `../android/npu/build-speakers.sh`),
+  so the phone needs no compiler (84 MB). A phone can only prepare for its
+  own chip. One shape only: 1000 frames, 10 seconds. Shorter speech is
+  repeated to fill them, which keeps its voiceprint within 1–2% from 1.5 s
+  of speech. The NPU's whole memory is asked for (`vtcm_mb` 0): without it,
+  11 ms instead of 7.
+- **sherpa-onnx hands them over.** Its diarization is unchanged, except for
+  a hook that sends each voiceprint's features to the NPU
+  (`SherpaOnnxSetSpeakerEmbeddingHook`, set only during
+  `Diarizer.nativeDiarizeOnNpu`). More than 10 seconds, or a failed run,
+  goes to the CPU as before.
+- **Delivered per chip by Google Play.** A Play module per chip
+  (`:speakers_sm8650/8750/8850`, configured in the root `build.gradle.kts`)
+  holds that chip's QNN runtime and model. It's installed with the app only
+  on phones with that chip (`app/device_targeting_config.xml`, by
+  `Build.SOC_MODEL`). That's 18.8 MB more for them (78.6 MB in all for an
+  S25), and nothing for others, whose download is 0.5 MB smaller since the
+  patched C API is smaller than the AAR's. Its native libraries land in
+  the app's own folder, where `ADSP_LIBRARY_PATH` points. Downloading
+  Qualcomm's files from elsewhere isn't allowed: Play allows native code
+  only from Play, and Qualcomm's license allows it only inside the app.
+- **On the S25 Ultra** (5.11.2026), three of its recent calls, sherpa's own
+  library against the NPU:
+
+  | Call | Same speaker | Speakers step, CPU → NPU |
+  |---|---|---|
+  | 1:20 | 100% of the time | 20.9 s → 6.4 s |
+  | 5:32 | 99.4% | 106.9 s → 24.1 s |
+  | 1:16 | 100% | 21.8 s → 6.5 s |
+
+  The rest is sherpa's segmentation, still on the CPU.
+- **If it fails.** As the other engines (`Npu.Engine.SPEAKERS`): if QNN
+  doesn't open, the reason goes to the trail and the CPU is used from then
+  on, in this version. If the app dies during it, the call is done again
+  on the CPU. No module (another chip, an APK from elsewhere): the CPU,
+  silently. The 8 Gen 3's model runs on the S25 as well (8 ms); the 8 Elite
+  Gen 5's is refused there cleanly, and is untried on its chip.
 
 ## 3. The runtime: services, jobs, receivers
 
@@ -250,7 +297,7 @@ flowchart TD
 | Live, during the call (Samsung) | `LiveSession` | FFmpeg's AAC decoder reads the growing file. Whisper every ~60 s, cut at the quietest 100 ms | Looks every 3 s, then 15 s. After hang-up, waits for the file to settle (5 s, up to 60 s) and for MediaStore |
 | How much | `Settings.callMinutes`, `Pipeline.cutPoint`, `CutCalls` | The first 5 minutes by default, cut at a pause. The rest on request, or while charging (`WholeCallsJob`) | Offered for 48 h |
 | Speech to text | `Pipeline.run`, `WhisperLib` | ivrit.ai Whisper, Hebrew, greedy, token timestamps, entropy threshold 2.4 | 300 s pieces |
-| Speakers | `Diarization`, `Speakers.assignSpeakers` | pyannote segmentation 3.0 + ERes2Net embeddings, always 2 clusters. Runs after Whisper, not alongside | Turns of at least 3 words / 1.5 s |
+| Speakers | `Diarization`, `Speakers.assignSpeakers` | pyannote segmentation 3.0 + ERes2Net embeddings, always 2 clusters; the embeddings on the NPU where it can (0.9.41, §2). Runs after Whisper, not alongside | Turns of at least 3 words / 1.5 s |
 | The owner's voice | `MyVoice.label` | ERes2Net voiceprint against `files/voice.json` | Similarity ≥ 0.35, margin ≥ 0.10; up to 90 s per speaker |
 | Summary | `Summarizer`, §6 | Gemma 4 E4B | 8192 context |
 | Misheard words | `Misheard`, `Words` | Words seen fewer than 20 times are suspects; candidates are one-letter edits and the model's spelling, scored by P("כן") | Fix at ≥ 70 and 5 above the original; leave out under 50 |

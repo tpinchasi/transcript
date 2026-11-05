@@ -92,6 +92,18 @@ object Diarizer {
         pcmPath: String, segmentation: String, embedding: String,
         numSpeakers: Int, threshold: Float, threads: Int,
     ): FloatArray?
+
+    /** As [nativeDiarize] with the voiceprints on the NPU (Qualcomm's QNN
+     *  libraries in `libDir`, the model for this chip at `model` in
+     *  `assets`): the turns, then how many voiceprints were made on the NPU
+     *  and on the CPU. Empty if the NPU couldn't be used ([nativeNpuWhy]). */
+    @JvmStatic external fun nativeDiarizeOnNpu(
+        pcmPath: String, segmentation: String, embedding: String,
+        numSpeakers: Int, threshold: Float, threads: Int,
+        libDir: String, assets: android.content.res.AssetManager, model: String,
+    ): FloatArray?
+
+    @JvmStatic external fun nativeNpuWhy(): String
 }
 
 /** sherpa-onnx speaker embeddings — voiceprints (diarize_jni.cpp). */

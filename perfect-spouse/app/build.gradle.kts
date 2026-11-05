@@ -13,10 +13,15 @@ plugins {
 // both apps; the diarization models go into this app's assets (gitignored).
 val engineDir = rootProject.projectDir.resolve("../android/app").normalize()
 // The NPU kit (../android/npu/build-kit.sh): with it, whisper.cpp's and
-// llama.cpp's Snapdragon NPU backends are built in (Npu.kt); without it, a
-// release isn't built, so one never goes out without them by mistake.
+// llama.cpp's Snapdragon NPU backends are built in (Npu.kt), and the
+// speakers' voiceprints go to the NPU (Diarization.kt: sherpa-onnx's C API
+// patched for it here, Qualcomm's runtime in a module per chip, ../speakers);
+// without it, a release isn't built, so one never goes out without them by
+// mistake.
 val npuKit = (findProperty("npuKit") as String?)?.let(::File) ?: File(System.getProperty("user.home"), ".cache/npu-kit")
 val npuLibs = npuKit.resolve("whisper/jniLibs")
+// As the engine's CMakeLists.txt decides (NPU_SPEAKERS).
+val speakersLibs = npuKit.resolve("speakers/sherpa/jniLibs").takeIf { npuLibs.isDirectory && it.isDirectory }
 val sherpaVersion = "1.13.8"
 val sherpaReleases = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 val sherpaAar = engineDir.resolve("libs/sherpa-onnx-$sherpaVersion.aar")
@@ -100,7 +105,7 @@ tasks.named("preBuild") { dependsOn(fetchNativeDeps, prepareBundledModel, buildW
 // A release has the NPU's backends (npuKit above).
 val checkNpuKit by tasks.registering {
     doLast {
-        check(npuLibs.isDirectory && npuKit.resolve("llama/jniLibs").isDirectory) {
+        check(npuLibs.isDirectory && npuKit.resolve("llama/jniLibs").isDirectory && speakersLibs != null) {
             "No NPU kit at $npuKit: run ../android/npu/build-kit.sh (or -PnpuKit=…)"
         }
     }
@@ -116,8 +121,8 @@ android {
         applicationId = "io.github.tpinchasi.perfectspouse"
         minSdk = 29
         targetSdk = 36
-        versionCode = 49
-        versionName = "0.9.40"
+        versionCode = 50
+        versionName = "0.9.41"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             // 16 KB pages (Android 15+ devices may use them; Google Play asks for it).
@@ -128,6 +133,16 @@ android {
         }
     }
     if (npuLibs.isDirectory) sourceSets["main"].jniLibs.srcDir(npuLibs)
+    speakersLibs?.let { sourceSets["main"].jniLibs.srcDir(it) }
+    dynamicFeatures += setOf(":speakers_sm8650", ":speakers_sm8750", ":speakers_sm8850")
+    // Google Play's device groups, one per chip: each chip's speakers' module goes only to it.
+    bundle {
+        deviceTargetingConfig = file("device_targeting_config.xml")
+        deviceGroup {
+            enableSplit = true
+            defaultGroup = "other"
+        }
+    }
 
     // Google Play's upload key, if set up (PLAY.md): perfectSpouseUpload* in
     // ~/.gradle/gradle.properties, never in the repo.
@@ -189,7 +204,9 @@ android {
             // library folder, so the libraries must be extracted on install.
             useLegacyPackaging = true
             pickFirsts += "**/libc++_shared.so"
-            pickFirsts += listOf("**/libsherpa-onnx-c-api.so", "**/libonnxruntime.so")
+            pickFirsts += "**/libonnxruntime.so"
+            // The .aar's C API library, unless the patched one is used in its place.
+            if (speakersLibs == null) pickFirsts += "**/libsherpa-onnx-c-api.so" else excludes += "**/libsherpa-onnx-c-api.so"
         }
     }
     sourceSets["full"].assets.srcDir(bundledModelDir)

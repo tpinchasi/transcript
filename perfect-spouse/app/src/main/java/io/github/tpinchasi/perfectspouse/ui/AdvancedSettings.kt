@@ -81,7 +81,7 @@ fun AdvancedSection() {
     }
 }
 
-/** One state for both engines: a problem with either shows. */
+/** One state for all its engines: a problem with any shows. */
 private fun npuState(context: android.content.Context): Npu.State {
     val states = Npu.Engine.entries.map { Npu.state(context, it) }
     return listOf(Npu.State.OFF, Npu.State.UNSUPPORTED, Npu.State.FAILED, Npu.State.REFUSED).firstOrNull { it in states } ?: Npu.State.ON

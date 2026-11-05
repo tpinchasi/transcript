@@ -116,7 +116,24 @@ set_target_properties(sherpa_c_api PROPERTIES
 
 add_library(whisperjni SHARED whisper_jni.cpp diarize_jni.cpp)
 target_compile_features(whisperjni PRIVATE cxx_std_17)
-target_link_libraries(whisperjni PRIVATE whisper ggml aac_growing sherpa_c_api
+target_link_libraries(whisperjni PRIVATE whisper ggml aac_growing
     ${FFMPEG_PREFIX}/lib/libavcodec.a ${FFMPEG_PREFIX}/lib/libavutil.a m android log)
 # Keep FFmpeg's symbols private to this library.
 target_link_options(whisperjni PRIVATE -Wl,--exclude-libs,ALL)
+
+# With the NPU kit's speakers part (../../../../npu/build-speakers.sh): the
+# speakers' voiceprints on the Snapdragon NPU (qnn_voice.cpp, through
+# Qualcomm's QNN runtime), handed over by sherpa-onnx's C API patched for it
+# (libsherpa-onnx-c-api-npu.so, in place of the .aar's, which then goes
+# unused). The app packages it and, per chip, the runtime and the model.
+set(SPEAKERS_KIT "${NPU_KIT}/speakers")
+if (NPU_KIT AND EXISTS "${SPEAKERS_KIT}/sherpa/jniLibs/${ANDROID_ABI}/libsherpa-onnx-c-api-npu.so")
+    message(STATUS "whisperjni: with the speakers' voiceprints on the NPU (${SPEAKERS_KIT})")
+    set_target_properties(sherpa_c_api PROPERTIES
+        IMPORTED_LOCATION ${SPEAKERS_KIT}/sherpa/jniLibs/${ANDROID_ABI}/libsherpa-onnx-c-api-npu.so
+        INTERFACE_INCLUDE_DIRECTORIES ${SPEAKERS_KIT}/sherpa/include)
+    target_sources(whisperjni PRIVATE qnn_voice.cpp)
+    target_include_directories(whisperjni PRIVATE ${SPEAKERS_KIT}/include/QNN)
+    target_compile_definitions(whisperjni PRIVATE NPU_SPEAKERS=1)
+endif()
+target_link_libraries(whisperjni PRIVATE sherpa_c_api)

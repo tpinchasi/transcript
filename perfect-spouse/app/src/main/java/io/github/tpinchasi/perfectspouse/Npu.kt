@@ -4,8 +4,9 @@ import android.content.Context
 import android.os.Build
 
 /**
- * The Snapdragon NPU (Hexagon): Gemma (SummaryModel, ImageReader) and
- * Whisper's encoder (Models.openWhisper) run on it where they can. On the S25
+ * The Snapdragon NPU (Hexagon): Gemma (SummaryModel, ImageReader),
+ * Whisper's encoder (Models.openWhisper) and the speakers' voiceprints
+ * (Diarization) run on it where they can. On the S25
  * Ultra (4.11.2026, ARCHITECTURE.md §2): Gemma reads a prompt 13–20x faster
  * (a yes/no check 0.3s instead of 2.2s, a picture 24s instead of 101s),
  * writes as fast, with the same answers; a call is transcribed 3x faster
@@ -22,7 +23,7 @@ import android.os.Build
  * Turning the setting off and on clears it; so does a new version.
  */
 object Npu {
-    enum class Engine(val key: String) { GEMMA("gemma"), WHISPER("whisper") }
+    enum class Engine(val key: String) { GEMMA("gemma"), WHISPER("whisper"), SPEAKERS("speakers") }
 
     enum class State {
         /** It's used. */

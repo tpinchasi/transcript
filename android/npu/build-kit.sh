@@ -10,7 +10,8 @@
 #   <engine>/sdk  the SDK headers the phone-side code is built with, the
 #       interface stub the SDK's IDL compiler makes, and a hexagon_fun.cmake
 #       standing in for the SDK's, so Gradle builds the rest on a Mac.
-# Nothing of the SDK goes into the repository.
+# Nothing of the SDK goes into the repository. Then build-speakers.sh: the
+# speakers' part, from Qualcomm's QNN runtime instead.
 set -euo pipefail
 LLAMA_TAG=b11800
 WHISPER_COMMIT=4da27c41cebadb3cbbcd2563e9c7cbc8d84bdcad
@@ -83,3 +84,6 @@ echo '{}' > "$KIT/$e/sdk/hexagon_sdk.json"
 done
 echo "$LLAMA_TAG $WHISPER_COMMIT" > "$KIT/VERSION"
 ls -la "$KIT"/*/jniLibs/arm64-v8a/
+
+# The speakers' voiceprints on the NPU (Perfect Spouse): Qualcomm's QNN runtime.
+NPU_KIT=$KIT "$HERE/build-speakers.sh"

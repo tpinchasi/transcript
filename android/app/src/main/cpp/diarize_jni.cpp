@@ -6,32 +6,40 @@
 // than Android lets an app's Java heap grow. Here the audio is read from the
 // 16kHz 16-bit PCM file the call was decoded into (PcmFile.kt) into native
 // memory, which isn't capped that way.
+//
+// With the NPU kit's speakers part (NPU_SPEAKERS, CMakeLists.txt), the
+// voiceprints diarization makes can go to the Snapdragon NPU
+// (nativeDiarizeOnNpu): on the S25 Ultra 7 ms each instead of ~200 ms on
+// four CPU cores, the same voiceprints (5.11.2026).
 
 #include <jni.h>
+#include <android/asset_manager_jni.h>
 #include <android/log.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "sherpa-onnx/c-api/c-api.h"
+#ifdef NPU_SPEAKERS
+#include "qnn_voice.h"
+#endif
 
 #define LOG_TAG "diarizejni"
 
-extern "C" {
-
-// Returns [start, end, speaker] (seconds, seconds, speaker index) per turn,
-// in order; null on failure.
-JNIEXPORT jfloatArray JNICALL
-Java_io_github_tpinchasi_calltranscripts_Diarizer_nativeDiarize(
-        JNIEnv *env, jclass, jstring jpcm, jstring jsegmentation, jstring jembedding,
-        jint num_speakers, jfloat threshold, jint threads) {
+// [start, end, speaker] (seconds, seconds, speaker index) per turn, in order,
+// into `out`; false on failure.
+static bool diarize(JNIEnv *env, jstring jpcm, jstring jsegmentation, jstring jembedding,
+                    jint num_speakers, jfloat threshold, jint threads, std::vector<float> *out) {
     const char *pcm_path = env->GetStringUTFChars(jpcm, nullptr);
     FILE *f = fopen(pcm_path, "rb");
     env->ReleaseStringUTFChars(jpcm, pcm_path);
-    if (!f) return nullptr;
+    if (!f) return false;
     fseeko(f, 0, SEEK_END);
     const int64_t n = ftello(f) / 2;
     fseeko(f, 0, SEEK_SET);
@@ -73,30 +81,118 @@ Java_io_github_tpinchasi_calltranscripts_Diarizer_nativeDiarize(
     env->ReleaseStringUTFChars(jembedding, embedding);
     if (!sd) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "couldn't load the diarization models");
-        return nullptr;
+        return false;
     }
 
     const SherpaOnnxOfflineSpeakerDiarizationResult *r =
             SherpaOnnxOfflineSpeakerDiarizationProcess(sd, samples.data(), int32_t(samples.size()));
-    jfloatArray result = nullptr;
+    const bool ok = r != nullptr;
     if (r) {
         const int32_t count = SherpaOnnxOfflineSpeakerDiarizationResultGetNumSegments(r);
         const SherpaOnnxOfflineSpeakerDiarizationSegment *segs =
                 SherpaOnnxOfflineSpeakerDiarizationResultSortByStartTime(r);
-        std::vector<float> out;
-        out.reserve(size_t(count) * 3);
+        out->reserve(size_t(count) * 3 + 2);
         for (int32_t i = 0; i < count; ++i) {
-            out.push_back(segs[i].start);
-            out.push_back(segs[i].end);
-            out.push_back(float(segs[i].speaker));
+            out->push_back(segs[i].start);
+            out->push_back(segs[i].end);
+            out->push_back(float(segs[i].speaker));
         }
         if (segs) SherpaOnnxOfflineSpeakerDiarizationDestroySegment(segs);
         SherpaOnnxOfflineSpeakerDiarizationDestroyResult(r);
-        result = env->NewFloatArray(jsize(out.size()));
-        if (result && !out.empty()) env->SetFloatArrayRegion(result, 0, jsize(out.size()), out.data());
     }
     SherpaOnnxDestroyOfflineSpeakerDiarization(sd);
-    return result;
+    return ok;
+}
+
+static jfloatArray toJava(JNIEnv *env, const std::vector<float> &v) {
+    jfloatArray a = env->NewFloatArray(jsize(v.size()));
+    if (a && !v.empty()) env->SetFloatArrayRegion(a, 0, jsize(v.size()), v.data());
+    return a;
+}
+
+// Why nativeDiarizeOnNpu last couldn't use the NPU.
+static std::string npu_why;
+
+#ifdef NPU_SPEAKERS
+static std::atomic<int> on_npu{0}, on_cpu{0};
+
+// sherpa's hook (sherpa-embedding-hook.patch): a voiceprint on the NPU, or
+// on the CPU as before if it can't be (more than the model's 10 seconds).
+static int32_t voiceprint_on_npu(const float *features, int32_t frames, int32_t feat_dim,
+                                 float *embedding, int32_t dim, void *arg) {
+    auto *npu = static_cast<qnn_voice::Npu *>(arg);
+    if (feat_dim == 80 && dim == qnn_voice::dim(npu) && qnn_voice::embed(npu, features, frames, embedding)) {
+        ++on_npu;
+        return 1;
+    }
+    ++on_cpu;
+    return 0;
+}
+#endif
+
+extern "C" {
+
+// Returns [start, end, speaker] (seconds, seconds, speaker index) per turn,
+// in order; null on failure.
+JNIEXPORT jfloatArray JNICALL
+Java_io_github_tpinchasi_calltranscripts_Diarizer_nativeDiarize(
+        JNIEnv *env, jclass, jstring jpcm, jstring jsegmentation, jstring jembedding,
+        jint num_speakers, jfloat threshold, jint threads) {
+    std::vector<float> out;
+    return diarize(env, jpcm, jsegmentation, jembedding, num_speakers, threshold, threads, &out) ? toJava(env, out) : nullptr;
+}
+
+// As nativeDiarize, with the voiceprints on the NPU: Qualcomm's QNN libraries
+// in lib_dir (where the app's native libraries are), the voiceprint model
+// prepared for this phone's chip in the app's assets at `model`. The turns,
+// then how many voiceprints were made on the NPU and on the CPU. Null on
+// failure, as nativeDiarize; empty if the NPU couldn't be used (nothing was
+// done; nativeNpuWhy says why).
+JNIEXPORT jfloatArray JNICALL
+Java_io_github_tpinchasi_calltranscripts_Diarizer_nativeDiarizeOnNpu(
+        JNIEnv *env, jclass, jstring jpcm, jstring jsegmentation, jstring jembedding,
+        jint num_speakers, jfloat threshold, jint threads, jstring jlib_dir, jobject jassets, jstring jmodel) {
+#ifdef NPU_SPEAKERS
+    const char *d = env->GetStringUTFChars(jlib_dir, nullptr);
+    const std::string lib_dir = d;
+    env->ReleaseStringUTFChars(jlib_dir, d);
+    // Where the NPU finds its side of Qualcomm's runtime (as nativeLoadNpu).
+    setenv("ADSP_LIBRARY_PATH", lib_dir.c_str(), 0);
+    std::vector<char> model;
+    const char *m = env->GetStringUTFChars(jmodel, nullptr);
+    if (AAsset *a = AAssetManager_open(AAssetManager_fromJava(env, jassets), m, AASSET_MODE_BUFFER)) {
+        model.resize(size_t(AAsset_getLength64(a)));
+        if (AAsset_read(a, model.data(), model.size()) != int(model.size())) model.clear();
+        AAsset_close(a);
+    }
+    env->ReleaseStringUTFChars(jmodel, m);
+    if (model.empty()) {
+        npu_why = "no voiceprint model for this chip";
+        return env->NewFloatArray(0);
+    }
+    qnn_voice::Npu *npu = qnn_voice::open(lib_dir, model.data(), model.size(), &npu_why);
+    if (!npu) return env->NewFloatArray(0);
+    on_npu = 0;
+    on_cpu = 0;
+    SherpaOnnxSetSpeakerEmbeddingHook(voiceprint_on_npu, npu);
+    std::vector<float> out;
+    const bool ok = diarize(env, jpcm, jsegmentation, jembedding, num_speakers, threshold, threads, &out);
+    SherpaOnnxSetSpeakerEmbeddingHook(nullptr, nullptr);
+    qnn_voice::close(npu);
+    if (!ok) return nullptr;
+    out.push_back(float(on_npu.load()));
+    out.push_back(float(on_cpu.load()));
+    return toJava(env, out);
+#else
+    npu_why = "not built with the NPU kit's speakers part";
+    return env->NewFloatArray(0);
+#endif
+}
+
+// Why nativeDiarizeOnNpu couldn't use the NPU.
+JNIEXPORT jstring JNICALL
+Java_io_github_tpinchasi_calltranscripts_Diarizer_nativeNpuWhy(JNIEnv *env, jclass) {
+    return env->NewStringUTF(npu_why.c_str());
 }
 
 // A voiceprint of the speech in `ranges` ([start, end] pairs, in seconds)

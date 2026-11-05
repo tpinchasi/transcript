@@ -1,0 +1,137 @@
+diff --git a/sherpa-onnx/c-api/CMakeLists.txt b/sherpa-onnx/c-api/CMakeLists.txt
+index cbb81df..ba95345 100644
+--- a/sherpa-onnx/c-api/CMakeLists.txt
++++ b/sherpa-onnx/c-api/CMakeLists.txt
+@@ -1,5 +1,6 @@
+ include_directories(${PROJECT_SOURCE_DIR})
+ add_library(sherpa-onnx-c-api c-api.cc)
++set_target_properties(sherpa-onnx-c-api PROPERTIES OUTPUT_NAME sherpa-onnx-c-api-npu)
+ target_link_libraries(sherpa-onnx-c-api sherpa-onnx-core)
+ target_include_directories(sherpa-onnx-c-api PUBLIC ${PROJECT_SOURCE_DIR})
+ 
+diff --git a/sherpa-onnx/c-api/c-api.cc b/sherpa-onnx/c-api/c-api.cc
+index 8ab11a1..0e9aa95 100644
+--- a/sherpa-onnx/c-api/c-api.cc
++++ b/sherpa-onnx/c-api/c-api.cc
+@@ -2276,6 +2276,11 @@ int32_t SherpaOnnxSpeakerEmbeddingExtractorDim(
+   return p->impl->Dim();
+ }
+ 
++void SherpaOnnxSetSpeakerEmbeddingHook(SherpaOnnxSpeakerEmbeddingHook hook,
++                                       void *arg) {
++  sherpa_onnx::SetSpeakerEmbeddingHook(hook, arg);
++}
++
+ const SherpaOnnxOnlineStream *SherpaOnnxSpeakerEmbeddingExtractorCreateStream(
+     const SherpaOnnxSpeakerEmbeddingExtractor *p) {
+   SherpaOnnxOnlineStream *stream =
+diff --git a/sherpa-onnx/c-api/c-api.h b/sherpa-onnx/c-api/c-api.h
+index 5fe0813..3732e1c 100644
+--- a/sherpa-onnx/c-api/c-api.h
++++ b/sherpa-onnx/c-api/c-api.h
+@@ -3139,6 +3139,21 @@ SHERPA_ONNX_API void SherpaOnnxDestroySpeakerEmbeddingExtractor(
+ SHERPA_ONNX_API int32_t SherpaOnnxSpeakerEmbeddingExtractorDim(
+     const SherpaOnnxSpeakerEmbeddingExtractor *p);
+ 
++/**
++ * Perfect Spouse: speaker embeddings computed elsewhere (on an NPU), for
++ * extractors and speaker diarization alike. `hook` gets the features the
++ * model would (num_frames x feat_dim, normalized), fills `embedding` (dim
++ * floats) and returns 1, or returns 0 to have the model run as usual.
++ * NULL removes it.
++ */
++typedef int32_t (*SherpaOnnxSpeakerEmbeddingHook)(const float *features,
++                                                  int32_t num_frames,
++                                                  int32_t feat_dim,
++                                                  float *embedding, int32_t dim,
++                                                  void *arg);
++SHERPA_ONNX_API void SherpaOnnxSetSpeakerEmbeddingHook(
++    SherpaOnnxSpeakerEmbeddingHook hook, void *arg);
++
+ /**
+  * @brief Create a streaming feature buffer for embedding extraction.
+  *
+diff --git a/sherpa-onnx/csrc/speaker-embedding-extractor-general-impl.h b/sherpa-onnx/csrc/speaker-embedding-extractor-general-impl.h
+index 19a8321..2ec0d9f 100644
+--- a/sherpa-onnx/csrc/speaker-embedding-extractor-general-impl.h
++++ b/sherpa-onnx/csrc/speaker-embedding-extractor-general-impl.h
+@@ -13,6 +13,7 @@
+ #include "sherpa-onnx/csrc/speaker-embedding-extractor-impl.h"
+ #include "sherpa-onnx/csrc/macros.h"
+ #include "sherpa-onnx/csrc/speaker-embedding-extractor-model.h"
++#include "sherpa-onnx/csrc/speaker-embedding-extractor.h"
+ 
+ namespace sherpa_onnx {
+ 
+@@ -81,6 +82,15 @@ class SpeakerEmbeddingExtractorGeneralImpl
+       }
+     }
+ 
++    void *hook_arg = nullptr;
++    if (SpeakerEmbeddingHook hook = GetSpeakerEmbeddingHook(&hook_arg)) {
++      std::vector<float> ans(Dim());
++      if (hook(features.data(), num_frames, feat_dim, ans.data(), Dim(),
++               hook_arg)) {
++        return ans;
++      }
++    }
++
+     auto memory_info =
+         Ort::MemoryInfo::CreateCpu(OrtDeviceAllocator, OrtMemTypeDefault);
+ 
+diff --git a/sherpa-onnx/csrc/speaker-embedding-extractor.cc b/sherpa-onnx/csrc/speaker-embedding-extractor.cc
+index 237678b..96597e0 100644
+--- a/sherpa-onnx/csrc/speaker-embedding-extractor.cc
++++ b/sherpa-onnx/csrc/speaker-embedding-extractor.cc
+@@ -5,6 +5,7 @@
+ #include "sherpa-onnx/csrc/speaker-embedding-extractor.h"
+ 
+ #include <memory>
++#include <mutex>
+ #include <string>
+ #include <vector>
+ 
+@@ -87,6 +88,22 @@ std::vector<float> SpeakerEmbeddingExtractor::Compute(OnlineStream *s) const {
+   return impl_->Compute(s);
+ }
+ 
++static std::mutex hook_mutex;
++static SpeakerEmbeddingHook hook_fn = nullptr;
++static void *hook_arg = nullptr;
++
++void SetSpeakerEmbeddingHook(SpeakerEmbeddingHook hook, void *arg) {
++  std::lock_guard<std::mutex> lock(hook_mutex);
++  hook_fn = hook;
++  hook_arg = arg;
++}
++
++SpeakerEmbeddingHook GetSpeakerEmbeddingHook(void **arg) {
++  std::lock_guard<std::mutex> lock(hook_mutex);
++  *arg = hook_arg;
++  return hook_fn;
++}
++
+ #if __ANDROID_API__ >= 9
+ template SpeakerEmbeddingExtractor::SpeakerEmbeddingExtractor(
+     AAssetManager *mgr, const SpeakerEmbeddingExtractorConfig &config);
+diff --git a/sherpa-onnx/csrc/speaker-embedding-extractor.h b/sherpa-onnx/csrc/speaker-embedding-extractor.h
+index 068e6b8..31a6a50 100644
+--- a/sherpa-onnx/csrc/speaker-embedding-extractor.h
++++ b/sherpa-onnx/csrc/speaker-embedding-extractor.h
+@@ -35,6 +35,16 @@ struct SpeakerEmbeddingExtractorConfig {
+ 
+ class SpeakerEmbeddingExtractorImpl;
+ 
++// Perfect Spouse: speaker embeddings computed elsewhere (on an NPU). Given the
++// features the model would get (num_frames x feat_dim, after any
++// normalization), fills `embedding` (dim floats) and returns 1, or returns 0
++// to have the model run as usual.
++using SpeakerEmbeddingHook = int32_t (*)(const float *features, int32_t num_frames, int32_t feat_dim,
++                                         float *embedding, int32_t dim, void *arg);
++void SetSpeakerEmbeddingHook(SpeakerEmbeddingHook hook, void *arg);
++// The hook and its arg, or nullptr.
++SpeakerEmbeddingHook GetSpeakerEmbeddingHook(void **arg);
++
+ class SpeakerEmbeddingExtractor {
+  public:
+   explicit SpeakerEmbeddingExtractor(
