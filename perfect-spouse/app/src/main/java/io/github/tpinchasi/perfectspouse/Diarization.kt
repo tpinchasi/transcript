@@ -63,12 +63,15 @@ object Diarization {
         if (numSpeakers <= 0) return diarize(-1, AUTO_THRESHOLD)
         val fine = diarize(-1, SPLIT)
         val t = SystemClock.elapsedRealtime()
-        val joined = join(fine, numSpeakers) { Voice.nativeEmbedding(pcm.file.path, embedding.path, it, threads) }
+        var where = "the CPU"
+        val joined = joinAll(fine, numSpeakers) { groups ->
+            voiceprints(context, pcm, embedding, groups, threads).also { where = it.second }.first
+        }
         if (joined != null) {
             Trail.note(
                 context,
                 "speakers: ${fine.map { it.speaker }.distinct().size} groups, ${joined.map { it.speaker }.distinct().size} " +
-                    "speaker(s) by their voiceprints in ${(SystemClock.elapsedRealtime() - t) / 1000}s",
+                    "speaker(s) by their voiceprints on $where in ${"%.1f".format((SystemClock.elapsedRealtime() - t) / 1000.0)}s",
             )
             return joined
         }
@@ -81,9 +84,13 @@ object Diarization {
      * voiceprints (see SPLIT); null if no group has enough speech for one.
      * `voiceprint` makes one from [start, end] pairs, in seconds.
      */
-    internal fun join(turns: List<Turn>, most: Int, voiceprint: (FloatArray) -> FloatArray?): List<Turn>? {
+    internal fun join(turns: List<Turn>, most: Int, voiceprint: (FloatArray) -> FloatArray?): List<Turn>? =
+        joinAll(turns, most) { all -> all.map(voiceprint) }
+
+    /** As [join], with every group's voiceprint made at once (`voiceprints`: one per group's ranges, in order). */
+    internal fun joinAll(turns: List<Turn>, most: Int, voiceprints: (List<FloatArray>) -> List<FloatArray?>): List<Turn>? {
         class Group(val ids: MutableSet<Int>, var seconds: Double, var voice: FloatArray)
-        val groups = turns.groupBy { it.speaker }.mapNotNull { (id, own) ->
+        val wanted = turns.groupBy { it.speaker }.mapNotNull { (id, own) ->
             val ranges = mutableListOf<Float>()
             var used = 0.0
             for (t in own.filter { it.end - it.start >= 1.0 }.sortedByDescending { it.end - it.start }) {
@@ -92,9 +99,12 @@ object Diarization {
                 ranges += (t.end - 0.15).toFloat()
                 used += t.end - t.start - 0.3
             }
-            if (used < MIN_VOICE_SECONDS) return@mapNotNull null
-            val voice = voiceprint(ranges.toFloatArray())?.let(::normalize) ?: return@mapNotNull null
-            Group(mutableSetOf(id), own.sumOf { it.end - it.start }, voice)
+            if (used < MIN_VOICE_SECONDS) null else Triple(id, own.sumOf { it.end - it.start }, ranges.toFloatArray())
+        }
+        if (wanted.isEmpty()) return null
+        val voices = voiceprints(wanted.map { it.third })
+        val groups = wanted.zip(voices).mapNotNull { (w, v) ->
+            v?.takeIf { x -> x.none { it.isNaN() } }?.let { Group(mutableSetOf(w.first), w.second, normalize(it)) }
         }.toMutableList()
         if (groups.isEmpty()) return null
         while (groups.size > 1) {
@@ -122,6 +132,28 @@ object Diarization {
     private fun normalize(v: FloatArray): FloatArray {
         val n = sqrt(v.sumOf { it.toDouble() * it }).toFloat().takeIf { it > 0 } ?: return v
         return FloatArray(v.size) { v[it] / n }
+    }
+
+    /**
+     * Every group's voiceprint (Voice.nativeEmbeddings), the model loaded
+     * once: on the NPU where the speakers' voiceprints go there (onNpu), in
+     * pieces of its 10 seconds averaged (on 16 calls on the Mac, the same
+     * speakers as one voiceprint each, 6.11.2026); else on the CPU. And where.
+     */
+    private fun voiceprints(context: Context, pcm: PcmFile, embedding: File, groups: List<FloatArray>, threads: Int): Pair<List<FloatArray?>, String> {
+        val model = Npu.chip()?.let(::npuModel)?.takeIf { context.assets.list("speakers")?.contains(it) == true }
+        val onNpu = model != null && Npu.forLoad(context, Npu.Engine.SPEAKERS)
+        val r = (if (onNpu) Npu.computing(context, Npu.Engine.SPEAKERS, true) {
+            Voice.nativeEmbeddings(
+                pcm.file.path, embedding.path, groups.toTypedArray(), threads,
+                context.applicationInfo.nativeLibraryDir, context.assets, "speakers/$model",
+            )
+        } else null) ?: Voice.nativeEmbeddings(pcm.file.path, embedding.path, groups.toTypedArray(), threads, null, null, null)
+            ?: return groups.map { null } to "the CPU"
+        val dim = (r.size - 1) / groups.size.coerceAtLeast(1)
+        val npu = r.last() == 1f
+        return groups.indices.map { i -> r.copyOfRange(i * dim, (i + 1) * dim).takeIf { v -> v.none { it.isNaN() } } } to
+            if (npu) "the NPU" else "the CPU"
     }
 
     /** The turns, with the voiceprints on the NPU; null to do it all on the CPU. */

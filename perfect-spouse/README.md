@@ -1585,6 +1585,14 @@ and to one only if they're alike. Groups too short for a voiceprint
 were right stay the same (97–100% of the time), and those two come out
 83/60 s and 26/38 s. A few seconds more on the CPU for each call.
 
+Since 0.9.46 the groups' voiceprints are made on the NPU too, where the
+speakers' are, all of a call's at once with the model loaded once: each
+group's speech in equal pieces of at most the NPU model's 10 seconds,
+their voiceprints averaged. On the same 16 calls on the Mac: the same
+speakers as one voiceprint each, 100% of every call. On the CPU those
+extra seconds were about 7% of the speakers step on the Mac (0.7–6 s a
+call), more on the phone, where the rest is on the NPU.
+
 ## The speakers on the NPU (0.9.41)
 
 Who said what was the slowest step left: about 100 seconds for a 4:40

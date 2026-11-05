@@ -114,4 +114,12 @@ object Voice {
 
     /** A voiceprint of the speech in `ranges` ([start, end] seconds pairs). */
     @JvmStatic external fun nativeEmbedding(pcmPath: String, model: String, ranges: FloatArray, threads: Int): FloatArray?
+
+    /** Voiceprints of several groups' speech (`groups`: each [start, end] seconds pairs), the model
+     *  loaded once; on the NPU (`npuModel`, as Diarizer.nativeDiarizeOnNpu) in pieces of at most its
+     *  10 seconds, averaged. groups × dim values (NaN: too little speech), then 1 if the NPU was used. */
+    @JvmStatic external fun nativeEmbeddings(
+        pcmPath: String, model: String, groups: Array<FloatArray>, threads: Int,
+        libDir: String?, assets: android.content.res.AssetManager?, npuModel: String?,
+    ): FloatArray?
 }

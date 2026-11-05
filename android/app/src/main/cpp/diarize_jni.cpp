@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -244,6 +245,142 @@ Java_io_github_tpinchasi_calltranscripts_Voice_nativeEmbedding(
     }
     SherpaOnnxDestroySpeakerEmbeddingExtractor(ex);
     return result;
+}
+
+
+// The speech in `ranges` ([start, end] pairs, in seconds) of a PcmFile, put together.
+static std::vector<float> speech(FILE *f, const std::vector<float> &ranges) {
+    std::vector<float> out;
+    std::vector<int16_t> block;
+    for (size_t i = 0; i + 1 < ranges.size(); i += 2) {
+        const int64_t from = int64_t(ranges[i] * 16000), to = int64_t(ranges[i + 1] * 16000);
+        if (to <= from || fseeko(f, from * 2, SEEK_SET) != 0) continue;
+        block.resize(to - from);
+        const size_t got = fread(block.data(), 2, block.size(), f);
+        for (size_t k = 0; k < got; ++k) out.push_back(block[k] / 32768.0f);
+    }
+    return out;
+}
+
+// The voiceprint of `samples` in one stream, unit length, into `out`; false if too little.
+static bool embed_whole(const SherpaOnnxSpeakerEmbeddingExtractor *ex, const float *samples, size_t n, int dim, float *out) {
+    const SherpaOnnxOnlineStream *stream = SherpaOnnxSpeakerEmbeddingExtractorCreateStream(ex);
+    SherpaOnnxOnlineStreamAcceptWaveform(stream, 16000, samples, int32_t(n));
+    SherpaOnnxOnlineStreamInputFinished(stream);
+    bool ok = false;
+    if (SherpaOnnxSpeakerEmbeddingExtractorIsReady(ex, stream)) {
+        const float *v = SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(ex, stream);
+        double norm = 0;
+        for (int d = 0; d < dim; ++d) norm += double(v[d]) * v[d];
+        norm = norm > 0 ? std::sqrt(norm) : 1;
+        for (int d = 0; d < dim; ++d) out[d] = float(v[d] / norm);
+        SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding(v);
+        ok = true;
+    }
+    SherpaOnnxDestroyOnlineStream(stream);
+    return ok;
+}
+
+// The NPU model's one shape is 10 seconds (1000 frames): a piece just under it.
+static constexpr size_t NPU_PIECE = 9 * 16000 + 12800;  // 9.8 s
+
+// Voiceprints of several groups' speech at once (Diarization.join), the
+// model loaded once: `groups`, each [start, end] pairs in seconds. On the
+// NPU (`npu_model` not null, as nativeDiarizeOnNpu), each group's speech
+// in equal pieces of at most the model's 10 seconds, their voiceprints
+// averaged by length (on 16 calls on the Mac, the same speakers as one
+// voiceprint of it all, 6.11.2026); on the CPU, of it all at once. Returns
+// groups × dim values (a group with too little speech: NaN), then 1 if the
+// NPU was used, else 0. Null on failure.
+JNIEXPORT jfloatArray JNICALL
+Java_io_github_tpinchasi_calltranscripts_Voice_nativeEmbeddings(
+        JNIEnv *env, jclass, jstring jpcm, jstring jmodel, jobjectArray jgroups, jint threads,
+        jstring jlib_dir, jobject jassets, jstring jnpu_model) {
+    const char *model = env->GetStringUTFChars(jmodel, nullptr);
+    SherpaOnnxSpeakerEmbeddingExtractorConfig config{};
+    config.model = model;
+    config.num_threads = threads;
+    config.provider = "cpu";
+    const SherpaOnnxSpeakerEmbeddingExtractor *ex = SherpaOnnxCreateSpeakerEmbeddingExtractor(&config);
+    env->ReleaseStringUTFChars(jmodel, model);
+    if (!ex) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "couldn't load the embedding model");
+        return nullptr;
+    }
+    const int dim = SherpaOnnxSpeakerEmbeddingExtractorDim(ex);
+    const char *pcm_path = env->GetStringUTFChars(jpcm, nullptr);
+    FILE *f = fopen(pcm_path, "rb");
+    env->ReleaseStringUTFChars(jpcm, pcm_path);
+    if (!f) {
+        SherpaOnnxDestroySpeakerEmbeddingExtractor(ex);
+        return nullptr;
+    }
+    bool npu_on = false;
+#ifdef NPU_SPEAKERS
+    qnn_voice::Npu *npu = nullptr;
+    if (jnpu_model && jlib_dir && jassets) {
+        const char *d = env->GetStringUTFChars(jlib_dir, nullptr);
+        const std::string lib_dir = d;
+        env->ReleaseStringUTFChars(jlib_dir, d);
+        setenv("ADSP_LIBRARY_PATH", lib_dir.c_str(), 0);
+        std::vector<char> bin;
+        const char *m = env->GetStringUTFChars(jnpu_model, nullptr);
+        if (AAsset *a = AAssetManager_open(AAssetManager_fromJava(env, jassets), m, AASSET_MODE_BUFFER)) {
+            bin.resize(size_t(AAsset_getLength64(a)));
+            if (AAsset_read(a, bin.data(), bin.size()) != int(bin.size())) bin.clear();
+            AAsset_close(a);
+        }
+        env->ReleaseStringUTFChars(jnpu_model, m);
+        if (!bin.empty()) npu = qnn_voice::open(lib_dir, bin.data(), bin.size(), &npu_why);
+        if (npu) {
+            on_npu = 0;
+            on_cpu = 0;
+            SherpaOnnxSetSpeakerEmbeddingHook(voiceprint_on_npu, npu);
+            npu_on = true;
+        }
+    }
+#endif
+    const jsize n = env->GetArrayLength(jgroups);
+    std::vector<float> out(size_t(n) * dim + 1, NAN);
+    std::vector<float> piece(dim);
+    for (jsize g = 0; g < n; ++g) {
+        auto jr = static_cast<jfloatArray>(env->GetObjectArrayElement(jgroups, g));
+        std::vector<float> ranges(env->GetArrayLength(jr));
+        env->GetFloatArrayRegion(jr, 0, jsize(ranges.size()), ranges.data());
+        env->DeleteLocalRef(jr);
+        const std::vector<float> s = speech(f, ranges);
+        float *v = out.data() + size_t(g) * dim;
+        if (!npu_on) {
+            embed_whole(ex, s.data(), s.size(), dim, v);
+            continue;
+        }
+        const size_t pieces = (s.size() + NPU_PIECE - 1) / NPU_PIECE;
+        if (pieces == 0) continue;
+        const size_t per = s.size() / pieces;
+        std::vector<double> sum(dim, 0.0);
+        size_t used = 0;
+        for (size_t p = 0; p < pieces; ++p) {
+            const size_t from = p * per, to = p + 1 == pieces ? s.size() : from + per;
+            if (!embed_whole(ex, s.data() + from, to - from, dim, piece.data())) continue;
+            for (int d = 0; d < dim; ++d) sum[d] += double(to - from) * piece[d];
+            used += to - from;
+        }
+        if (used == 0) continue;
+        double norm = 0;
+        for (int d = 0; d < dim; ++d) norm += sum[d] * sum[d];
+        norm = norm > 0 ? std::sqrt(norm) : 1;
+        for (int d = 0; d < dim; ++d) v[d] = float(sum[d] / norm);
+    }
+    fclose(f);
+#ifdef NPU_SPEAKERS
+    if (npu) {
+        SherpaOnnxSetSpeakerEmbeddingHook(nullptr, nullptr);
+        qnn_voice::close(npu);
+    }
+#endif
+    SherpaOnnxDestroySpeakerEmbeddingExtractor(ex);
+    out.back() = npu_on ? 1.0f : 0.0f;
+    return toJava(env, out);
 }
 
 }  // extern "C"
