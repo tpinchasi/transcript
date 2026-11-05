@@ -69,6 +69,9 @@ class MessageListener : NotificationListenerService() {
         readShowing()
         runCatching { People.pruneHistory(this) }
         WhatsAppLink.start(this)
+        // Android binds it again soon after the app died: what was queued then, queued again.
+        val app = applicationContext
+        Thread { runCatching { TranscribeService.restore(app) } }.start()
     }
 
     private fun readShowing() {

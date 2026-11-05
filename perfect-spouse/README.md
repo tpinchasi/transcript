@@ -2169,7 +2169,9 @@ On the Mac (`OverEagerMacTest`), 79 of 79: 32 call items, 31 group tasks,
 - **Delete apart from done, by a swipe** (see "Screens").
 - **Deadlines in groups:** a group's task for everyone with a day ("כולם:
   להעביר 30 ש״ח לוועד") is the user's too: on בית, and its alarm rings
-  (`Reminders.everyones`).
+  (`Reminders.everyones`). Only until its day is gone (0.9.40): in 0.9.39
+  every group's past ones came up on בית at once, late, and looked like
+  tasks seen to coming back (the user, 5.11.2026).
 - **"לבטל" beside each permission** (Settings → "הרשאות", `ui/Revoke.kt`), as
   easy as granting. Where Android lets an app give one back (recordings,
   calls, SMS: Android 13 and on), it asks, closes the app, and Android
@@ -2196,6 +2198,22 @@ is freed unless 1.5GB would be left (`Pipeline.openWhisper`,
 once. On the CPU, as before. Keeping the speech model loaded instead would
 have saved 10 of 51 seconds on a 4:40 call (its load takes 0.9s; the first
 transcription warms the NPU), so it isn't kept.
+
+## The queue kept through a crash (0.9.40)
+
+What's waiting to be transcribed or summarized was only in memory. When the
+app died on an S25 Ultra (the NPU, 5.11.2026), a dozen calls brought in from
+before went with it; only new calls are picked up again by themselves
+(`NewRecordingJob`), and calls transcribed but not summarized when the app
+is opened (`Backlog`). Now the queue is written down as it changes, with the
+job being done and what each was asked for (`Jobs.save`), and queued again
+after the app comes back (`TranscribeService.restore`): when Android binds
+the notification listener again (about 3 seconds after a crash on the
+emulator), when the app is opened, and when a recording comes in. A call
+transcribed but not summarized goes back to be summarized. The job being
+done when the app died twice in a row isn't tried a third time: a call says
+"לא הצלחנו לסכם את השיחה הזו", a chat's messages wait for "לסכם". Tried on
+the emulator: a summary under way, `am crash`, and it ran again and finished.
 
 ## Not done yet
 

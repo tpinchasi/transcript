@@ -2,6 +2,8 @@ package io.github.tpinchasi.perfectspouse
 
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** In-process state shared by TranscribeService and the UI. */
 object Jobs {
@@ -88,6 +90,80 @@ object Jobs {
     }
 
     private const val SKIPPED = "skipped"
+
+    /**
+     * The queue, kept on disk as it changes (TranscribeService), and the job
+     * being done: what's queued is only in memory, so when the app died
+     * (an S25 Ultra's NPU, 5.11.2026) a dozen calls brought in from before
+     * went with it — none of them a new call's, the only ones picked up
+     * again by themselves (NewRecordingJob). Queued again by
+     * TranscribeService.restore.
+     */
+    private const val SAVED = "saved"
+
+    /** What a queued call was asked for, as TranscribeService.enqueue takes it. */
+    internal fun flagsOf(id: Long): List<String> = buildList {
+        if (id in autoQueued.value) add(AUTO)
+        if (id in summaryOnly.value) add(SUMMARY_ONLY)
+        if (id in background.value) add(BACKGROUND)
+        if (id in namesOnly.value) add(NAMES_ONLY)
+        if (id in whole.value) add(WHOLE)
+        if (id in repair.value) add(REPAIR)
+    }
+
+    const val AUTO = "auto"
+    const val SUMMARY_ONLY = "summaryOnly"
+    const val BACKGROUND = "background"
+    const val NAMES_ONLY = "namesOnly"
+    const val WHOLE = "whole"
+    const val REPAIR = "repair"
+
+    fun callJson(id: Long, flags: List<String>): JSONObject = JSONObject().put("id", id).put("flags", JSONArray(flags))
+
+    fun chatJson(c: ChatJob): JSONObject = JSONObject().put("chat", c.chat ?: JSONObject.NULL).put("since", c.since)
+        .put("auto", c.auto).put("until", c.until).put("background", c.background)
+
+    fun chatOf(o: JSONObject) = ChatJob(
+        if (o.isNull("chat")) null else o.getString("chat"), o.getLong("since"), o.getBoolean("auto"), o.getLong("until"), o.getBoolean("background"),
+    )
+
+    /** Saves what's queued, and `current` (the job being done, as [callJson] or [chatJson]). Jobs locked. */
+    fun save(context: Context, current: JSONObject?) {
+        val calls = JSONArray().apply { queue.value.filter { it >= 0 }.forEach { put(callJson(it, flagsOf(it))) } }
+        val cs = JSONArray().apply { chats.value.forEach { put(chatJson(it)) } }
+        val p = prefs(context).edit()
+        if (calls.length() == 0 && cs.length() == 0 && current == null) p.remove(SAVED)
+        else p.putString(SAVED, JSONObject().put("calls", calls).put("chats", cs).put("current", current ?: JSONObject.NULL).toString())
+        // On disk at once: the app may die the next moment.
+        p.commit()
+    }
+
+    /** What was saved, if anything: the calls (id, flags), the chats, and the job that was being done. */
+    data class Saved(val calls: List<Pair<Long, List<String>>>, val chats: List<ChatJob>, val current: JSONObject?)
+
+    fun saved(context: Context): Saved? {
+        val o = prefs(context).getString(SAVED, null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+        fun call(c: JSONObject) = c.getLong("id") to c.getJSONArray("flags").let { a -> List(a.length()) { a.getString(it) } }
+        val calls = o.getJSONArray("calls").let { a -> List(a.length()) { call(a.getJSONObject(it)) } }
+        val chats = o.getJSONArray("chats").let { a -> List(a.length()) { chatOf(a.getJSONObject(it)) } }
+        return Saved(calls, chats, o.optJSONObject("current"))
+    }
+
+    /** The job being done when the app died, and how many times in a row it was (restore). */
+    fun diedDuring(context: Context, key: String): Int {
+        val p = prefs(context)
+        val n = if (p.getString(DIED, null) == key) p.getInt(DIED_TIMES, 0) + 1 else 1
+        p.edit().putString(DIED, key).putInt(DIED_TIMES, n).commit()
+        return n
+    }
+
+    /** A job done: the count of [diedDuring] starts again. */
+    fun finished(context: Context) {
+        if (prefs(context).contains(DIED)) prefs(context).edit().remove(DIED).remove(DIED_TIMES).apply()
+    }
+
+    private const val DIED = "diedDuring"
+    private const val DIED_TIMES = "diedTimes"
     private fun prefs(context: Context) = context.getSharedPreferences("jobs", Context.MODE_PRIVATE)
 
     /** Returned by [next]: only background work is left, and it's pausing. */

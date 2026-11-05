@@ -105,6 +105,8 @@ class MainActivity : ComponentActivity() {
                 runCatching { People.pruneHistory(app) }
                 WhatsAppLink.start(app)
                 if (Models.wanted(app)) Models.ensureDownloads(app)
+                // What was queued when the app died, before anything new is.
+                runCatching { TranscribeService.restore(app) }
                 runCatching { NewRecordingJob.enqueuePending(app) }
                 val waiting = Backlog.summarizeWaiting(app)
                 if (Models.summaryModelFile(app) != null && Models.visionModelFile(app) != null && waiting > 0) Backlog.announceReady(app, waiting)

@@ -106,6 +106,7 @@ class NewRecordingJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         schedule(this)
         try {
+            TranscribeService.restore(this)
             enqueuePending(this)
             if (params.jobId == AFTER_CALL_ID) checkRecorded(this)
         } catch (e: Exception) {

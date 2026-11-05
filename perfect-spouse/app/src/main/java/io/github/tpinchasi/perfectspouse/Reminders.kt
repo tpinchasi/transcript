@@ -62,8 +62,13 @@ object Reminders {
      *  group mostly is (MessageTasks.doer), stay theirs. */
     fun isMine(t: ChatTask, owner: String): Boolean = t.event || isMine(t.who, owner) || everyones(t)
 
-    /** A group's for everyone, with a day: the user's too (isMine), shown as everyone's. */
-    fun everyones(t: ChatTask): Boolean = t.who.trim() == Chats.EVERYONE && t.due != null
+    /** A group's for everyone, with a day not gone yet: the user's too (isMine), shown as everyone's.
+     *  Not once its day has gone: in 0.9.39 every group's past ones came up on בית at once, late
+     *  (the user, 5.11.2026: tasks they'd seen to "popped back up"). */
+    fun everyones(t: ChatTask, now: Long = System.currentTimeMillis()): Boolean =
+        t.who.trim() == Chats.EVERYONE && t.due != null &&
+            t.due >= java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     /** Whether `who` (a reminder's) is the user: by name, or nobody's in particular. */
     fun isMine(who: String, owner: String): Boolean {

@@ -118,6 +118,67 @@ class TranscribeService : Service() {
             )
         }
 
+        @Volatile private var restored = false
+
+        /**
+         * After the app died (crashed, or killed by Android): what was queued,
+         * and the job being done, queued again (Jobs.saved). Once in a process,
+         * and not if it already has work in memory (then nothing was lost). The
+         * job being done when the app died twice in a row isn't tried a third
+         * time: a call gets "לא הצלחנו לסכם…", a chat's messages are left for
+         * "לסכם". Android may refuse the start from the background: then it's
+         * all still saved, for the next time.
+         */
+        fun restore(context: Context) {
+            synchronized(Jobs) {
+                if (restored) return
+                restored = true
+                if (Jobs.current.value != null || Jobs.queue.value.isNotEmpty() || Jobs.chats.value.isNotEmpty()) return
+            }
+            val saved = Jobs.saved(context) ?: return
+            var calls = saved.calls
+            var chats = saved.chats
+            saved.current?.let { cur ->
+                val call = cur.optJSONObject("call")
+                val chat = cur.optJSONObject("chat")
+                val key = call?.let { "call:" + it.getLong("id") } ?: chat?.let { "chat:" + Jobs.chatOf(it).key } ?: return@let
+                val times = Jobs.diedDuring(context, key)
+                Trail.note(context, "the app stopped during a job ($times in a row); the queue is back: ${saved.calls.size} call(s), ${saved.chats.size} chat(s)")
+                if (times >= 2) {
+                    if (call != null) runCatching { Recordings.get(context, call.getLong("id")) }.getOrNull()?.let {
+                        Store.saveError(context, it, "לא הצלחנו לסכם את השיחה הזו. אפשר לנסות שוב.")
+                    }
+                    if (chat != null) Jobs.chatOf(chat).let { c -> c.chat?.let { Chats.skip(context, it, minOf(c.until, System.currentTimeMillis())) } }
+                    return@let
+                }
+                // First, as it was being done.
+                if (call != null) calls = listOf(call.getLong("id") to call.getJSONArray("flags").let { a -> List(a.length()) { a.getString(it) } }) + calls
+                if (chat != null) chats = listOf(Jobs.chatOf(chat)) + chats
+            }
+            // Transcribed but not summarized yet (the app died in between): to summarize, not to transcribe
+            // (an automatic one would be passed over as done).
+            calls = calls.map { (id, flags) ->
+                val plain = flags.none { it == Jobs.SUMMARY_ONLY || it == Jobs.NAMES_ONLY || it == Jobs.WHOLE || it == Jobs.REPAIR }
+                val unsummarized = plain && runCatching { Recordings.get(context, id) }.getOrNull()?.let { r -> Store.load(context, r)?.let { it.summary == null } } == true
+                if (unsummarized) id to (flags.filter { it == Jobs.BACKGROUND } + Jobs.SUMMARY_ONLY) else id to flags
+            }
+            try {
+                for ((flags, group) in calls.groupBy({ it.second.toSet() }, { it.first })) {
+                    val bg = Jobs.BACKGROUND in flags
+                    when {
+                        Jobs.SUMMARY_ONLY in flags -> summarize(context, group, bg)
+                        Jobs.NAMES_ONLY in flags -> nameSpeakers(context, group)
+                        else -> enqueue(context, group, Jobs.AUTO in flags, bg, Jobs.WHOLE in flags, Jobs.REPAIR in flags)
+                    }
+                }
+                chats.forEach { chat(context, it.chat, it.since, it.auto, it.until, it.background) }
+            } catch (e: Exception) {
+                // Not from the background (battery not unrestricted): opening the app does it.
+                Log.w(TAG, "couldn't queue the saved work again", e)
+                synchronized(Jobs) { restored = false }
+            }
+        }
+
         /** Stops everything: the job being done and the queue. None of it is
          *  picked up again by itself (Jobs.skipped, Chat.skippedTo). */
         fun cancel(context: Context) {
@@ -162,6 +223,8 @@ class TranscribeService : Service() {
     // from under a request that arrived meanwhile — see stopSelf(startId)).
     private var workerRunning = false
     private var lastStartId = 0
+    /** The job being done, as saved with the queue (Jobs.save): its flags are taken off the queue as it starts. */
+    private var currentSaved: org.json.JSONObject? = null
     @Volatile private var pipeline: Pipeline? = null
     @Volatile private var summarizer: Summarizer? = null
     @Volatile private var imageReader: ImageReader? = null
@@ -286,6 +349,7 @@ class TranscribeService : Service() {
                 workerRunning = true
                 Thread(::work, "transcribe").start()
             }
+            Jobs.save(this, currentSaved)
         }
         return START_NOT_STICKY
     }
@@ -335,13 +399,25 @@ class TranscribeService : Service() {
                 // all that, gently. With nothing left, stop: the summary model
                 // stays loaded without the service (SummaryModel).
                 val job: Any = synchronized(Jobs) {
-                    Jobs.next(::backgroundReady) ?: run {
+                    val next = Jobs.next(::backgroundReady) ?: run {
                         workerRunning = false
                         Jobs.running.value = null
+                        currentSaved = null
+                        Jobs.save(this, null)
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf(lastStartId)
                         return
                     }
+                    // Saved with what it was asked for, before runJob takes its flags off.
+                    if (next !== Jobs.WAIT) {
+                        currentSaved = when (next) {
+                            is Jobs.ChatJob -> org.json.JSONObject().put("chat", Jobs.chatJson(next))
+                            is Long -> if (next >= 0) org.json.JSONObject().put("call", Jobs.callJson(next, Jobs.flagsOf(next))) else null
+                            else -> null
+                        }
+                        Jobs.save(this, currentSaved)
+                    }
+                    next
                 }
                 if (job === Jobs.WAIT) {
                     // Idle, not asleep: the pause is short, and the work goes on after it.
@@ -358,8 +434,13 @@ class TranscribeService : Service() {
                 Jobs.current.value = job
                 try {
                     runJob(job)
+                    Jobs.finished(this)
                 } finally {
                     Jobs.current.value = null
+                    synchronized(Jobs) {
+                        currentSaved = null
+                        Jobs.save(this, null)
+                    }
                     Device.gentleThread = null
                     if (gentle) {
                         backgroundEndedAt = SystemClock.elapsedRealtime()

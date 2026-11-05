@@ -657,3 +657,21 @@ class RelationshipTest {
         assertTrue(io.github.tpinchasi.perfectspouse.ui.shownRelationship(ContactProfile(about = "השכנה")) == "")
     }
 }
+
+/** A group's task for everyone, with a day: the user's until its day is gone (Reminders.everyones). */
+class EveryonesTest {
+    private val zone = java.time.ZoneId.systemDefault()
+    private val now = java.time.LocalDateTime.parse("2026-11-05T11:00").atZone(zone).toInstant().toEpochMilli()
+    private fun at(d: String, hm: String = "09:00") = java.time.LocalDateTime.parse("${d}T$hm").atZone(zone).toInstant().toEpochMilli()
+    private fun task(who: String, due: Long?) = ChatTask(who, "להעביר 30 ש״ח לוועד", 1, 2, due = due, id = 1)
+
+    @Test
+    fun untilItsDayIsGone() {
+        org.junit.Assert.assertTrue(Reminders.everyones(task(Chats.EVERYONE, at("2026-11-08")), now))  // to come
+        org.junit.Assert.assertTrue(Reminders.everyones(task(Chats.EVERYONE, at("2026-11-05")), now))  // today, its hour gone: late today
+        // Gone: not the user's. 0.9.39 brought every group's old ones up at once, late (5.11.2026).
+        org.junit.Assert.assertFalse(Reminders.everyones(task(Chats.EVERYONE, at("2026-11-04", "23:00")), now))
+        org.junit.Assert.assertFalse(Reminders.everyones(task(Chats.EVERYONE, null), now))
+        org.junit.Assert.assertFalse(Reminders.everyones(task("אמא של יואב", at("2026-11-08")), now))
+    }
+}
