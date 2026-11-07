@@ -7,6 +7,8 @@
 # which keep classes with native methods. The progress callbacks aren't
 # called from Kotlin at all, only looked up by name from C++ (onProgress), so
 # R8 would remove or rename them.
+# Thrown by name from the JNI bridges (llama_jni.cpp, whisper_jni.cpp).
+-keep class io.github.tpinchasi.calltranscripts.llama.EngineFailure { <init>(java.lang.String); }
 -keep interface io.github.tpinchasi.calltranscripts.WhisperLib$ProgressListener { *; }
 -keep interface io.github.tpinchasi.calltranscripts.llama.LlamaLib$ProgressListener { *; }
 -keepclassmembers class * implements io.github.tpinchasi.calltranscripts.WhisperLib$ProgressListener { void onProgress(int); }

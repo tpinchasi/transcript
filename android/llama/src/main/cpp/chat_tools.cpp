@@ -87,9 +87,11 @@ bool chat_tools_turn(Model *m, const std::string &messages_json, const std::stri
 
     std::vector<llama_token> read = tokens;
     std::string reply;
-    bool ok = read_prompt(m, ctx, tokens, from, progress);
     const llama_vocab *vocab = llama_model_get_vocab(m->model);
     int written = 0;
+    bool ok;
+    try {
+    ok = read_prompt(m, ctx, tokens, from, progress);
     for (int i = 0; ok && i < max_tokens; ++i) {
         if (m->cancel) {
             ok = false;
@@ -116,6 +118,12 @@ bool chat_tools_turn(Model *m, const std::string &messages_json, const std::stri
         }
         read.push_back(tok);
         if (i % 8 == 0) progress(1, i, max_tokens);
+    }
+    } catch (...) {
+        // The NPU's backend threw (llama_jni passes it on): this turn's context goes with it.
+        common_sampler_free(sampler);
+        llama_free(ctx);
+        throw;
     }
     common_sampler_free(sampler);
     done(m, ctx, n_ctx, std::move(read), ok, keep);

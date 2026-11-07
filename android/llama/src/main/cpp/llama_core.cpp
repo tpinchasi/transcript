@@ -253,7 +253,15 @@ bool chat_text(Model *m, const std::string &system, const std::string &user, int
     llama_sampler *sampler = sampler_for(m, temperature);
     std::vector<llama_token> read = tokens;
     std::string reply;
-    bool ok = read_prompt(m, ctx, tokens, from, progress) && write_reply(m, ctx, sampler, chat, max_tokens, progress, &read, &reply);
+    bool ok;
+    try {
+        ok = read_prompt(m, ctx, tokens, from, progress) && write_reply(m, ctx, sampler, chat, max_tokens, progress, &read, &reply);
+    } catch (...) {
+        // The NPU's backend threw (llama_jni passes it on): this turn's context goes with it.
+        llama_sampler_free(sampler);
+        llama_free(ctx);
+        throw;
+    }
     llama_sampler_free(sampler);
     done(m, ctx, n_ctx, std::move(read), ok);
     if (!ok) {
@@ -286,7 +294,13 @@ float first_token_probability(Model *m, const std::string &system, const std::st
         *error = "couldn't create a llama context (out of memory?)";
         return -1;
     }
-    bool ok = read_prompt(m, ctx, tokens, from, [](int, int, int) {});
+    bool ok;
+    try {
+        ok = read_prompt(m, ctx, tokens, from, [](int, int, int) {});
+    } catch (...) {
+        llama_free(ctx);  // as chat_text's
+        throw;
+    }
     float p = -1;
     if (ok) {
         const float *logits = llama_get_logits_ith(ctx, -1);

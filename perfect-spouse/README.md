@@ -2314,6 +2314,40 @@ done when the app died twice in a row isn't tried a third time: a call says
 "לא הצלחנו לסכם את השיחה הזו", a chat's messages wait for "לסכם". Tried on
 the emulator: a summary under way, `am crash`, and it ran again and finished.
 
+## Talks apart, and the NPU tried again (0.9.47)
+
+**Talks hours apart.** A chat's lines had a line for each new day and no
+times, so within a day Gemma couldn't tell a talk at five from another at
+ten, and a long chat (an import, "לסכם מחדש" over a week) was cut into
+parts wherever a part was full, in the middle of a talk. Now a break of an
+hour or more gets a line with the time the talk went on ("--- 19:21 ---",
+`Chats.summaryInput`'s `breaks`), and a part ends at the last new day, or
+else the last break, in its last 40% (`Summarizer.splitAtBreaks`). Tried on
+a real week of a one-to-one WhatsApp chat (381 messages, nine topics that
+interleave over the days), five runs each on the Mac's Gemma, scored
+against the week's items as read by hand (`TopicsMacTest`):
+
+| | right items | right but whose wrong | not items |
+|---|---|---|---|
+| as before | 2.6 | 1.8 | 3.2 |
+| with break lines | 3.4 | 1.4 | 1.6 |
+| with break lines, cut at them | 2.8 | 0.6 | 2.0 |
+
+The break lines are 1.8% more of the input (126 tokens in that week); the
+summaries took as long (39 s before, 39–42 s after, on the Mac).
+
+**The NPU tried again.** Of nine times the app stopped during a step on the
+NPU on an S25 Ultra (5–7.11.2026), Android's own records say four were
+crashes — three of them ggml's Hexagon backend throwing "fastrpc_mmap
+failed", once for Whisper while the voice button was in use, on screen, and
+the app wasn't opened again by itself — and five were Android stopping it
+for memory a few seconds after Gemma loaded on the NPU, which the app had
+blamed on the NPU. Now the error is caught, the model loaded afresh and the
+step tried again on the NPU up to twice, then on the CPU for that job only
+(ARCHITECTURE.md §2); a stop for memory isn't counted; and the trail says
+each time ("a step failed on it… again on the NPU, try 2", "the step went
+through on the NPU, try 2") and how much memory was free when Gemma loaded.
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

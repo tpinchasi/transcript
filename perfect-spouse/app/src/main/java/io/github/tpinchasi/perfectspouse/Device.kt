@@ -158,6 +158,10 @@ object Device {
     /** Under 1.5GB free now: the kept summary model is freed (SummaryModel). */
     fun memoryLow(context: Context): Boolean = memory(context).availMem < LOW
 
+    /** Memory free now, in GB: for the trail (Android stopped the app for memory right after the summary
+     *  model loaded on the NPU, an S25 Ultra, 5–7.11.2026). */
+    fun freeGb(context: Context): Double = memory(context).availMem / 1e9
+
     /** How many of the summary model's layers to copy as it loads (null: all); see [layersToCopy]. */
     fun layersToCopy(context: Context): Int? = memory(context).let { layersToCopy(it.totalMem, it.availMem) }
 

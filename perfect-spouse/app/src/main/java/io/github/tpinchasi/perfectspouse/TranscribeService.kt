@@ -822,8 +822,10 @@ class TranscribeService : Service() {
         // again whole (rolling); otherwise its last messages are context. (The user's, 4.11.2026.)
         val rolling = Chats.rolling(chat, messages)
         val earlier = Chats.earlier(chat, messages, rolling)
+        // With a line at each break of an hour, so talks hours apart aren't read as one (7.11.2026, TopicsMacTest).
         val (header, lines) = Chats.summaryInput(
             chat, messages, hebrew, profile.about, open, MyVoice.load(this).name, profile.shopping, Family.describe(family), names, earlier,
+            breaks = true,
         )
         val s = Summarizer(this, modelFile, Device.summaryThreads())
         summarizer = s

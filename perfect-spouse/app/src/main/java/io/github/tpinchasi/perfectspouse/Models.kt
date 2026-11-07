@@ -126,7 +126,34 @@ object Models {
     }
 
     /** Whisper, with its encoder on the Snapdragon NPU where it can be (Npu); otherwise on the CPU. */
-    fun openWhisper(context: Context, model: ModelRef): Long {
+    fun openWhisper(context: Context, model: ModelRef): Long = load(context, model).also { opened[it] = model }
+
+    /** The speech models open, by handle, to open again ([reopenWhisper]). */
+    private val opened = java.util.concurrent.ConcurrentHashMap<Long, ModelRef>()
+
+    /** Handles opened again ([reopenWhisper]): the handle given out → the one open now. */
+    private val reopened = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+
+    /** The open handle for `handle` (as given out by [openWhisper]). */
+    fun currentWhisper(handle: Long): Long = reopened[handle] ?: handle
+
+    /**
+     * A step failed on `handle`'s model (EngineFailure: the NPU couldn't
+     * take it, as Gemma's, Summarizer.step): freed and opened again — on the
+     * NPU, or the CPU if Npu.stepFailed said so — under the same handle
+     * ([currentWhisper]).
+     */
+    fun reopenWhisper(context: Context, handle: Long) {
+        val model = opened[handle] ?: error("not an open speech model")
+        val old = currentWhisper(handle)
+        onNpu -= old
+        WhisperLib.nativeFree(old)
+        val h = load(context, model)
+        require(h != 0L) { "Couldn't load ${model.name}" }
+        reopened[handle] = h
+    }
+
+    private fun load(context: Context, model: ModelRef): Long {
         val dir = context.applicationInfo.nativeLibraryDir
         WhisperLib.init(dir)
         if (Npu.forLoad(context, Npu.Engine.WHISPER)) {
@@ -147,8 +174,11 @@ object Models {
     fun whisperOnNpu(handle: Long) = handle in onNpu
 
     fun freeWhisper(handle: Long) {
-        onNpu -= handle
-        WhisperLib.nativeFree(handle)
+        val h = currentWhisper(handle)
+        reopened -= handle
+        opened -= handle
+        onNpu -= h
+        WhisperLib.nativeFree(h)
     }
 
     private fun open(context: Context, model: ModelRef, npu: Boolean): Long =

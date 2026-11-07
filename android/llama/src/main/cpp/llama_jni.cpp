@@ -57,6 +57,24 @@ void throw_java(JNIEnv *env, const std::string &message) {
     env->ThrowNew(env->FindClass("java/lang/RuntimeException"), message.c_str());
 }
 
+// A step the engine threw on, as EngineFailure: the NPU's backend throws
+// where the NPU can't take a step ("ggml-hex: fastrpc_mmap failed", an S25
+// Ultra, 7.11.2026), and uncaught it stopped the app. The caller loads the
+// model again (SummaryModel.reload).
+template <typename T, typename F>
+T guarded(JNIEnv *env, T failed, F step) {
+    try {
+        return step();
+    } catch (const std::exception &e) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "a step failed: %s", e.what());
+        env->ThrowNew(env->FindClass("io/github/tpinchasi/calltranscripts/llama/EngineFailure"), e.what());
+    } catch (...) {
+        __android_log_write(ANDROID_LOG_ERROR, LOG_TAG, "a step failed");
+        env->ThrowNew(env->FindClass("io/github/tpinchasi/calltranscripts/llama/EngineFailure"), "the engine failed");
+    }
+    return failed;
+}
+
 }  // namespace
 
 extern "C" {
@@ -256,12 +274,21 @@ static jbyteArray chat(JNIEnv *env, Model *m, jbyteArray system, jbyteArray user
     llama_sampler *sampler = sampler_for(m, temperature);
     progress(0, 0, static_cast<int>(n_prompt));
     llama_pos n_past = 0;
-    bool ok = mtmd_helper_eval_chunks(m->vision, ctx, chunks, 0, 0, cparams.n_batch, true, &n_past) == 0;
-    mtmd_input_chunks_free(chunks);
-    progress(0, static_cast<int>(n_prompt), static_cast<int>(n_prompt));
     std::vector<llama_token> read;  // not kept: its context goes
     std::string reply;
-    if (ok) ok = write_reply(m, ctx, sampler, chat, max_tokens, progress, &read, &reply);
+    bool ok;
+    try {
+        ok = mtmd_helper_eval_chunks(m->vision, ctx, chunks, 0, 0, cparams.n_batch, true, &n_past) == 0;
+        mtmd_input_chunks_free(chunks);
+        chunks = nullptr;
+        progress(0, static_cast<int>(n_prompt), static_cast<int>(n_prompt));
+        if (ok) ok = write_reply(m, ctx, sampler, chat, max_tokens, progress, &read, &reply);
+    } catch (...) {
+        if (chunks) mtmd_input_chunks_free(chunks);
+        llama_sampler_free(sampler);
+        llama_free(ctx);
+        throw;
+    }
     llama_sampler_free(sampler);
     llama_free(ctx);
     if (!ok) {
@@ -275,7 +302,9 @@ JNIEXPORT jbyteArray JNICALL
 Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeChat(
         JNIEnv *env, jclass, jlong handle, jbyteArray system, jbyteArray user,
         jint max_tokens, jint n_ctx, jint threads, jfloat temperature, jobject listener) {
-    return chat(env, reinterpret_cast<Model *>(handle), system, user, 0, 0, nullptr, max_tokens, n_ctx, threads, temperature, listener);
+    return guarded<jbyteArray>(env, nullptr, [&] {
+        return chat(env, reinterpret_cast<Model *>(handle), system, user, 0, 0, nullptr, max_tokens, n_ctx, threads, temperature, listener);
+    });
 }
 
 // A turn of a conversation with tools (chat_tools.cpp): messages and tools
@@ -290,23 +319,27 @@ Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeChatTools(
     std::function<void(int, int, int)> progress = [&](int phase, int done, int total) {
         if (on_progress) env->CallVoidMethod(listener, on_progress, phase, done, total);
     };
-    std::string out, error;
-    if (chat_tools_turn(reinterpret_cast<Model *>(handle), to_string(env, messages), to_string(env, tools), max_tokens, n_ctx,
-                        threads, temperature, keep == JNI_TRUE, progress, &out, &error)) {
-        return to_bytes(env, out);
-    }
-    if (!error.empty()) throw_java(env, error);
-    return nullptr;
+    return guarded<jbyteArray>(env, nullptr, [&]() -> jbyteArray {
+        std::string out, error;
+        if (chat_tools_turn(reinterpret_cast<Model *>(handle), to_string(env, messages), to_string(env, tools), max_tokens, n_ctx,
+                            threads, temperature, keep == JNI_TRUE, progress, &out, &error)) {
+            return to_bytes(env, out);
+        }
+        if (!error.empty()) throw_java(env, error);
+        return nullptr;
+    });
 }
 
 JNIEXPORT jfloat JNICALL
 Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeFirstTokenProbability(
         JNIEnv *env, jclass, jlong handle, jbyteArray system, jbyteArray user, jbyteArray prefix, jint n_ctx, jint threads) {
-    std::string error;
-    float p = first_token_probability(reinterpret_cast<Model *>(handle), to_string(env, system), to_string(env, user),
-                                      to_string(env, prefix), n_ctx, threads, &error);
-    if (!error.empty()) throw_java(env, error);
-    return p;
+    return guarded<jfloat>(env, -1.0f, [&] {
+        std::string error;
+        float p = first_token_probability(reinterpret_cast<Model *>(handle), to_string(env, system), to_string(env, user),
+                                          to_string(env, prefix), n_ctx, threads, &error);
+        if (!error.empty()) throw_java(env, error);
+        return p;
+    });
 }
 
 // Keeps a context between turns of up to `up_to` tokens of context, so a
@@ -363,7 +396,9 @@ JNIEXPORT jbyteArray JNICALL
 Java_io_github_tpinchasi_calltranscripts_llama_LlamaLib_nativeChatImage(
         JNIEnv *env, jclass, jlong handle, jbyteArray system, jbyteArray user, jint nx, jint ny, jbyteArray rgb,
         jint max_tokens, jint n_ctx, jint threads, jfloat temperature, jobject listener) {
-    return chat(env, reinterpret_cast<Model *>(handle), system, user, nx, ny, rgb, max_tokens, n_ctx, threads, temperature, listener);
+    return guarded<jbyteArray>(env, nullptr, [&] {
+        return chat(env, reinterpret_cast<Model *>(handle), system, user, nx, ny, rgb, max_tokens, n_ctx, threads, temperature, listener);
+    });
 }
 
 }  // extern "C"

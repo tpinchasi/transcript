@@ -8,6 +8,7 @@
 // what speaker assignment needs (same as -ojf on the desktop).
 
 #include <jni.h>
+#include <stdexcept>
 #include <android/asset_manager_jni.h>
 #include <android/log.h>
 
@@ -298,6 +299,17 @@ Java_io_github_tpinchasi_calltranscripts_WhisperLib_nativeSystemInfo(JNIEnv *env
     return env->NewStringUTF(whisper_print_system_info());
 }
 
+// A step the engine threw on, as EngineFailure (the llama module's; a plain
+// RuntimeException in an app without it).
+static void throw_failure(JNIEnv *env, const char *what) {
+    jclass cls = env->FindClass("io/github/tpinchasi/calltranscripts/llama/EngineFailure");
+    if (!cls) {
+        env->ExceptionClear();
+        cls = env->FindClass("java/lang/RuntimeException");
+    }
+    env->ThrowNew(cls, what);
+}
+
 // Returns JSON: [{"t0":ms,"t1":ms,"text":"...","tokens":[[t0ms,t1ms,startsWord],...]}, ...]
 // or null on failure/cancel. `audio_ctx`: the encoder's window, 50 per
 // second of audio; 0 is the whole 30 seconds whisper always takes.
@@ -346,7 +358,17 @@ static jbyteArray transcribe(
 
     const jsize n = env->GetArrayLength(samples);
     jfloat *data = env->GetFloatArrayElements(samples, nullptr);
-    const int rc = whisper_full(c->ctx, params, data, n);
+    int rc;
+    try {
+        rc = whisper_full(c->ctx, params, data, n);
+    } catch (const std::exception &e) {
+        // The NPU's backend throws where the NPU couldn't take a step
+        // ("ggml-hex: fastrpc_mmap failed", an S25 Ultra, 7.11.2026):
+        // passed on, not the app stopped; the caller opens the model again.
+        env->ReleaseFloatArrayElements(samples, data, JNI_ABORT);
+        throw_failure(env, e.what());
+        return nullptr;
+    }
     env->ReleaseFloatArrayElements(samples, data, JNI_ABORT);
     if (rc != 0 || c->cancel) return nullptr;
 

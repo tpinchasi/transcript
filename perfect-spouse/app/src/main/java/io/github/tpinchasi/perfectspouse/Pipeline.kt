@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import io.github.tpinchasi.calltranscripts.WhisperLib
+import io.github.tpinchasi.calltranscripts.llama.EngineFailure
 import org.json.JSONArray
 import java.io.File
 import java.util.concurrent.CancellationException
@@ -41,7 +42,7 @@ class Pipeline(private val context: Context) {
 
     fun cancel() {
         cancelled = true
-        whisperHandle.takeIf { it != 0L }?.let { WhisperLib.nativeCancel(it) }
+        whisperHandle.takeIf { it != 0L }?.let { WhisperLib.nativeCancel(Models.currentWhisper(it)) }
     }
 
     /**
@@ -160,14 +161,30 @@ class Pipeline(private val context: Context) {
         onProgress: (Int) -> Unit,
     ): List<RawSegment> {
         checkCancelled()
-        val onNpu = Models.whisperOnNpu(handle)
-        // Its encoder on the NPU: the threads only decode (Device.npuTranscriptionThreads).
-        val n = if (onNpu) Device.npuTranscriptionThreads() else threads
-        val bytes = Npu.computing(context, Npu.Engine.WHISPER, onNpu) {
-            if (audioCtx > 0) WhisperLib.nativeTranscribeWindow(handle, samples, settings.language, n, settings.beamSize, audioCtx) { onProgress(it) }
-            else WhisperLib.nativeTranscribe(handle, samples, settings.language, n, settings.beamSize) { onProgress(it) }
-        } ?: run { checkCancelled(); error("transcription failed") }
-        return parseSegments(bytes, offset)
+        var tries = 0
+        while (true) {
+            val h = Models.currentWhisper(handle)
+            val onNpu = Models.whisperOnNpu(h)
+            // Its encoder on the NPU: the threads only decode (Device.npuTranscriptionThreads).
+            val n = if (onNpu) Device.npuTranscriptionThreads() else threads
+            val bytes = try {
+                Npu.computing(context, Npu.Engine.WHISPER, onNpu) {
+                    if (audioCtx > 0) WhisperLib.nativeTranscribeWindow(h, samples, settings.language, n, settings.beamSize, audioCtx) { onProgress(it) }
+                    else WhisperLib.nativeTranscribe(h, samples, settings.language, n, settings.beamSize) { onProgress(it) }
+                }
+            } catch (e: EngineFailure) {
+                // The NPU couldn't take it ("ggml-hex: fastrpc_mmap failed", the voice button on an
+                // S25 Ultra, 7.11.2026, which stopped the app): opened afresh and tried again, as
+                // Gemma's steps are (Summarizer.step).
+                if (!onNpu || cancelled) throw e
+                tries++
+                Npu.stepFailed(context, Npu.Engine.WHISPER, e.message, tries)
+                Models.reopenWhisper(context, handle)
+                continue
+            } ?: run { checkCancelled(); error("transcription failed") }
+            if (tries > 0) Npu.recovered(context, Npu.Engine.WHISPER, tries, if (onNpu) "on the NPU" else "on the CPU")
+            return parseSegments(bytes, offset)
+        }
     }
 
     /**

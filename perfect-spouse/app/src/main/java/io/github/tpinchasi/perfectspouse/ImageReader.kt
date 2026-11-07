@@ -8,6 +8,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import io.github.tpinchasi.calltranscripts.llama.EngineFailure
 import io.github.tpinchasi.calltranscripts.llama.LlamaLib
 import java.io.File
 import java.util.concurrent.CancellationException
@@ -74,7 +75,7 @@ class ImageReader(
                     val pages = if (f.name.endsWith(".pdf", ignoreCase = true)) pdfPages(f) else listOf(decode(f))
                     pages.mapIndexed { p, bitmap ->
                         val stage = "קוראים תמונות ומסמכים (${i + 1} מתוך ${files.size})…"
-                        ask(h, marker, bitmap) { fraction -> progress(stage, (i + (p + fraction) / pages.size) / files.size) }
+                        ask(marker, bitmap) { fraction -> progress(stage, (i + (p + fraction) / pages.size) / files.size) }
                             .also { bitmap.recycle() }
                     }.joinToString("\n\n").trim()
                 }.onSuccess {
@@ -86,9 +87,33 @@ class ImageReader(
             }
         } finally {
             // The vision part is ~1GB: don't keep it with the model.
-            LlamaLib.nativeFreeVision(h)
+            LlamaLib.nativeFreeVision(handle)
             handle = 0L
             SummaryModel.release(context)
+        }
+    }
+
+    /** A picture's text. Where the NPU can't take it (EngineFailure), the model and its vision part
+     *  are loaded afresh and it's read again, as Summarizer's steps are: not marked unreadable. */
+    private fun ask(marker: String, bitmap: Bitmap, progress: (Float) -> Unit): String {
+        var tries = 0
+        while (true) {
+            val npu = SummaryModel.onNpu
+            try {
+                return ask(handle, marker, bitmap, progress).also {
+                    if (tries > 0) {
+                        Npu.recovered(context, Npu.Engine.GEMMA, tries, if (npu) "on the NPU" else "on the CPU")
+                        if (!npu) SummaryModel.freeWhenIdle()
+                    }
+                }
+            } catch (e: EngineFailure) {
+                if (!npu || cancelled) throw e
+                tries++
+                Npu.stepFailed(context, Npu.Engine.GEMMA, e.message, tries)
+                handle = SummaryModel.reload(context, modelFile) ?: throw e
+                LlamaLib.nativeSetHebrewOnly(handle, true)
+                require(LlamaLib.nativeLoadVision(handle, visionFile.path, Device.limit(threads, SummaryModel.allOnNpu))) { "Couldn't load ${visionFile.name}" }
+            }
         }
     }
 

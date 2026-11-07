@@ -3,6 +3,7 @@ package io.github.tpinchasi.perfectspouse
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import io.github.tpinchasi.calltranscripts.llama.EngineFailure
 import io.github.tpinchasi.calltranscripts.llama.LlamaLib
 import java.io.File
 import java.time.format.DateTimeFormatter
@@ -308,6 +309,94 @@ class Summarizer(
                 (if (who.isNotEmpty()) "\nWho $title is: $who" else "")
         }
 
+        /** The prompts of a chat's summary, for [write] (the Mac's tests). */
+        internal fun chatPrompts(header: String, hebrew: Boolean, focus: String = "", remind: String = "", changes: Boolean = false, group: Boolean = false, service: Boolean = false, earlier: Earlier = Earlier.NONE) =
+            Prompts(chatStyle(hebrew, focus, remind, changes, group, service, earlier), header)
+
+        /**
+         * The summary of `lines` (see [run]): in one pass if they fit, or else
+         * in parts, each part's notes then merged. `chat` answers one pass
+         * (its user prompt, and where it is in the progress). `atBreaks`: a
+         * part ends where the conversation stopped — a new day, or a break
+         * of an hour or more (Chats.summaryInput's lines) — rather than
+         * wherever it's full, so a talk isn't cut in two (7.11.2026).
+         */
+        internal fun write(p: Prompts, lines: List<String>, tokens: (String) -> Int, atBreaks: Boolean, chat: (user: String, base: Float, span: Float) -> String): String {
+            val all = lines.joinToString("\n")
+            // A pass has to fit the context with the instructions and the
+            // reply: a week of a parents' group, under SINGLE_PASS_TOKENS by
+            // itself, came to 7264 tokens with them and failed (30.10.2026).
+            val systemTokens = tokens(p.system)
+            fun fits(user: String) = systemTokens + tokens(user) + TEMPLATE_TOKENS + MAX_OUTPUT_TOKENS <= CONTEXT_TOKENS
+            val partTokens = minOf(PART_TOKENS, CONTEXT_TOKENS - TEMPLATE_TOKENS - MAX_OUTPUT_TOKENS - systemTokens - tokens(p.part(1, 1, "")))
+            val single = p.single(all)
+            if (tokens(all) <= SINGLE_PASS_TOKENS && fits(single)) return chat(single, 0f, 1f)
+            // Map: summarize each ~PART_TOKENS part.
+            val parts = if (atBreaks) splitAtBreaks(lines, partTokens, tokens) else split(lines, partTokens, tokens)
+            var notes = parts.mapIndexed { i, part ->
+                p.labelPart(i + 1, chat(p.part(i + 1, parts.size, part.joinToString("\n")), 0.8f * i / parts.size, 0.8f / parts.size))
+            }
+            // Reduce: merge part notes until they fit one final pass.
+            while (notes.size > 1 && notes.joinToString("\n\n").let { tokens(it) > SINGLE_PASS_TOKENS || !fits(p.combine(it)) }) {
+                val merged = split(notes, partTokens, tokens).map { group -> chat(p.merge(group.joinToString("\n\n")), 0.8f, 0f) }
+                // Each note a group of its own: merging more wouldn't make them fewer.
+                val stuck = merged.size >= notes.size
+                notes = merged
+                if (stuck) break
+            }
+            return chat(p.combine(notes.joinToString("\n\n")), 0.8f, 0.2f)
+        }
+
+        /** Groups consecutive items into chunks of at most `budget` tokens. */
+        internal fun split(items: List<String>, budget: Int, tokens: (String) -> Int): List<List<String>> {
+            val out = mutableListOf<MutableList<String>>()
+            var used = 0
+            for (item in items) {
+                val n = tokens(item) + 1
+                if (out.isEmpty() || (used + n > budget && out.last().isNotEmpty())) {
+                    out += mutableListOf<String>()
+                    used = 0
+                }
+                out.last() += item
+                used += n
+            }
+            return out
+        }
+
+        /** Of a part, the last share it may end in early, at a break. */
+        private const val BREAK_WINDOW = 0.4
+
+        /**
+         * As [split], but a chunk ends before a new day's line, or else before
+         * a break's (Chats.summaryInput), the last one in its last
+         * BREAK_WINDOW; where there's none, where it's full.
+         */
+        internal fun splitAtBreaks(lines: List<String>, budget: Int, tokens: (String) -> Int): List<List<String>> {
+            val out = mutableListOf<List<String>>()
+            var i = 0
+            while (i < lines.size) {
+                var used = 0
+                var j = i
+                var cut = -1
+                var cutRank = 0
+                while (j < lines.size) {
+                    val n = tokens(lines[j]) + 1
+                    if (used + n > budget && j > i) break
+                    val rank = Chats.breakRank(lines[j])
+                    if (j > i && rank > 0 && rank >= cutRank && used >= budget * (1 - BREAK_WINDOW)) {
+                        cut = j
+                        cutRank = rank
+                    }
+                    used += n
+                    j++
+                }
+                val end = if (j >= lines.size || cut < 0) j else cut
+                out += lines.subList(i, end)
+                i = end
+            }
+            return out
+        }
+
         fun chatPrompt(header: String, lines: List<String>, hebrew: Boolean, focus: String, remind: String, changes: Boolean = false, group: Boolean = false, service: Boolean = false, earlier: Earlier = Earlier.NONE): Pair<String, String> =
             Prompts(chatStyle(hebrew, focus, remind, changes, group, service, earlier), header)
                 .let { it.system to it.single(lines.joinToString("\n")) }
@@ -428,8 +517,8 @@ class Summarizer(
         LlamaLib.nativeSetHebrewOnly(h, true)
         try {
             val t0 = SystemClock.elapsedRealtime()
-            val out = Npu.computing(context, Npu.Engine.GEMMA, SummaryModel.onNpu) {
-                LlamaLib.nativeChat(h, system.toByteArray(), user.toByteArray(), maxTokens, contextTokens, Device.limit(threads, SummaryModel.allOnNpu), temperature) { _, _, _ -> }
+            val out = step { m ->
+                LlamaLib.nativeChat(m, system.toByteArray(), user.toByteArray(), maxTokens, contextTokens, Device.limit(threads, SummaryModel.allOnNpu), temperature) { _, _, _ -> }
             } ?: throw CancellationException("cancelled")
             Log.i("Summarizer", "asked: ${SystemClock.elapsedRealtime() - t0}ms (loading ${loadMs}ms), ${Device.limit(threads, SummaryModel.allOnNpu)} threads" + if (Device.powerSaving()) " (power saving)" else "")
             return String(out, Charsets.UTF_8).trim()
@@ -453,9 +542,9 @@ class Summarizer(
                 handle = h
                 LlamaLib.nativeSetHebrewOnly(h, true)
                 try {
-                    val out = Npu.computing(context, Npu.Engine.GEMMA, SummaryModel.onNpu) {
+                    val out = step { m ->
                         LlamaLib.nativeChatTools(
-                            h, messages.toString().toByteArray(), tools.toString().toByteArray(), maxTokens, contextTokens,
+                            m, messages.toString().toByteArray(), tools.toString().toByteArray(), maxTokens, contextTokens,
                             Device.limit(threads, SummaryModel.allOnNpu), TEMPERATURE, keep,
                         ) { phase, done, total -> progress(if (phase == 0) 0.7f * done / total.coerceAtLeast(1) else 0.7f + 0.3f * done / total.coerceAtLeast(1)) }
                     } ?: throw CancellationException("cancelled")
@@ -488,8 +577,8 @@ class Summarizer(
         val (h, _) = SummaryModel.acquire(context, modelFile)
         handle = h
         try {
-            val p = Npu.computing(context, Npu.Engine.GEMMA, SummaryModel.onNpu) {
-                LlamaLib.nativeFirstTokenProbability(h, system.toByteArray(), user.toByteArray(), word.toByteArray(), contextTokens, Device.limit(threads, SummaryModel.allOnNpu))
+            val p = step { m ->
+                LlamaLib.nativeFirstTokenProbability(m, system.toByteArray(), user.toByteArray(), word.toByteArray(), contextTokens, Device.limit(threads, SummaryModel.allOnNpu))
             }
             if (p < 0) throw CancellationException("cancelled")
             return p
@@ -513,51 +602,20 @@ class Summarizer(
         LlamaLib.nativeSetHebrewOnly(h, true)
         try {
             val p = Prompts(style, header)
-            val all = lines.joinToString("\n")
             var passes = 0
-            fun chat(user: String, stage: String, base: Float, span: Float): String {
+            val text = write(p, lines, ::tokens, atBreaks = true) { user, base, span ->
                 if (cancelled) throw CancellationException("cancelled")
                 passes++
-                val out = Npu.computing(context, Npu.Engine.GEMMA, SummaryModel.onNpu) {
+                val out = step { m ->
                     LlamaLib.nativeChat(
-                        h, p.system.toByteArray(), user.toByteArray(), MAX_OUTPUT_TOKENS, CONTEXT_TOKENS, Device.limit(threads, SummaryModel.allOnNpu), TEMPERATURE,
+                        m, p.system.toByteArray(), user.toByteArray(), MAX_OUTPUT_TOKENS, CONTEXT_TOKENS, Device.limit(threads, SummaryModel.allOnNpu), TEMPERATURE,
                     ) { phase, done, total ->
                         // Reading the prompt is most of the time on a phone; writing the rest.
                         val f = if (phase == 0) 0.7f * done / total.coerceAtLeast(1) else 0.7f + 0.3f * done / total.coerceAtLeast(1)
-                        progress(stage, base + span * f)
+                        progress("מסכמים…", base + span * f)
                     }
                 } ?: throw CancellationException("cancelled")
-                return String(out, Charsets.UTF_8).trim()
-            }
-
-            // A pass has to fit the context with the instructions and the
-            // reply: a week of a parents' group, under SINGLE_PASS_TOKENS by
-            // itself, came to 7264 tokens with them and failed (30.10.2026).
-            val systemTokens = tokens(p.system)
-            fun fits(user: String) = systemTokens + tokens(user) + TEMPLATE_TOKENS + MAX_OUTPUT_TOKENS <= CONTEXT_TOKENS
-            val partTokens = minOf(PART_TOKENS, CONTEXT_TOKENS - TEMPLATE_TOKENS - MAX_OUTPUT_TOKENS - systemTokens - tokens(p.part(1, 1, "")))
-            val single = p.single(all)
-            val text = if (tokens(all) <= SINGLE_PASS_TOKENS && fits(single)) {
-                chat(single, "מסכמים…", 0f, 1f)
-            } else {
-                // Map: summarize each ~PART_TOKENS part of the call.
-                val parts = split(lines, partTokens)
-                var notes = parts.mapIndexed { i, part ->
-                    p.part(i + 1, parts.size, part.joinToString("\n")).let { user ->
-                        p.labelPart(i + 1, chat(user, "מסכמים…", 0.8f * i / parts.size, 0.8f / parts.size))
-                    }
-                }
-                // Reduce: merge part notes until they fit one final pass.
-                while (notes.size > 1 && notes.joinToString("\n\n").let { tokens(it) > SINGLE_PASS_TOKENS || !fits(p.combine(it)) }) {
-                    val merged = split(notes, partTokens).map { group ->
-                        chat(p.merge(group.joinToString("\n\n")), "מסכמים…", 0.8f, 0f)
-                    }
-                    // Each note a group of its own: merging more wouldn't make them fewer.
-                    val stuck = merged.size >= notes.size
-                    notes = merged
-                    if (stuck) break
-                }
-                chat(p.combine(notes.joinToString("\n\n")), "מסכמים…", 0.8f, 0.2f)
+                String(out, Charsets.UTF_8).trim()
             }
             val ms = SystemClock.elapsedRealtime() - t0
             Log.i("Summarizer", "${lines.size} lines, $passes passes: ${ms}ms (loading ${loadMs}ms), ${Device.limit(threads, SummaryModel.allOnNpu)} threads" + if (Device.powerSaving()) " (power saving)" else "")
@@ -570,24 +628,37 @@ class Summarizer(
 
     private fun tokens(text: String) = LlamaLib.nativeCountTokens(handle, text.toByteArray())
 
-    /** Groups consecutive items into chunks of at most `budget` tokens. */
-    private fun split(items: List<String>, budget: Int): List<List<String>> {
-        val out = mutableListOf<MutableList<String>>()
-        var used = 0
-        for (item in items) {
-            val n = tokens(item) + 1
-            if (out.isEmpty() || (used + n > budget && out.last().isNotEmpty())) {
-                out += mutableListOf<String>()
-                used = 0
+    /**
+     * `run` on the model (acquired: [handle]), a computation on the NPU where
+     * it's there (Npu.computing). Where the NPU can't take it (EngineFailure:
+     * "ggml-hex: fastrpc_mmap failed", an S25 Ultra, 7.11.2026 — uncaught,
+     * it had stopped the app), the model is loaded afresh and `run` tried
+     * again: on the NPU up to Npu.RETRIES times, then on the CPU, and the
+     * model is freed after the job, so the next goes back to the NPU.
+     */
+    private fun <T> step(run: (Long) -> T): T {
+        var tries = 0
+        while (true) {
+            val npu = SummaryModel.onNpu
+            try {
+                val r = Npu.computing(context, Npu.Engine.GEMMA, npu) { run(handle) }
+                if (tries > 0) {
+                    Npu.recovered(context, Npu.Engine.GEMMA, tries, if (npu) "on the NPU" else "on the CPU")
+                    if (!npu) SummaryModel.freeWhenIdle()
+                }
+                return r
+            } catch (e: EngineFailure) {
+                if (!npu || cancelled) throw e
+                tries++
+                Npu.stepFailed(context, Npu.Engine.GEMMA, e.message, tries)
+                handle = SummaryModel.reload(context, modelFile) ?: throw e
+                LlamaLib.nativeSetHebrewOnly(handle, true)
             }
-            out.last() += item
-            used += n
         }
-        return out
     }
 
     /** The wording that differs between summarizing a call and messages. */
-    private data class Style(
+    internal data class Style(
         val system: String,
         val format: String,
         val partFormat: String,
@@ -599,7 +670,7 @@ class Summarizer(
         val combine: String,
     )
 
-    private class Prompts(private val s: Style, val header: String) {
+    internal class Prompts(private val s: Style, val header: String) {
         val system = s.system
 
         fun single(text: String) = "$header\n\n${s.input}\n$text\n\n${s.format}"

@@ -167,8 +167,17 @@ token at a time is faster there. The NPU runs in its "balanced" power mode.
 It's used when "מתקדם → מעבד הבינה המלאכותית (NPU)" is on (the default),
 the chip is one of those, and the phone lets the app reach it. It isn't
 used once it has failed in this version: a load on it that gives nothing
-(then the CPU, at once), or the app dying during a step on it twice in a
-row (`Npu.guarded`). The parts that need Qualcomm's Hexagon SDK, which
+(then the CPU, at once), the app dying during a step on it three times in
+a row with none going through between (`Npu.guarded`; from the second, the
+job is done again on the CPU), or three steps that failed on it however
+often they were tried. Since 0.9.47 a step the NPU can't take doesn't stop
+the app: ggml's Hexagon backend throws ("ggml-hex: fastrpc_mmap failed"),
+the JNI bridges pass it on as `EngineFailure` (each turn's context freed
+first), and the model is loaded afresh and the step tried again on the NPU
+up to twice, then on the CPU (`Summarizer.step`, `ImageReader.ask`,
+`Pipeline.transcribePiece` with `Models.reopenWhisper`). Android stopping
+the app for memory during a step isn't counted against the NPU: its exit
+record (`ApplicationExitInfo`) is read when the app comes back. The parts that need Qualcomm's Hexagon SDK, which
 runs only on Linux, are built in Docker by `../android/npu/build-kit.sh`
 into `~/.cache/npu-kit`. These are the NPU-side libraries, an interface
 stub and the SDK headers. Gradle builds the rest, and a release won't

@@ -1055,6 +1055,7 @@ object Chats {
     fun summaryInput(
         chat: Chat, messages: List<ChatMessage>, hebrew: Boolean, about: String = "", open: List<ChatTask> = emptyList(), owner: String = "",
         shopping: Boolean = false, family: String = "", names: List<String> = emptyList(), earlier: List<ChatMessage> = emptyList(),
+        breaks: Boolean = false,
     ): Pair<String, List<String>> {
         val zone = ZoneId.systemDefault()
         fun day(t: Long) = Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
@@ -1103,24 +1104,42 @@ object Chats {
         val me = if (hebrew) "אני" else "Me"
         val lines = mutableListOf<String>()
         if (earlier.isNotEmpty()) {
-            linesOf(earlier, lines, hebrew, me, shopping, names, dateFormat, zone, null)
+            linesOf(earlier, lines, hebrew, me, shopping, names, dateFormat, zone, null, breaks)
             lines += if (hebrew) NEW_HE else NEW_EN
         }
-        linesOf(messages, lines, hebrew, me, shopping, names, dateFormat, zone, null)
+        linesOf(messages, lines, hebrew, me, shopping, names, dateFormat, zone, null, breaks)
         return header to lines
     }
 
-    /** `messages` as summaryInput's lines, into `lines`, a line for each new day; returns the last day. */
+    /** A pause this long, at least, starts a new talk (summaryInput's `breaks`). */
+    const val BREAK_MS = 60 * 60_000L
+    private val BREAK_TIME = DateTimeFormatter.ofPattern("HH:mm")
+    private val DAY_LINE = Regex("""^--- .*\d{4}-\d{2}-\d{2} ---$""")
+    private val BREAK_LINE = Regex("""^--- \d{2}:\d{2} ---$""")
+
+    /** Of summaryInput's lines: 2 a new day's, 1 a break's (`breaks`), else 0 (Summarizer.splitAtBreaks). */
+    fun breakRank(line: String) = when {
+        DAY_LINE.matches(line) -> 2
+        BREAK_LINE.matches(line) -> 1
+        else -> 0
+    }
+
+    /** `messages` as summaryInput's lines, into `lines`, a line for each new day
+     *  (and with `breaks`, for each pause of BREAK_MS or more: its time); returns the last day. */
     private fun linesOf(
         messages: List<ChatMessage>, lines: MutableList<String>, hebrew: Boolean, me: String, shopping: Boolean, names: List<String>,
-        dateFormat: DateTimeFormatter, zone: ZoneId, startDay: java.time.LocalDate?,
+        dateFormat: DateTimeFormatter, zone: ZoneId, startDay: java.time.LocalDate?, breaks: Boolean = false,
     ): java.time.LocalDate? {
         fun day(t: Long) = Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
         var lastDay = startDay
+        var last = 0L
         for (m in messages) {
             val d = day(m.time)
             if (d != lastDay) lines += "--- ${d.format(dateFormat)} ---"
+            // A break: the time the talk went on, so what was said hours apart isn't read as one talk.
+            else if (breaks && m.time - last >= BREAK_MS) lines += "--- ${Instant.ofEpochMilli(m.time).atZone(zone).toLocalTime().format(BREAK_TIME)} ---"
             lastDay = d
+            last = m.time
             val who = m.sender ?: me
             val media = m.media
             // A document read as text (Word, Excel, a linked sheet): a line
