@@ -17,9 +17,18 @@ class BlockSender : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val sender = intent.getStringExtra(EXTRA_SENDER) ?: return
-        People.stopReading(context, sender)
         intent.getIntExtra(EXTRA_NOTIFICATION, 0).takeIf { it != 0 }?.let { context.getSystemService(NotificationManager::class.java).cancel(it) }
-        Jobs.changes.value++
         Toast.makeText(context, "לא נקרא יותר הודעות מ-" + Dates.bidi(sender), Toast.LENGTH_LONG).show()
+        // Deleting is files and locks: not on the main thread (PersonScreen's hung there, 8.11.2026).
+        val done = goAsync()
+        val app = context.applicationContext
+        Thread {
+            try {
+                People.stopReading(app, sender)
+                Jobs.changes.value++
+            } finally {
+                done.finish()
+            }
+        }.start()
     }
 }

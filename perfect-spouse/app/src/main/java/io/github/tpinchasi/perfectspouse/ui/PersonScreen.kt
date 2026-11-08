@@ -68,6 +68,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -91,6 +92,7 @@ import io.github.tpinchasi.perfectspouse.Profiles
 import io.github.tpinchasi.perfectspouse.Reminders
 import io.github.tpinchasi.perfectspouse.Settings
 import io.github.tpinchasi.perfectspouse.TranscribeService
+import kotlinx.coroutines.launch
 
 internal data class PersonData(
     val chat: Chat? = null,
@@ -460,6 +462,8 @@ private fun PersonSettingsContent(
 ) {
     val context = LocalContext.current
     val nav = LocalNav.current
+    // Deleting is files and locks: not on the screen's thread (it hung there, 8.11.2026).
+    val scope = rememberCoroutineScope()
     var catchUp by remember { mutableStateOf(false) }
     var redo by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
@@ -524,8 +528,10 @@ private fun PersonSettingsContent(
             "נפסיק לעקוב אחרי הודעות ומיילים מנותן השירות, ונמחק את כל המידע שנאסף, כולל משימות ואירועים רלוונטיים לנותן השירות",
             "אישור", onDismiss = { confirm = null },
         ) {
-            People.stopReading(context, name)
-            Jobs.changes.value++
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                People.stopReading(context, name)
+                Jobs.changes.value++
+            }
             onGone()
             nav.tell("לא נקרא יותר הודעות מ-${Dates.bidi(name)}")
         }
@@ -535,8 +541,10 @@ private fun PersonSettingsContent(
             "כל האירועים, המשימות והתזכורות שנוגעים לאיש הקשר יימחקו, וגם הסיכומים, ההודעות השמורות והתמלולים. אי אפשר לבטל.",
             "למחוק", onDismiss = { confirm = null },
         ) {
-            People.delete(context, name)
-            Jobs.changes.value++
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                People.delete(context, name)
+                Jobs.changes.value++
+            }
             onGone()
         }
     }

@@ -2348,6 +2348,21 @@ step tried again on the NPU up to twice, then on the CPU for that job only
 each time ("a step failed on it… again on the NPU, try 2", "the step went
 through on the NPU, try 2") and how much memory was free when Gemma loaded.
 
+## Stopping to follow a sender hung the app (0.9.48)
+
+On an S25 Ultra (8.11.2026, 0.9.47) "להפסיק לנטר" for an email sender
+froze the screen until Android offered to close the app. Android's report
+showed two threads each waiting for the other: the screen's, deleting the
+sender's chat (`Chats.delete`, holding Chats' lock) and on to
+`Reminders.sync` → `Sharing.later` → `Sharing.groups`, waiting for
+Sharing's lock; and a sharing group's sync in the background, holding that
+lock through its calls to Google and waiting for Chats' to read the chats.
+A sync now has a lock of its own (`Sharing.sync`), `Sharing.forget`
+deletes the group's chat after letting go of Sharing's lock, and deleting a
+person or a sender runs off the screen's thread (`PersonScreen`,
+`BlockSender`). The bug was there before 0.9.47; a sync running at that
+moment is what made it happen.
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

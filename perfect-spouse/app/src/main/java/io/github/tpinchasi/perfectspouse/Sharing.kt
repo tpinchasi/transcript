@@ -113,11 +113,13 @@ object Sharing {
     @Synchronized
     private fun add(context: Context, g: Group) = write(context, groups(context).filter { it.id != g.id } + g)
 
-    /** Gone from this phone: the group, what came from it, and what was picked for it. */
-    @Synchronized
+    /** Gone from this phone: the group, what came from it, and what was picked for it. Its chat
+     *  is deleted outside this object's lock: Chats' lock is taken before it elsewhere (Chats.delete
+     *  → Reminders.sync → [later]), and the two in the other order hung the app (8.11.2026). */
     fun forget(context: Context, id: String) {
-        val g = group(context, id) ?: return
-        write(context, groups(context).filter { it.id != id })
+        val g = synchronized(this) {
+            group(context, id)?.also { write(context, groups(context).filter { it.id != id }) }
+        } ?: return
         applying = true
         try {
             Chats.delete(context, chatName(g))
@@ -420,8 +422,19 @@ object Sharing {
         Jobs.changes.value++
     }
 
-    @Synchronized
-    fun sync(context: Context, g: Group, token: String) {
+    /**
+     * One sync at a time. Not this object's lock, which [groups] takes: a
+     * sync holds it for its calls to Google and while it reads the chats
+     * (collect → Chats.load), and with "להפסיק לנטר" deleting a chat on the
+     * screen (Chats.delete, holding Chats' lock, → Reminders.sync → [later]
+     * → [groups]) each waited for the other and the app hung (an S25 Ultra,
+     * 8.11.2026).
+     */
+    private val syncing = Any()
+
+    fun sync(context: Context, g: Group, token: String) = synchronized(syncing) { syncLocked(context, g, token) }
+
+    private fun syncLocked(context: Context, g: Group, token: String) {
         val now = System.currentTimeMillis()
         val me = MyVoice.load(context).name.ifBlank { GoogleAccess.account(context)?.substringBefore('@').orEmpty() }
         // Closed by its owner (Sharing.leave): this phone's members don't sync any more, and are asked.
