@@ -2,6 +2,7 @@ package io.github.tpinchasi.perfectspouse.ui
 
 import android.content.Intent
 import android.provider.CalendarContract
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Group
@@ -37,6 +39,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -187,6 +190,8 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
         }
     }
     var converting by remember { mutableStateOf(false) }
+    // "עריכה": its words, and whose it is (asked for, 10.11.2026: the model's words were sometimes wrong).
+    var editingText by remember { mutableStateOf(false) }
     val inCalendar = remember { CalendarSync.isIn(context, item.person, t) }
     val rule = io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeat)
     val suggested = io.github.tpinchasi.perfectspouse.Repeat.decode(t.repeatSuggested)
@@ -241,7 +246,10 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(taskText(t, MyVoice.load(context).name), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    taskText(t, MyVoice.load(context).name), style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.clickable(onClickLabel = "עריכה") { editingText = true },
+                )
                 if (t.cancelled) Text("לא מתקיים", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
                 Text(Reminders.origin(item.person, t, item.via), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 (t.at ?: t.due)?.let { Text(if (t.at != null && !t.timed) Dates.day(it) else Dates.dayAndTime(it), style = MaterialTheme.typography.bodyMedium) }
@@ -427,12 +435,19 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                     }
                     onDismiss()
                 }
+                Action(Icons.Default.Edit, "עריכה") { editingText = true }
                 if (item.person != Reminders.SELF) Action(Icons.AutoMirrored.Filled.OpenInNew, if (t.event) "מה יצר את האירוע?" else "מה יצר את המשימה?") {
                     if (t.why != null || t.sources.isNotEmpty()) whyOpen = true else openSource()
                 }
                 // A repeating one: this time only, or all of them.
                 if (rule != null && !t.event && !t.done) Action(Icons.Default.SkipNext, "לדלג על הפעם הזו") {
                     markDone(context, nav, item.person, t, true)
+                    changed()
+                }
+                // Not a task at all: gone, and not made again from what's summarized later (asked for, 10.11.2026).
+                if (item.person != Reminders.SELF && t.source != Reminders.MANUAL && !t.done) Action(Icons.Default.Close, if (t.event) "זה לא אירוע" else "זו לא משימה") {
+                    Chats.dismiss(context, item.person, t)
+                    nav.tell(if (t.event) "נמחק. לא ניצור אותו שוב" else "נמחקה. לא ניצור אותה שוב") { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
                     changed()
                 }
                 Action(Icons.Default.Delete, if (rule != null && !t.event) "מחיקת כל הפעמים" else "מחיקה") {
@@ -455,6 +470,12 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                 Action(Icons.Default.EditCalendar, "לבחור מועד…") { picking = true }
             }
         }
+    }
+    if (editingText) EditTaskDialog(item, onDismiss = { editingText = false }) { what, who ->
+        editingText = false
+        Chats.setText(context, item.person, t, what, who)
+        nav.tellItem(context, "נשמר: " + what.trim(), item.person, t.id) { Chats.restoreTask(context, item.person, t); Jobs.changes.value++ }
+        changed()
     }
     if (sharingTask) ShareWithSheet(io.github.tpinchasi.perfectspouse.Sharing.taskRef(item.person, t.id), t.what) { sharingTask = false; onDismiss() }
     changingSignUp?.let { m -> SignUpSheet(item.person, m, replacing = t) { changingSignUp = null; changed() } }
@@ -587,3 +608,45 @@ fun AddReminderDialog(person: String, onDismiss: () -> Unit) {
 
 /** Adding or taking out an event from the calendar outlives the sheet. */
 private val calendarScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
+
+/** "עריכה": a task's or an event's words, and, a task's, whose it is: the user, the person it came
+ *  from (a group: everyone in it), or whoever the model said. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun EditTaskDialog(item: People.Item, onDismiss: () -> Unit, onSave: (what: String, who: String) -> Unit) {
+    val context = LocalContext.current
+    val t = item.task
+    var what by remember { mutableStateOf(t.what) }
+    val owner = remember { MyVoice.load(context).name }
+    val mine = Reminders.isMine(t.who, owner)
+    var who by remember { mutableStateOf(if (mine) "אני" else t.who) }
+    val group = remember(item.person) { item.person != Reminders.SELF && Chats.isGroup(context, item.person) }
+    val choices = remember(t.id) {
+        listOfNotNull(
+            "אני",
+            item.person.takeIf { it != Reminders.SELF && !group },
+            Chats.EVERYONE.takeIf { group },
+            t.who.trim().takeIf { it.isNotEmpty() && !mine },
+        ).distinct()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (t.event) "עריכת האירוע" else "עריכת המשימה") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(what, { what = it }, Modifier.fillMaxWidth(), label = { Text(if (t.event) "מה" else "מה לעשות") })
+                if (!t.event && choices.size > 1) {
+                    Text("של מי", style = MaterialTheme.typography.labelLarge)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        choices.forEach { c -> FilterChip(selected = who == c, onClick = { who = c }, label = { Text(c) }) }
+                    }
+                }
+                t.original?.let {
+                    Text("נוצר במקור: " + it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = what.isNotBlank(), onClick = { onSave(what, if (t.event) t.who else who) }) { Text("שמירה") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("ביטול") } },
+    )
+}

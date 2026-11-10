@@ -75,6 +75,8 @@ private data class TasksData(
     /** Open, without a day: newest first. */
     val open: List<People.Item> = emptyList(),
     val done: Int = 0,
+    /** "לבדיקה": made, but the last check wasn't sure (RealTask); for the user to keep or not. */
+    val review: List<People.Item> = emptyList(),
     val loaded: Boolean = false,
 )
 
@@ -98,6 +100,7 @@ private fun load(context: android.content.Context): TasksData {
         dated = all.filter { !it.task.done && !it.task.favorite && it.task.due != null }.sortedBy { it.task.due },
         open = all.filter { !it.task.done && !it.task.favorite && it.task.due == null }.sortedByDescending { created(it.task) },
         done = all.count { it.task.done },
+        review = io.github.tpinchasi.perfectspouse.Chats.toReview(context).map { (person, t) -> People.Item(person, t) },
         loaded = true,
     )
 }
@@ -128,6 +131,28 @@ fun TasksScreen(padding: PaddingValues) {
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 96.dp)) {
         item { TabHeader("משימות", onSettings = null, search = true) }
         if (!data.loaded) return@LazyColumn
+        // First: what's waiting for the user's word (asked for, 10.11.2026). Not notified, no reminder, until kept.
+        if (data.review.isNotEmpty()) {
+            item(key = "caption\u0001review") {
+                Column(Modifier.padding(horizontal = 20.dp)) {
+                    Caption("לבדיקה · ${data.review.size}")
+                    Text(
+                        "לא היינו בטוחים שאלה משימות שלך. מה שתשאיר יקבל תזכורת כמו כל משימה.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            items(data.review, key = { "review\u0001${it.person}\u0001${it.task.id}" }) { item ->
+                ReviewRow(item, data.owner, Modifier.padding(horizontal = 20.dp)) { keep ->
+                    val c = io.github.tpinchasi.perfectspouse.Chats
+                    if (keep) c.keepReview(context, item.person, item.task) else c.dismiss(context, item.person, item.task)
+                    Jobs.changes.value++
+                    nav.tell(if (keep) "נוספה למשימות: " + item.task.what else "לא משימה. לא ניצור אותה שוב") {
+                        c.backToReview(context, item.person, item.task); Jobs.changes.value++
+                    }
+                }
+            }
+        }
         item {
             Column(Modifier.padding(horizontal = 20.dp).tourTarget(TourSpot.TASKS_LIST)) {
                 Caption("משימות מועדפות")
@@ -217,6 +242,25 @@ fun TasksScreen(padding: PaddingValues) {
         Jobs.changes.value++
         // On this screen now, under its own heading; what goes in it is added there.
         nav.tell("נוספה קבוצת משימות: $name")
+    }
+}
+
+/** A task in "לבדיקה": its words, where it came from, and the two answers. */
+@Composable
+private fun ReviewRow(item: People.Item, owner: String, modifier: Modifier = Modifier, onAnswer: (keep: Boolean) -> Unit) {
+    Column(modifier) {
+        Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            Text(taskText(item.task, owner), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
+            Text(
+                Reminders.origin(item.person, item.task, item.via), Modifier.padding(top = 2.dp),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(Modifier.fillMaxWidth()) {
+            androidx.compose.material3.TextButton(onClick = { onAnswer(true) }) { Text("להשאיר") }
+            androidx.compose.material3.TextButton(onClick = { onAnswer(false) }) { Text("לא משימה") }
+        }
+        Hairline()
     }
 }
 

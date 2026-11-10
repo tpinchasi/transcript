@@ -147,6 +147,8 @@ object Misheard {
     // ---- On the phone: a call's, the messages', the voice button's ----
 
     private const val TAG = "Misheard"
+    /** The user, as the questions call them. */
+    private const val OWNER = "בעל הטלפון"
     private const val REDO = "{who} אמר/ה בשיחה עם בעל הטלפון: \"{t}\"\nכתוב את המשימה שעולה מזה, בשורה אחת בצורה \"מי: מה לעשות\" — \"מי\" הוא \"אני\" אם בעל הטלפון צריך לעשות את זה, או \"{who}\" אם {who}. בלי הסברים."
 
     /** A sentence of a call, who said it, and it with the sentence after it in their turn (to judge it in: "…מהאננה, בבקשה? שיהיה לנו מה לנשנש."). */
@@ -225,19 +227,22 @@ object Misheard {
         if (none.isNotEmpty()) trail += "  words none of them has (the summary's own): $none"
         steps.forEach { trail += "  $it" }
         var out: ParsedTask? = if (r.text == null) null else item.copy(what = r.text)
-        // Written again from what was said: a task (not an event) someone else said to the user,
-        // the sentence with a suspect word first.
+        // Written again from what was said: a task (not an event) someone else said to the user, from
+        // the sentence its suspect word was heard in. Not from another of its sentences: the suspect
+        // was the summary's own word, and a sentence sharing only "לבדוק" with it became «תומר עקירב:
+        // לבדוק את בעל הטלפון», and "טוב, בסדר." «אני: להמשיך בשיחה» (S25, 3.11.2026).
         val main = from.firstOrNull { f -> r.suspects.any { w -> WORD.findAll(f.sentence).any { stem(Words.bare(it.value)) == stem(Words.bare(w)) } } }
-            ?: from.firstOrNull()
         if (!item.event && main != null && main.who != "אני") {
             val fixedSaid = check(a, words, main.sentence, { t -> main.turn.replace(main.sentence, t) }, log = { trail += "  said: $it" })
             if (fixedSaid.text != null && (fixedSaid.changed || from.size > 1 || none.isNotEmpty())) {
                 val redo = a.ask(FIXER, REDO.replace("{who}", main.who).replace("{t}", fixedSaid.text), 60).trim().trim('"').lineSequence().first()
                 val who = redo.substringBefore(":", "").trim()
                 val what = redo.substringAfter(":", redo).trim().trim('"', '.')
-                val again = if (what.isEmpty()) null else check(a, words, what)
+                // The question's name for the user is never in a task: as its doer, it's the user; in its words, it's not
+                // what was said («בעל הטלפון: להכין פיצה טעימה», 5.11.2026).
+                val again = if (what.isEmpty() || OWNER in what) null else check(a, words, what)
                 if (again?.text != null && (again.suspects.isEmpty() || again.changed)) {
-                    out = item.copy(who = if (who == "אני" || who.isEmpty()) "אני" else who, what = again.text)
+                    out = item.copy(who = if (who == "אני" || who == OWNER || who.isEmpty()) "אני" else who, what = again.text)
                     trail += "  said, repaired: «${fixedSaid.text}» → written again"
                 }
             }

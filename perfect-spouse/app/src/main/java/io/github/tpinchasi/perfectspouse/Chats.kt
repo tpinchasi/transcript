@@ -136,6 +136,9 @@ data class ChatTask(
     val sources: List<String> = emptyList(),
     /** Signed up in a sheet by the app, for this (SignUps.Registration.encode: the sheet, the cell, the text). */
     val signUp: String? = null,
+    /** Changed by the user (ReminderSheet, "עריכה"): the words it was made with. Kept as the user
+     *  wrote it: summarized again, it isn't replaced, and its old words don't bring it back (merge). */
+    val original: String? = null,
 ) {
     val event: Boolean get() = at != null
 }
@@ -158,6 +161,8 @@ data class ParsedTask(
     /** The same day a week on, when the model left both ("2026-10-28 או 2026-11-04": a day's
      *  name said on that day, Chats.annotateDates); `due` is the first. Settled by Chats.settle. */
     val other: Long? = null,
+    /** The last check wasn't sure of it (RealTask): saved apart, for the user to keep or not (Chat.review). */
+    val review: Boolean = false,
 )
 
 /** A reminder or event already saved that new messages cancel, or move to
@@ -177,6 +182,55 @@ data class ChatSummary(
     val loadMs: Long = 0,
 )
 
+/** A task as it's saved in its chat's file. */
+internal fun ChatTask.toJson(): JSONObject = JSONObject().apply {
+    put("who", who)
+    put("what", what)
+    put("from", from)
+    put("to", to)
+    put("done", done)
+    put("due", due ?: JSONObject.NULL)
+    put("id", id)
+    put("source", source)
+    put("at", at ?: JSONObject.NULL)
+    put("timed", timed)
+    if (cancelled) put("cancelled", true)
+    put("of", of ?: JSONObject.NULL)
+    repeat?.let { put("repeat", it) }
+    repeatSuggested?.let { put("repeatSuggested", it) }
+    lead?.let { put("lead", it) }
+    if (quiet) put("quiet", true)
+    if (favorite) put("favorite", true)
+    why?.let { put("why", it) }
+    if (sources.isNotEmpty()) put("sources", JSONArray(sources))
+    signUp?.let { put("signUp", it) }
+    original?.let { put("original", it) }
+}
+
+/** A task as read from its chat's file. */
+internal fun chatTaskOf(t: JSONObject): ChatTask {
+    fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key)
+    return ChatTask(
+        t.getString("who"), t.getString("what"), t.getLong("from"), t.getLong("to"), t.optBoolean("done"),
+        if (t.isNull("due")) null else t.optLong("due"),
+        t.optLong("id", (t.getString("what") + t.getLong("from")).hashCode().toLong()),
+        t.optString("source"),
+        if (t.isNull("at")) null else t.optLong("at"),
+        t.optBoolean("timed"),
+        t.optBoolean("cancelled"),
+        if (t.isNull("of")) null else t.optLong("of"),
+        t.str("repeat"),
+        t.str("repeatSuggested"),
+        if (t.has("lead")) t.optInt("lead") else null,
+        t.optBoolean("quiet"),
+        t.optBoolean("favorite"),
+        t.str("why"),
+        t.optJSONArray("sources")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
+        t.str("signUp"),
+        t.str("original"),
+    )
+}
+
 /** The saved messages of one WhatsApp chat, by its name as the
  *  notifications show it (the contact, or the group). */
 data class Chat(
@@ -194,6 +248,11 @@ data class Chat(
     /** Messages up to this time were taken off the queue by the user
      *  (TranscribeService.remove): not summarized by themselves. */
     val skippedTo: Long = 0,
+    /** Tasks the last check wasn't sure of (RealTask): "לבדיקה", for the user to keep or not; no
+     *  reminders, lists or notifications until kept (Chats.keepReview). */
+    val review: List<ChatTask> = emptyList(),
+    /** Tasks the user said aren't tasks ("לא משימה"), as Chats.taskKey: not made again. */
+    val dismissed: List<String> = emptyList(),
 ) {
     val summary: ChatSummary? get() = summaries.lastOrNull()
 
@@ -260,32 +319,9 @@ data class Chat(
                 })
             }
         })
-        put("tasks", JSONArray().apply {
-            tasks.forEach { t ->
-                put(JSONObject().apply {
-                    put("who", t.who)
-                    put("what", t.what)
-                    put("from", t.from)
-                    put("to", t.to)
-                    put("done", t.done)
-                    put("due", t.due ?: JSONObject.NULL)
-                    put("id", t.id)
-                    put("source", t.source)
-                    put("at", t.at ?: JSONObject.NULL)
-                    put("timed", t.timed)
-                    if (t.cancelled) put("cancelled", true)
-                    put("of", t.of ?: JSONObject.NULL)
-                    t.repeat?.let { put("repeat", it) }
-                    t.repeatSuggested?.let { put("repeatSuggested", it) }
-                    t.lead?.let { put("lead", it) }
-                    if (t.quiet) put("quiet", true)
-                    if (t.favorite) put("favorite", true)
-                    t.why?.let { put("why", it) }
-                    if (t.sources.isNotEmpty()) put("sources", JSONArray(t.sources))
-                    t.signUp?.let { put("signUp", it) }
-                })
-            }
-        })
+        put("tasks", JSONArray().apply { tasks.forEach { put(it.toJson()) } })
+        if (review.isNotEmpty()) put("review", JSONArray().apply { review.forEach { put(it.toJson()) } })
+        if (dismissed.isNotEmpty()) put("dismissed", JSONArray(dismissed))
         put("notes", JSONArray().apply {
             notes.forEach { n ->
                 put(JSONObject().put("text", n.text).put("time", n.time).put("source", n.source).put("id", n.id))
@@ -305,6 +341,8 @@ data class Chat(
                 group = o.optBoolean("group"),
                 service = o.optBoolean("service"),
                 skippedTo = o.optLong("skippedTo"),
+                review = o.optJSONArray("review")?.let { a -> List(a.length()) { chatTaskOf(a.getJSONObject(it)) } }.orEmpty(),
+                dismissed = o.optJSONArray("dismissed")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
                 messages = List(msgs.length()) { i ->
                     val m = msgs.getJSONObject(i)
                     ChatMessage(
@@ -347,24 +385,7 @@ data class Chat(
                 // form of it; reminders saved before they went with events, linked now.
                 tasks = List(tasks.length()) { i ->
                     val t = tasks.getJSONObject(i)
-                    ChatTask(
-                        t.getString("who"), t.getString("what"), t.getLong("from"), t.getLong("to"), t.optBoolean("done"),
-                        if (t.isNull("due")) null else t.optLong("due"),
-                        t.optLong("id", (t.getString("what") + t.getLong("from")).hashCode().toLong()),
-                        t.optString("source"),
-                        if (t.isNull("at")) null else t.optLong("at"),
-                        t.optBoolean("timed"),
-                        t.optBoolean("cancelled"),
-                        if (t.isNull("of")) null else t.optLong("of"),
-                        t.str("repeat"),
-                        t.str("repeatSuggested"),
-                        if (t.has("lead")) t.optInt("lead") else null,
-                        t.optBoolean("quiet"),
-                        t.optBoolean("favorite"),
-                        t.str("why"),
-                        t.optJSONArray("sources")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
-                        t.str("signUp"),
-                    ) to t.has("of")
+                    chatTaskOf(t) to t.has("of")
                 }.filterNot { Chats.isNothing(it.first.what) }.let { all ->
                     val list = all.map { it.first }
                     // An event already cancelled takes what's for it along ("לא מתקיים").
@@ -1824,7 +1845,7 @@ object Chats {
                 // twice): replaced, not kept beside it — two crashed the person's page.
                 summaries = (chat.summaries.filterNot { it.from == summary.from && it.to == summary.to || it == replaces } + summary)
                     .sortedBy { it.to }.takeLast(MAX_SUMMARIES),
-                tasks = merge(chat.tasks, if (chat.service) forService(tasks) else forEvents(tasks), "", tasksFrom, tasksTo, names),
+            ).let { withTasks(it, if (chat.service) forService(tasks) else forEvents(tasks), "", tasksFrom, tasksTo, names) }.copy(
                 // A group's details have no one subject, a service's aren't personal: not kept.
                 notes = if (chat.group || chat.service) chat.notes else mergeNotes(chat.notes, notes, "", summary.to),
             )
@@ -1842,14 +1863,74 @@ object Chats {
         val after = update(context, name) { chat ->
             before = chat.tasks
             chat.copy(
-                tasks = merge(chat.tasks, forEvents(tasks), callSource(recording), from, from + recording.durationMs),
                 notes = mergeNotes(chat.notes, notes, callSource(recording), from),
-            )
+            ).let { withTasks(it, forEvents(tasks), callSource(recording), from, from + recording.durationMs) }
         }.tasks
         Reminders.sync(context, name, before, after)
     }
 
     fun callSource(recording: Recording) = "call:${recording.fileName}"
+
+    /** How two tasks' words are told apart: letters and digits only. */
+    fun taskKey(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+
+    /** `tasks` into `chat`: not one the user said isn't a task; the ones the last check wasn't sure of
+     *  (ParsedTask.review) waiting apart, once (Chat.review); the rest merged (merge). */
+    internal fun withTasks(chat: Chat, tasks: List<ParsedTask>, source: String, from: Long, to: Long, names: Set<String> = emptySet()): Chat {
+        val (unsure, sure) = tasks.filter { taskKey(it.what) !in chat.dismissed }.partition { it.review }
+        val merged = merge(chat.tasks, sure, source, from, to, names)
+        val have = (merged + chat.review).map { taskKey(it.what) }.toSet()
+        val ids = System.currentTimeMillis() * 100 + 90
+        val waiting = unsure.filter { taskKey(it.what) !in have }.distinctBy { taskKey(it.what) }.mapIndexed { i, t ->
+            ChatTask(t.who, t.what, from, to, due = t.due, id = ids + i, source = source, timed = t.timed && t.due != null, repeatSuggested = t.repeat, why = t.why, sources = t.sources)
+        }
+        return chat.copy(tasks = merged, review = chat.review + waiting)
+    }
+
+    /** "לבדיקה": kept — one of the chat's tasks, with its reminder. */
+    fun keepReview(context: Context, name: String, task: ChatTask) {
+        var before = emptyList<ChatTask>()
+        val after = update(context, name) { c ->
+            before = c.tasks
+            c.copy(review = c.review.filterNot { it.id == task.id }, tasks = if (c.tasks.any { it.id == task.id }) c.tasks else c.tasks + task)
+        }.tasks
+        Reminders.sync(context, name, before, after)
+    }
+
+    /** "לא משימה": gone, from "לבדיקה" or the tasks, and not made again from what's summarized later. */
+    fun dismiss(context: Context, name: String, task: ChatTask) {
+        var before = emptyList<ChatTask>()
+        val after = update(context, name) { c ->
+            before = c.tasks
+            c.copy(
+                review = c.review.filterNot { it.id == task.id },
+                tasks = c.tasks.filterNot { it.id == task.id || task.event && it.of == task.id },
+                dismissed = (c.dismissed + listOfNotNull(taskKey(task.what), task.original?.let(::taskKey))).distinct().takeLast(MAX_DISMISSED),
+            )
+        }.tasks
+        Reminders.sync(context, name, before, after)
+    }
+
+    /** "לבטל" after keeping or dismissing one in "לבדיקה": waiting there again. */
+    fun backToReview(context: Context, name: String, task: ChatTask) {
+        var before = emptyList<ChatTask>()
+        val after = update(context, name) { c ->
+            before = c.tasks
+            c.copy(
+                tasks = c.tasks.filterNot { it.id == task.id },
+                review = c.review.filterNot { it.id == task.id } + task,
+                dismissed = c.dismissed - taskKey(task.what),
+            )
+        }.tasks
+        Reminders.sync(context, name, before, after)
+    }
+
+    /** Words of tasks not made again, a chat's newest. */
+    private const val MAX_DISMISSED = 200
+
+    /** Every chat's tasks waiting in "לבדיקה", newest first. */
+    fun toReview(context: Context): List<Pair<String, ChatTask>> =
+        all(context).flatMap { c -> c.review.map { c.name to it } }.sortedByDescending { it.second.to }
 
     /** `tasks` (from `source`, covering `from`…`to`) added to `old`: open
      *  reminders the new ones replace go; ticked-off ones, and ones from
@@ -1859,7 +1940,8 @@ object Chats {
         fun day(ms: Long?) = ms?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() }
         // The same one: the same words; an event, also on the same day (two
         // "יום הולדת" on different days are two).
-        fun same(a: ChatTask, t: ParsedTask) = key(a.what) == key(t.what) && (!t.event || a.at == null || day(a.at) == day(t.due))
+        fun same(a: ChatTask, t: ParsedTask) = (key(a.what) == key(t.what) || a.original?.let { key(it) == key(t.what) } == true) &&
+            (!t.event || a.at == null || day(a.at) == day(t.due))
         // The same event in other words (said again later, or twice at once):
         // at the same time; or, not both with a time, on the same day, one
         // saying all the other does. A group's "מפגש גיבוש ראשון, כיתה ח'3"
@@ -1873,11 +1955,12 @@ object Chats {
         // "מסיבת סיום אצל דנה"). The saved one takes the new words; otherwise
         // it stays as it is, and the new one isn't added.
         fun more(a: ChatTask, t: ParsedTask) = within(a.what, t.what) && words(t.what).size > words(a.what).size
-        val kept = old.filter { it.done || it.source != source || (source.isEmpty() && (it.from < from || it.to > to)) }
+        // One the user changed stays as they wrote it.
+        val kept = old.filter { it.done || it.original != null || it.source != source || (source.isEmpty() && (it.from < from || it.to > to)) }
             // Open and without a date, and here again with one (summarized
             // again, its date now read): the new one replaces it.
             .filterNot { k -> !k.done && k.at == null && k.due == null && tasks.any { t -> t.due != null && key(t.what) == key(k.what) } }
-            .map { k -> tasks.firstOrNull { t -> again(k, t) && more(k, t) }?.let { k.copy(what = it.what) } ?: k }
+            .map { k -> tasks.firstOrNull { t -> k.original == null && again(k, t) && more(k, t) }?.let { k.copy(what = it.what) } ?: k }
         val ids = System.currentTimeMillis() * 100
         // To be done by a day already gone (said in messages or a call from
         // before, brought in by CatchUp): past, not a reminder.
@@ -2055,6 +2138,11 @@ object Chats {
     fun toTask(context: Context, name: String, task: ChatTask) =
         editTask(context, name, task) { it.copy(due = it.at ?: it.due, timed = it.timed, at = null, lead = null, quiet = false) }
 
+    /** Its words, and whose it is, as the user corrects them ("עריכה"); the model's words kept in `original`. */
+    fun setText(context: Context, name: String, task: ChatTask, what: String, who: String) = editTask(context, name, task) {
+        if (it.what == what.trim() && it.who == who) it else it.copy(what = what.trim(), who = who, original = it.original ?: it.what)
+    }
+
     /** One task changed by `edit`, its alarms following. */
     fun editTask(context: Context, name: String, task: ChatTask, edit: (ChatTask) -> ChatTask) {
         var before = emptyList<ChatTask>()
@@ -2131,8 +2219,9 @@ object Chats {
         val after = update(context, name) { chat ->
             before = chat.tasks
             // Or as it was before ("לבטל" after a repeating one moved on).
+            // Back after "זו לא משימה" too: its words may be made again.
             if (chat.tasks.any { it.id == task.id }) chat.copy(tasks = chat.tasks.map { if (it.id == task.id) task else it })
-            else chat.copy(tasks = chat.tasks + task)
+            else chat.copy(tasks = chat.tasks + task, dismissed = chat.dismissed - taskKey(task.what))
         }.tasks
         Reminders.sync(context, name, before, after)
     }

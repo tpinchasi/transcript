@@ -2363,6 +2363,40 @@ person or a sender runs off the screen's thread (`PersonScreen`,
 `BlockSender`). The bug was there before 0.9.47; a sync running at that
 moment is what made it happen.
 
+## Fixing a task, and fewer wrong ones (0.9.49)
+
+Asked for on 10.11.2026: a task's words were sometimes wrong, with no way
+to fix them, and many tasks were irrelevant or plainly wrong.
+
+- **"עריכה"** in a task's or an event's sheet (or a tap on its words):
+  its words and, a task's, whose it is. The model's words are kept
+  (`ChatTask.original`); summarized again, an edited one isn't replaced,
+  and its old words don't make it again (`Chats.merge`, `Dedup`).
+- **The misheard-word repair made some of them** (the S25's trail,
+  1–10.11): it rewrote an item from a sentence that only shared a word
+  with it ("לבדוק את הבעיות בתוכנה" became «תומר עקירב: לבדוק את בעל
+  הטלפון», a "טוב, בסדר." «אני: להמשיך בשיחה»), and its prompt's name for
+  the user leaked into one («בעל הטלפון: להכין פיצה טעימה»). It now
+  rewrites only from the sentence its doubtful word was heard in, and never
+  keeps a rewrite with that name in it (`Misheard.item`).
+- **One last check on each of the user's tasks, from any source**
+  (`RealTask`): the checks before it asked only some (the other person's
+  requests, a group's, a call's), never what the user's own words were
+  behind. Three general questions, P("כן") each: is its action said in
+  words that mean something; is it something to do after the talk, asked
+  or promised, not done already, not a rule to keep, not an offer; is it
+  for a time or a thing, not a way to behave from now on. Unclear or not
+  to do: left out. Not sure, or a rule: **"לבדיקה"**, at the top of
+  משימות, with "להשאיר" and "לא משימה" — kept apart in the chat
+  (`Chat.review`): no reminder, notification, calendar or sharing until
+  kept. On the Mac (`RealTaskMacTest`): of 12 wrong ones like the S25's,
+  none kept (4 left out, 8 to review); of 19 real ones, all kept; of 20
+  held out, 19 kept and one to review. The thresholds were set on the
+  first 31.
+- **"זו לא משימה"** in a task's sheet, and "לא משימה" in "לבדיקה": gone,
+  and its words aren't made into a task in that chat again
+  (`Chat.dismissed`).
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

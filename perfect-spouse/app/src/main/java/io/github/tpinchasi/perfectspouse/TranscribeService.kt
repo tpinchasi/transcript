@@ -889,7 +889,10 @@ class TranscribeService : Service() {
         val sourced = Chats.withSources(tasks, messages, MyVoice.load(this).name)
         // Who's to do each, and whether a time was said for it (MessageTasks).
         val day = java.time.Instant.ofEpochMilli(messages.last().time).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-        val sure = MessageTasks.check(this, s, sourced, chat, open, MyVoice.load(this).name, day)
+        val me = MyVoice.load(this).name
+        val whose = MessageTasks.check(this, s, sourced, chat, open, me, day)
+        // The last check, on each of the user's (RealTask): a task, not sure (to review), or not one.
+        val sure = RealTask.check(this, Misheard.asker(s), whose, me, name) { t -> t.sources.map { l -> if (me.isNotBlank() && l.startsWith("$me: ")) "אני: " + l.removePrefix("$me: ") else l } }
         val checked = Dedup.run(this, s, name, sure, progress = { progress(it, 0.97f) }) {
             it.person == name && it.task.source == "" && it.task.from >= messages.first().time && it.task.to <= messages.last().time
         }
@@ -1109,7 +1112,10 @@ class TranscribeService : Service() {
             val parsed = CallTasks.check(
                 this, s, Misheard.items(this, s, said, sentences, recording.fileName), sentences, recording.time.toLocalDate(), recording.fileName, open,
                 recording.time.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
-            )
+            ).let { checkedTasks ->
+                // The last check, on each of the user's (RealTask), with the sentences it came from.
+                RealTask.check(this, Misheard.asker(s), checkedTasks, MyVoice.load(this).name, recording.fileName) { t -> CallTasks.lines(t, sentences) }
+            }
             // A cancellation only if the call says one: in a word, or asked (SavedChanges.backed).
             val words = transcript.segments.joinToString(" ") { it.text }
             val asked = mutableListOf<String>()

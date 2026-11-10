@@ -176,7 +176,7 @@ object Dedup {
             val at = g.at?.takeIf { g.timed && day(it, zone) == d } ?: newIn.firstOrNull { it.timed }?.due
             if (at != null) out = out.copy(at = at, timed = true, due = Chats.eventReminder(at, true, zone))
         }
-        if (t.source != Reminders.MANUAL && g.what != null && words(g.what) > words(t.what)) out = out.copy(what = g.what)
+        if (t.source != Reminders.MANUAL && t.original == null && g.what != null && words(g.what) > words(t.what)) out = out.copy(what = g.what)
         return out.copy(
             why = t.why ?: newIn.firstNotNullOfOrNull { it.why },
             sources = (t.sources + newIn.flatMap { it.sources }).distinct().take(MAX_SOURCES),

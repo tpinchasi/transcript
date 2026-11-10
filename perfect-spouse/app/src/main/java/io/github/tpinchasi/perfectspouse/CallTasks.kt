@@ -87,6 +87,10 @@ object CallTasks {
             .map { i -> said[i].let { (if (it.who == "אני") OWNER else it.who.ifEmpty { "?" }) + ": " + it.sentence } }
     }
 
+    /** Where `t` came from, as RealTask asks: [around], the user as "אני". */
+    internal fun lines(t: ParsedTask, said: List<Misheard.Said>): List<String> =
+        around(t, said).map { if (it.startsWith("$OWNER: ")) "אני: " + it.removePrefix("$OWNER: ") else it }
+
     /** Whether `t` is real (see the object): one of the owner's asked of them or promised; an event they
      *  or theirs take part in, not one told of. null: not asked — another's task, or no sentence it's from. */
     internal fun real(a: Misheard.Asker, t: ParsedTask, said: List<Misheard.Said>): Boolean? {
