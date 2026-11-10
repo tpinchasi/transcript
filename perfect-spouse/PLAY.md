@@ -738,26 +738,42 @@ Data Safety Team answered on 10.11.2026 (project 1033900899159,
    `Gmail.SCOPE`), each on its own, when its feature is first used. The first
    video showed only Gmail's consent screen, so `drive.file` was never seen:
    the new video shows both.
-4. **A new demo video**, showing all of it. In English captions, with
-   Google's screens in English:
-   - the app's name and the OAuth client (Settings → the Gmail switch);
-   - Google's unverified screen, then the consent screen with **"See access
-     details" opened**, so the scope's full text is readable; Continue;
-   - "מחובר · <account>";
-   - an email from a followed person, long, with a PDF: the summary quotes
-     what's past the first lines, the PDF's date and place become an event;
-   - an email no notification came for (a bill, an appointment from a sender
-     not followed): its reminder;
-   - Gmail itself, to show nothing changed there (read-only: still unread,
-     nothing sent or deleted);
-   - `drive.file`: creating a sharing group (the consent screen with "See,
-     edit, create and delete only the specific Google Drive files you use
-     with this app"), and the sheet it made in Drive; on a phone, also the
-     picker for a sign-up sheet;
-   - "לנתק" for each.
+4. **A new demo video**, showing all of it. **Made 10.11.2026:**
+   `~/Desktop/PerfectSpouse-Play/ifocus-scopes-demo.mp4` (6:24, 1920×1080;
+   upload to YouTube as Unlisted). The phone is on the left; a panel on the
+   right says each step in English and translates every Hebrew label and
+   text on the phone, since the reviewers don't read Hebrew. It shows:
+   - Settings → "מיילים מלאים מ-Gmail" turned on; Google's unverified
+     screen; the consent screen with **"See access details" opened**
+     (view / search email messages, view settings); Continue; "מחובר";
+   - a card with the test email and its PDF in English, and why a
+     notification's first lines aren't enough;
+   - the notification "אירוע חדש: הצגה של כיתה ד'2 בבית הספר · 25.11 ב-18:00",
+     the summary with the dates from the body, the event on the sender's
+     page, the PDF's text, the email in full;
+   - `drive.file`: a new sharing group, Google's "additional access" screen
+     with its details opened, and "1 service" opened (it lists Gmail's
+     access: both scopes on one screen); Continue; the group;
+   - "לנתק".
+   Recorded on the calltest emulator (0.9.41) with tpincha@gmail.com; the
+   emails were sent from the main account. The recordings, the scripts
+   (`sceneA.py`…, `make.py`, `build.py`: ffmpeg + PIL) and the test emails are
+   in `~/Desktop/PerfectSpouse-Play/scopes-demo-kit/`. What was learned:
+   - **English emails don't demo well**: the app is built for Hebrew. An
+     English email gave a wrong date ("next week" became Monday), or no
+     event at all. The demo's email is in Hebrew, translated in the panel.
+   - To see Google's screens again, IFocus's access has to be removed in
+     the test account (myaccount.google.com/connections → IFocus → Delete
+     all): the emulator's old Play services reconnects silently otherwise.
+   - A sender must be followed (אנשי קשר → להוסיף → ממיילים) for all their
+     emails to be read; from others, only appointments, payments, deadlines.
+   - `cmd jobscheduler run -f <pkg> 6` reads Gmail now; the same with
+     ChatSummaryJob's id summarizes now.
+   - Not shown: the picker for a sign-up sheet (a phone only); Gmail's own
+     inbox afterwards (nothing to show: read-only).
 5. **Test credentials and steps.** The app has no accounts or login of its
    own; the reviewer needs the app (it's in closed testing) and any Google
-   account. The steps are in the reply below.
+   account. The steps, with each Hebrew label translated, are in the reply.
 
 **The reply** (to the same email, after the policy is uploaded, the
 justification saved and the video on YouTube, unlisted):
@@ -814,32 +830,65 @@ justification saved and the video on YouTube, unlisted):
 >    consent screens, with the access details expanded.
 >
 > 4. Demo video: <YouTube link>
->    It shows the Gmail consent flow with the scope's details expanded, every
->    user-facing feature that uses gmail.readonly (full email summary, an
->    attachment read, a reminder from an email with no notification), Gmail
->    unchanged afterwards, the drive.file consent flow and its feature, and
->    disconnecting. The app requests no write or delete permission for Gmail.
+>    The app's interface is in Hebrew, so the video has an English panel
+>    beside the phone that explains each step and translates every Hebrew
+>    label and text on screen; Google's screens are in English. It shows:
+>    the Gmail consent flow with "See access details" expanded; a test
+>    email with a PDF attachment (translated); what the user gets from
+>    gmail.readonly (a notification of a new event found in the email, the
+>    summary written from the whole body, the attachment's text, the full
+>    email); the drive.file consent flow with its details and "1 service"
+>    expanded, so both scopes are visible; and disconnecting, which revokes
+>    the access. The app requests no write or delete permission for Gmail,
+>    so nothing changes in the Gmail account.
 >
 > 5. Testing. IFocus has no login or account of its own and no server-side
 >    environment; it needs only a Google account on an Android phone
->    (Android 10 or later). The app: <Play testing link>. Steps:
->    a. Install and open IFocus; go through the setup (it downloads its
->       AI models, several GB), and add one contact to follow.
->    b. Settings (the gear) → "SMS ומיילים" → turn on "מיילים מלאים מ-Gmail"
->       (Full emails from Gmail) → Google's consent screen → Continue. The
->       item now shows "מחובר · <the account>".
->    c. Send that account an email with a PDF attached. Within a minute or
->       two IFocus shows a notification; the home screen shows the event or
->       task, and the sender's page shows the summary and the PDF's text.
->    d. Turn the switch off → "לנתק" to disconnect and revoke.
->    The interface is in Hebrew; the video's captions translate each step.
+>    (Android 10 or later). The app: <Play testing link>.
+>    The interface is in Hebrew and reads right to left; each label below
+>    is given in Hebrew with its meaning. The app is built for Hebrew
+>    messages, so please send the test email in Hebrew (text to paste is
+>    below).
+>    a. Install and open IFocus and go through the setup: tap the button at
+>       the bottom of each screen, and allow the permissions Android asks
+>       for. The app downloads its AI models (several GB, Wi-Fi advised).
+>    b. Follow the sender of the test email: bottom bar → "אנשי קשר"
+>       (Contacts) → "להוסיף" (Add, top left) → pick the contact. (A
+>       sender not in the phone's contacts appears in that list under
+>       "ממיילים", "From emails", after their first email arrives.)
+>    c. Connect Gmail: on the home screen tap the gear icon (top left) →
+>       scroll to the section "SMS ומיילים" (SMS and emails) → turn on the
+>       switch "מיילים מלאים מ-Gmail" (Full emails from Gmail) → Google's
+>       consent screen → Continue. Under the switch it now says "מחובר ·
+>       <account>" (Connected).
+>    d. From another account, send the connected account this email, with
+>       any PDF attached:
+>       Subject: הזמנה להצגה של כיתה ד׳2
+>       Body: שלום, ההצגה של כיתה ד׳2 תהיה ביום רביעי, 25.11, בשעה 18:00,
+>       באולם בית הספר. נא לשלוח חולצה לבנה לבית הספר עד יום חמישי, 19.11.
+>       (In English: "Class 4B's play will be on Wednesday, 25.11, at 18:00,
+>       in the school hall. Please send a white shirt to school by Thursday,
+>       19.11.")
+>    e. A few minutes after the email arrives (the app reads it when
+>       Gmail notifies of it, or within 30 minutes if Gmail shows no
+>       notification, then summarizes it), IFocus shows a notification
+>       starting "אירוע חדש" (New event) or "משימה חדשה" (New task). Tap
+>       it: the summary opens; "להציג את ההודעות" (Show the messages) at its
+>       bottom shows the full email and the text read from the PDF.
+>    f. Drive (drive.file): Settings → section "שיתוף משימות ואירועים"
+>       (Sharing tasks and events) → "קבוצה חדשה" (New group) → type a name
+>       → "אישור" (OK) → Google's consent screen → Continue. The group's
+>       page has "למחוק את הקבוצה" (Delete the group).
+>    g. Disconnect: Settings → turn off "מיילים מלאים מ-Gmail" → "לנתק"
+>       (Disconnect). This revokes the access at Google.
 >
 > Best regards,
 > Tomer Pinchassi
 
-**Still ours to do:** the new video; a way for the reviewer to get the app
+**Still ours to do:** upload the policy page and the video (YouTube,
+unlisted), paste the justification, give the reviewer a way to get the app
 (the closed test takes only listed testers: an open-testing link, or Play's
-internal app sharing link).
+internal app sharing link), send the reply.
 
 ## Tried, and not yet
 
