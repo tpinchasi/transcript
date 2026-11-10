@@ -711,6 +711,136 @@ review at all.
    Ask whether the assessment still applies. If it does, choose an
    assessor from appdefensealliance.dev/casa (TAC Security is the cheapest).
 
+## Gmail: Google's answer of 10.11.2026, and the reply
+
+The restricted-scope review was submitted with the site on a domain of our
+own: https://clearviews.ai/ifocus/ (home), `/ifocus/privacy`, `/ifocus/terms`
+— the three self-contained pages of `~/Desktop/PerfectSpouse-Play/site-upload`
+(the site repo's `tools/standalone.py`), uploaded by hand. Google's Third-Party
+Data Safety Team answered on 10.11.2026 (project 1033900899159,
+`ifocus-512011`) with five items:
+
+1. **The privacy policy names no data protection mechanisms.** Added the same
+   day: PRIVACY.md, "How your data is protected" (on-device only, Android's
+   sandbox and file encryption, HTTPS only, the token held by Play services,
+   a week's retention, deletion, no transfer). The site's `privacy.html` and
+   `site-upload/privacy.html` are remade; **upload `site-upload/privacy.html`
+   to clearviews.ai** before replying.
+2. **The justification doesn't say why `gmail.readonly`, or why nothing
+   narrower.** The new one, for Data Access → "How will the scopes be used?"
+   (997 of 1000 characters):
+
+   > IFocus (Android) turns the user's messages and emails into summaries, reminders and calendar events, using an AI model that runs on the phone. What the user gets from gmail.readonly, only after turning on "Full emails from Gmail" in Settings (off by default): (1) every new inbox email is read in full, so its summary, tasks and events come from the whole body, not a notification's first lines; (2) attachments (PDF, Office, pictures) are read, e.g. an invitation's date and place; (3) emails Gmail shows no notification for (bills, appointments) become reminders; (4) the sender's address ties the email to a person the user follows. API calls,: users.getProfile, history.list (INBOX, messageAdded), messages.get (full), attachments.get. Narrower scopes can't do this: gmail.metadata returns no body or attachments, gmail.addons.* work only inside a Gmail add-on, and there is no per-message scope. The app never sends, changes or deletes mail. No Gmail data leaves the phone; we have no server.
+
+3. **Scope discrepancy.** Checked on 10.11.2026: the console's Data Access
+   lists exactly `drive.file` (non-sensitive) and `gmail.readonly`
+   (restricted), and the code asks for exactly these (`GoogleAccess.DRIVE_FILE`,
+   `Gmail.SCOPE`), each on its own, when its feature is first used. The first
+   video showed only Gmail's consent screen, so `drive.file` was never seen:
+   the new video shows both.
+4. **A new demo video**, showing all of it. In English captions, with
+   Google's screens in English:
+   - the app's name and the OAuth client (Settings → the Gmail switch);
+   - Google's unverified screen, then the consent screen with **"See access
+     details" opened**, so the scope's full text is readable; Continue;
+   - "מחובר · <account>";
+   - an email from a followed person, long, with a PDF: the summary quotes
+     what's past the first lines, the PDF's date and place become an event;
+   - an email no notification came for (a bill, an appointment from a sender
+     not followed): its reminder;
+   - Gmail itself, to show nothing changed there (read-only: still unread,
+     nothing sent or deleted);
+   - `drive.file`: creating a sharing group (the consent screen with "See,
+     edit, create and delete only the specific Google Drive files you use
+     with this app"), and the sheet it made in Drive; on a phone, also the
+     picker for a sign-up sheet;
+   - "לנתק" for each.
+5. **Test credentials and steps.** The app has no accounts or login of its
+   own; the reviewer needs the app (it's in closed testing) and any Google
+   account. The steps are in the reply below.
+
+**The reply** (to the same email, after the policy is uploaded, the
+justification saved and the video on YouTube, unlisted):
+
+> Hello,
+>
+> Thank you for the review of project 1033900899159 (ifocus-512011). Each
+> item, in order:
+>
+> 1. Privacy policy. The policy now has a section on data protection, "How
+>    your data is protected": https://clearviews.ai/ifocus/privacy
+>    In short: IFocus has no servers. Gmail data is downloaded straight from
+>    Google to the user's phone over HTTPS (TLS) only, processed there by an
+>    on-device AI model, and kept only in the app's private storage, which is
+>    sandboxed from other apps, encrypted by Android's file-based encryption
+>    and excluded from cloud backup. The OAuth grant is held by Google Play
+>    services; the app holds a short-lived access token in memory only.
+>    Emails and attachments are deleted after a week; the user can disconnect
+>    (which revokes the grant) or delete all data at any time. No Gmail data
+>    is transferred to the developer or to any third party.
+>
+> 2. Scope justification, https://www.googleapis.com/auth/gmail.readonly.
+>    IFocus is an Android app that turns the user's messages and emails into
+>    summaries, reminders and calendar events, with an AI model that runs on
+>    the phone. Gmail is off by default; the user turns on "Full emails from
+>    Gmail" in Settings. From then on the user gets:
+>    - a summary, tasks and events made from the whole body of each new inbox
+>      email (messages.get, format=full), not only from the first lines a
+>      notification shows;
+>    - the content of attachments (PDF, Office files, pictures), for example
+>      the date and place in a PDF invitation (messages.attachments.get);
+>    - reminders from emails Gmail shows no notification for, such as bills
+>      and appointments (history.list on INBOX, every 30 minutes);
+>    - each email placed with the right person, by the sender's address.
+>    This is the whole extent of the use: users.getProfile, history.list,
+>    messages.get and attachments.get, read-only, for new inbox mail since
+>    the user connected (not promotions, social, spam or sent mail).
+>    Why nothing narrower works: gmail.metadata returns headers only, with no
+>    body and no attachments, which are exactly what the feature reads;
+>    gmail.addons.current.message.* scopes work only inside a Gmail add-on,
+>    not in an Android app, and only for a message the user has open;
+>    gmail.labels, gmail.send, gmail.compose and gmail.insert give no read
+>    access. gmail.readonly is the narrowest scope that returns a message's
+>    body and attachments, and the app needs no write access: it never
+>    sends, changes or deletes mail.
+>
+> 3. Scope discrepancy. The Cloud Console's Data Access lists exactly two
+>    scopes, and the app's code requests exactly these two:
+>    https://www.googleapis.com/auth/drive.file (non-sensitive) and
+>    https://www.googleapis.com/auth/gmail.readonly. The app requests each
+>    one separately, when the user first uses its feature (incremental
+>    authorization), so the Gmail consent screen shows gmail.readonly alone;
+>    the first video showed only that screen. The new video shows both
+>    consent screens, with the access details expanded.
+>
+> 4. Demo video: <YouTube link>
+>    It shows the Gmail consent flow with the scope's details expanded, every
+>    user-facing feature that uses gmail.readonly (full email summary, an
+>    attachment read, a reminder from an email with no notification), Gmail
+>    unchanged afterwards, the drive.file consent flow and its feature, and
+>    disconnecting. The app requests no write or delete permission for Gmail.
+>
+> 5. Testing. IFocus has no login or account of its own and no server-side
+>    environment; it needs only a Google account on an Android phone
+>    (Android 10 or later). The app: <Play testing link>. Steps:
+>    a. Install and open IFocus; go through the setup (it downloads its
+>       AI models, several GB), and add one contact to follow.
+>    b. Settings (the gear) → "SMS ומיילים" → turn on "מיילים מלאים מ-Gmail"
+>       (Full emails from Gmail) → Google's consent screen → Continue. The
+>       item now shows "מחובר · <the account>".
+>    c. Send that account an email with a PDF attached. Within a minute or
+>       two IFocus shows a notification; the home screen shows the event or
+>       task, and the sender's page shows the summary and the PDF's text.
+>    d. Turn the switch off → "לנתק" to disconnect and revoke.
+>    The interface is in Hebrew; the video's captions translate each step.
+>
+> Best regards,
+> Tomer Pinchassi
+
+**Still ours to do:** the new video; a way for the reviewer to get the app
+(the closed test takes only listed testers: an open-testing link, or Play's
+internal app sharing link).
+
 ## Tried, and not yet
 
 Tried on the emulator (Android 15), installed from the bundle as Play would

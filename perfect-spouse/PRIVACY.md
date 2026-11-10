@@ -1,6 +1,6 @@
 # מדיניות פרטיות — IFocus
 
-עודכן: 4 בנובמבר 2026
+עודכן: 10 בנובמבר 2026
 
 IFocus מסכמת את השיחות וההודעות שלך עם האנשים שבחרת, ומזכירה לך מה ביקשו ממך. **הכול קורה בטלפון שלך: שום דבר לא נשלח אלינו.** מה שיוצא מהטלפון — רק מה שמפורט למטה, ב״חיבורים לרשת״.
 
@@ -34,6 +34,18 @@ IFocus מסכמת את השיחות וההודעות שלך עם האנשים ש
 
 אין באפליקציה פרסומות, ניתוח שימוש (אנליטיקס) או מעקב.
 
+## איך המידע מוגן
+כך נשמר כל מה שהאפליקציה קוראת, ובפרט המידע מחשבון Google שלך (מיילים וקבצים מצורפים מ-Gmail, גיליונות ב-Drive):
+- **נשאר בטלפון.** ל-IFocus אין שרתים. המיילים, הקבצים שמצורפים אליהם, והסיכומים, המשימות והאירועים שנוצרו מהם מעובדים במודל שרץ בטלפון, ונשמרים רק באחסון הפרטי של האפליקציה, ש-Android לא נותן לאפליקציות אחרות לקרוא. לנו, המפתחים, אין גישה אליהם, ואף אדם לא קורא אותם.
+- **מוצפן בטלפון.** האחסון הזה מוצפן בהצפנת הקבצים של Android, עם מפתחות שקשורים לנעילת המסך שלך. המידע של האפליקציה לא נכלל בגיבוי של Android לענן.
+- **מוצפן בדרך.** האפליקציה פונה ל-Google ישירות מהטלפון, רק בחיבור מוצפן (HTTPS/TLS); חיבורים לא מוצפנים חסומים בה. שום דבר לא עובר דרך שרת שלנו או של מישהו אחר.
+- **ההרשאה של Google לא נשמרת באפליקציה.** את ההרשאה מחזיקים שירותי Google Play בטלפון. האפליקציה מקבלת מהם אסימון גישה קצר מועד כשהיא צריכה אותו, מחזיקה אותו בזיכרון בלבד ולא כותבת אותו לאחסון. היא מבקשת רק את ההרשאות המצומצמות ביותר: קריאה בלבד ב-Gmail, ורק קבצים שבחרת ב-Drive.
+- **נשמר לזמן קצר, ואפשר למחוק.** מיילים, קבצים מצורפים וסיכומים נמחקים אחרי שבוע; תזכורות ואירועים פתוחים — כשמסמנים אותם. ״לנתק״ בהגדרות מבטל מיד את ההרשאה ב-Google; ״למחוק את כל המידע״ בהגדרות מוחק הכול מהטלפון, וכך גם הסרת האפליקציה.
+- **רישום לבדיקת תקלות.** האפליקציה כותבת בתיקייה שלה בטלפון מה היא החליטה ולמה (למשל, הניסוח של משימה שנוצרה). הוא נשמר שבועיים, ולא יוצא מהטלפון.
+- **לא מועבר לאף אחד.** המידע לא נמכר, לא משמש לפרסום או לאימון מודלים, ולא מועבר לצד שלישי. מהטלפון יוצא רק מה שבחרת בעצמך לשתף בקבוצת שיתוף, לגיליון ב-Drive של הקבוצה.
+
+אם מצאת בעיית אבטחה, כתבו לנו לכתובת שלמטה ונטפל בה בהקדם.
+
 ## יצירת קשר
 שאלות ובקשות בנושא פרטיות: tomer.pinchassi@gmail.com
 
@@ -41,7 +53,7 @@ IFocus מסכמת את השיחות וההודעות שלך עם האנשים ש
 
 # Privacy policy — IFocus
 
-Updated: 4 November 2026
+Updated: 10 November 2026
 
 IFocus summarizes your calls and messages with the people you choose,
 and reminds you of what they asked of you. **Everything happens on your phone:
@@ -159,6 +171,41 @@ Google APIs will adhere to the
 including the Limited Use requirements.
 
 The app has no ads, analytics or tracking.
+
+## How your data is protected
+This is how everything the app reads is kept safe, and the data from your
+Google account in particular (Gmail emails and attachments, Drive sheets):
+- **It stays on your phone.** IFocus has no servers. Emails, their
+  attachments, and the summaries, tasks and events made from them are
+  processed by a model that runs on the phone, and kept only in the app's
+  private storage, which Android doesn't let other apps read. We, the
+  developers, have no access to them, and no person reads them.
+- **Encrypted at rest.** That storage is encrypted by Android's file-based
+  encryption, with keys tied to your screen lock. The app's data is left out
+  of Android's cloud backup.
+- **Encrypted in transit.** The app talks to Google straight from the phone,
+  only over an encrypted connection (HTTPS/TLS); unencrypted connections are
+  blocked in it. Nothing passes through a server of ours or anyone else's.
+- **Google's permission isn't kept by the app.** The permission is held by
+  Google Play services on the phone. The app gets a short-lived access token
+  from it when it needs one, holds it in memory only, and never writes it to
+  storage. It asks only for the narrowest permissions: read-only for Gmail,
+  and only the files you pick for Drive.
+- **Kept briefly, and yours to delete.** Emails, attachments and summaries
+  are deleted after a week; open reminders and events, when you mark them
+  done. "לנתק" (Disconnect) in Settings takes the Google permission back at
+  once; "למחוק את כל המידע" (Delete all data) in Settings deletes everything
+  from the phone, and so does removing the app.
+- **A log for finding faults.** The app writes, in its own folder on the
+  phone, what it decided and why (for example, the wording of a task it
+  made). It's kept for two weeks, and never leaves the phone.
+- **Never passed on.** The data isn't sold, used for ads or for training AI
+  models, or given to any third party. The only thing that leaves the phone
+  is what you yourself choose to share with a sharing group, to the group's
+  sheet in Drive.
+
+If you find a security problem, write to the address below and we'll deal
+with it promptly.
 
 ## Contact
 Questions and requests about privacy:  tomer.pinchassi@gmail.com
