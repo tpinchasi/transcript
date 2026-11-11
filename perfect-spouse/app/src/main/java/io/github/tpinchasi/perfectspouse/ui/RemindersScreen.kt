@@ -504,7 +504,7 @@ fun ReminderSheet(item: People.Item, askWhen: Boolean = false, onDismiss: () -> 
                         else -> "מההודעות:"
                     }
                     Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    t.sources.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    t.sources.forEach { Text(io.github.tpinchasi.perfectspouse.Chats.shownSource(it), style = MaterialTheme.typography.bodySmall) }
                 }
             }
         },

@@ -1226,6 +1226,17 @@ object Chats {
         return lastDay
     }
 
+    /** A source line as shown ("מה יצר"): a forwarded one as "הועברה על ידי מיכל: «…»", not the model's
+     *  mark (UX capture of 0.9.59: I18 showed "[העביר/ה הודעה שמישהו אחר כתב:]" as it is). */
+    fun shownSource(line: String): String {
+        val mark = "$FORWARDED_HE "
+        if (mark !in line) return line
+        return "הועברה על ידי " + line.substringBefore(": ") + ": " + line.substringAfter(mark)
+    }
+
+    /** Whether a source line is a forwarded message's. */
+    fun fromForwarded(line: String) = FORWARDED_HE in line
+
     /** A forwarded message's words, on each of its lines: quoted, after whose they aren't. As the sender's
      *  line with a mark before it, a forwarded "שתשלח לי את הדוח" from someone's manager still came out as
      *  the sender's request (Gemma on the Mac, 11.11.2026). */

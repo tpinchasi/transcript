@@ -2521,6 +2521,10 @@ forwarded it. WhatsApp says a message was forwarded only to a linked device
   "תוכל לטפל בזה?" came out yes (0.79); the rest at 0.27 or less, the
   user's or not (a notice to parents or tenants doesn't say whose it is).
 - The message list says "הועברה".
+- Found capturing it (0.9.60): "מה יצר" shows a forwarded source as
+  "הועברה על ידי מיכל: «…»", not the model's mark; a "לבדיקה" row says why
+  it waits ("מהודעה שהועברה: לא ביקשו ממך במפורש", or not sure it's the
+  user's) and, tapped, shows what made it before it's kept.
 
 ## Not done yet
 

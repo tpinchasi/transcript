@@ -23,6 +23,11 @@ class ForwardedTest {
         assertTrue(lines.any { it == "דנה: תוכל לטפל בזה?" })
         // None forwarded: nothing said of it.
         assertFalse(Chats.summaryInput(Chat("דנה"), messages.drop(1), true).first.contains("הועברה"))
+        // Shown to the user without the model's mark.
+        val source = Chats.withSources(listOf(ParsedTask("אני", "להביא 20 ש״ח לטיול", null)), listOf(fwd), "תומר").single().sources.single()
+        assertTrue(Chats.fromForwarded(source))
+        assertEquals("הועברה על ידי דנה: «שלום הורים, מחר כל ילד מביא 20 ש״ח לטיול»", Chats.shownSource(source))
+        assertEquals("דנה: בסדר", Chats.shownSource("דנה: בסדר"))
         // Kept so.
         val chat = Chat.fromJson(Chat("דנה", messages = messages).toJson())
         assertEquals(listOf(true, false), chat.messages.map { it.forwarded })

@@ -252,12 +252,32 @@ fun TasksScreen(padding: PaddingValues) {
     }
 }
 
-/** A task in "לבדיקה": its words, where it came from, and the two answers. */
+/** A task in "לבדיקה": its words, why it's waiting, where it came from, and the two answers. Tapped, what
+ *  made it (its reason and messages), before it's kept (UX capture of 0.9.59: B15 said nothing of why, and
+ *  its "מה יצר" was out of reach). */
 @Composable
 private fun ReviewRow(item: People.Item, owner: String, modifier: Modifier = Modifier, onAnswer: (keep: Boolean) -> Unit) {
+    val t = item.task
+    var open by remember(t.id) { mutableStateOf(false) }
+    val made = t.why != null || t.sources.isNotEmpty()
     Column(modifier) {
-        Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(top = 10.dp)
+                .then(if (made) Modifier.clickable(onClickLabel = if (open) "להסתיר מה יצר" else "מה יצר") { open = !open } else Modifier),
+        ) {
             Text(taskText(item.task, owner), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
+            Text(
+                when {
+                    t.sources.isNotEmpty() && t.sources.all(io.github.tpinchasi.perfectspouse.Chats::fromForwarded) -> "מהודעה שהועברה: לא ביקשו ממך במפורש"
+                    t.event -> "לא בטוח שרצית לשמור את האירוע"
+                    else -> "לא בטוח שזו משימה שלך"
+                } + if (made && !open) " · מה יצר?" else "",
+                Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (open) Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                t.why?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                t.sources.forEach { Text(io.github.tpinchasi.perfectspouse.Chats.shownSource(it), style = MaterialTheme.typography.bodySmall) }
+            }
             // Its day (an event's, B13 of 0.9.55's capture, showed none) on a line of its own: beside where
             // it's from ("מיכל · היום"), two times on one line read as if the event were today (0.9.56's).
             whenLine(item.task, System.currentTimeMillis())?.let { w ->
