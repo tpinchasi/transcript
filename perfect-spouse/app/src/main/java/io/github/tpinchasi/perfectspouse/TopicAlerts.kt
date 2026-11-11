@@ -58,17 +58,39 @@ object TopicAlerts {
 
     private fun strings(a: JSONArray?): List<String> = a?.let { (0 until it.length()).map { i -> it.getString(i) } }.orEmpty()
 
+    /** When the message `line` (a line of Chats.summaryInput: "who: text") was sent, of `messages`; null: not found. */
+    fun timeOf(line: String, messages: List<ChatMessage>): Long? {
+        val text = line.substringAfter(": ", line).trim()
+        return messages.lastOrNull { m ->
+            val said = (m.voice?.transcript ?: m.text).trim()
+            said.isNotEmpty() && (text.contains(said.take(60)) || said.contains(text.take(60)))
+        }?.time
+    }
+
     /** `person`'s alerts, newest first. */
     fun alerts(context: Context, person: String): List<Alert> {
         val a = load(context, person).optJSONArray("alerts") ?: return emptyList()
         return (0 until a.length()).map { a.getJSONObject(it) }.map { Alert(it.getLong("at"), it.getString("topic"), it.getString("line")) }.reversed()
     }
 
-    private fun add(context: Context, person: String, alerts: List<Alert>) = change(context, person) { o ->
-        val a = o.optJSONArray("alerts") ?: JSONArray()
-        alerts.forEach { a.put(JSONObject().put("at", it.at).put("topic", it.topic).put("line", it.line)) }
-        o.put("alerts", JSONArray((0 until a.length()).map { a.get(it) }.takeLast(MAX_ALERTS)))
+    /** `alerts` kept, but not one already alerted (the same messages summarized again, "לסכם מחדש"); returns the new ones. */
+    private fun add(context: Context, person: String, alerts: List<Alert>): List<Alert> {
+        var added = emptyList<Alert>()
+        change(context, person) { o ->
+            val a = o.optJSONArray("alerts") ?: JSONArray()
+            val had = (0 until a.length()).map { a.getJSONObject(it) }.map { it.getString("topic") to it.getString("line") }.toSet() +
+                strings(o.optJSONArray("told")).map { it.substringBefore('\u0001') to it.substringAfter('\u0001') }
+            added = alerts.filter { (it.topic to it.line) !in had }.distinctBy { it.topic to it.line }
+            added.forEach { a.put(JSONObject().put("at", it.at).put("topic", it.topic).put("line", it.line)) }
+            o.put("alerts", JSONArray((0 until a.length()).map { a.get(it) }.takeLast(MAX_ALERTS)))
+            // Told of, even once off the list: not again (a message is its sender's and words; the same words again later are rare).
+            o.put("told", JSONArray((strings(o.optJSONArray("told")) + added.map { it.topic + "\u0001" + it.line }).distinct().takeLast(MAX_TOLD)))
+        }
+        return added
     }
+
+    /** Alerts remembered as told, per person. */
+    private const val MAX_TOLD = 500
 
     /** What `topic` isn't, as the user said ("לא בנושא"). */
     fun offTopic(context: Context, person: String, topic: String): List<String> = strings(load(context, person).optJSONObject("off")?.optJSONArray(topic))
@@ -113,11 +135,10 @@ ${numbered.joinToString("\n")}
             Watch.picked(ask(system, user), byNumber)
         }.distinct()
 
-    /** Each topic looked for in `lines`; a message goes with the first topic it's about. */
-    fun look(topics: List<String>, where: String, lines: List<String>, off: (String) -> List<String>, ask: (String, String) -> String): List<Pair<String, String>> {
-        val seen = HashSet<String>()
-        return topics.flatMap { topic -> find(topic, where, lines, off(topic), ask).filter { seen.add(it) }.map { topic to it } }
-    }
+    /** Each topic looked for in `lines`: (topic, message) for each found; a message about two topics is under both
+     *  ("SanDisk ב-880" is about מניות and SanDisk: under the first only, the alert said only "מניות"). */
+    fun look(topics: List<String>, where: String, lines: List<String>, off: (String) -> List<String>, ask: (String, String) -> String): List<Pair<String, String>> =
+        topics.flatMap { topic -> find(topic, where, lines, off(topic), ask).map { topic to it } }
 
     private const val SUGGEST = """על מה בדיוק מדברים בהודעות האלה? כתוב עד $MAX_SUGGESTED נושאים שחוזרים בהן, כל אחד במילה עד שלוש מילים, בשם שבו קוראים לו בהודעות עצמן — הדבר המסוים שמדברים עליו, לא קטגוריה כללית. שורה לכל נושא, בלי מספרים ובלי הסברים. בלי ברכות, שיחות חולין ורגשות."""
 
@@ -141,7 +162,7 @@ ${numbered.joinToString("\n")}
     // ---- On the phone ----
 
     /** `lines` of `person`'s (new messages, or a call) looked through for their topics; each found is alerted. */
-    fun check(context: Context, s: Summarizer, person: String, chat: Chat, profile: ContactProfile, lines: List<String>, at: Long) {
+    fun check(context: Context, s: Summarizer, person: String, chat: Chat, profile: ContactProfile, lines: List<String>, at: (String) -> Long) {
         if (!profile.alertsOnly || lines.isEmpty()) return
         val found = theirs(look(profile.topics, where(chat), lines, { offTopic(context, person, it) }) { system, user ->
             s.ask(system, user, MAX_NUMBERS, Summarizer.CONTEXT_TOKENS)
@@ -149,9 +170,8 @@ ${numbered.joinToString("\n")}
         Trail.note(context, "topics ($person): ${profile.topics.size} looked for, ${found.size} of theirs found" +
             found.groupingBy { it.first }.eachCount().entries.joinToString("") { "; ${it.key}: ${it.value}" })
         if (found.isEmpty()) return
-        val alerts = found.map { (topic, line) -> Alert(at, topic, line) }
-        add(context, person, alerts)
-        notify(context, person, alerts)
+        val alerts = add(context, person, found.map { (topic, line) -> Alert(at(line), topic, line) })
+        if (alerts.isNotEmpty()) notify(context, person, alerts)
     }
 
     /** What they wrote, not the user ("אני: …"): the user knows what they said themselves. A day's
@@ -172,7 +192,7 @@ ${numbered.joinToString("\n")}
     /** One alert for what was found together (a burst of their messages), not one a message. */
     private fun notify(context: Context, person: String, alerts: List<Alert>) {
         channel(context)
-        val id = 7_000_000 + ((person + alerts.first().at).hashCode() and 0xFFFFF)
+        val id = 7_000_000 + ((person + alerts.first().line).hashCode() and 0xFFFFF)
         val open = PendingIntent.getActivity(
             context, id,
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(MainActivity.EXTRA_CHAT, person),
@@ -186,7 +206,7 @@ ${numbered.joinToString("\n")}
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         // In a chat with one person, their name is in the title: the lines without it.
-        val lines = alerts.map { a -> if (a.line.startsWith("$person: ")) a.line.removePrefix("$person: ") else a.line }
+        val lines = alerts.map { it.line }.distinct().map { l -> if (l.startsWith("$person: ")) l.removePrefix("$person: ") else l }
         val text = lines.take(SHOWN).joinToString("\n") + if (lines.size > SHOWN) "\n+ עוד ${lines.size - SHOWN}" else ""
         val n = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)

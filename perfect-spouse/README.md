@@ -2435,6 +2435,17 @@ the user cares about. Per person (the user's word), and easy to set up.
   the model first gave categories ("התנהלות משפחתית"), so it's asked for
   the thing itself, as the messages name it.
 
+## Found capturing 0.9.50's screens (0.9.51)
+
+- A task's sheet scrolls: with "עריכה" and "זו לא משימה", a task with a
+  reminder had "מחיקה" and "זו לא משימה" below the screen.
+- A topic's alert is at its own message's time (`TopicAlerts.timeOf`), not
+  the burst's last; a message about two topics is under both ("SanDisk
+  ב-880" was only "מניות"), one row on the page; and a message alerted once
+  isn't again when summarized again ("לסכם מחדש").
+- The badge's topics are "מניות, SanDisk": "·" already parts it from who
+  they are.
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

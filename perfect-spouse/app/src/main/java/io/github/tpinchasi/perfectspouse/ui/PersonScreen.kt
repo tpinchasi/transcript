@@ -239,16 +239,19 @@ fun PersonScreen(name: String) {
             if (d.profile.alertsOnly || alerts.isNotEmpty()) {
                 item { SectionTitle("התראות על נושאים") }
                 if (alerts.isEmpty()) item { Pending("כשידברו על " + d.profile.topics.joinToString(" או ") { "״$it״" } + " — תקפוץ לך התראה, והיא תופיע כאן") }
-                items(alerts.take(10), key = { "alert${it.at}${it.topic}${it.line.hashCode()}" }) { a ->
+                // A message about two topics is one row, with both.
+                items(alerts.groupBy { it.line }.values.take(10).toList(), key = { "alert${it.first().at}${it.first().line.hashCode()}" }) { same ->
+                    val a = same.first()
+                    val topics = same.map { it.topic }.distinct()
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                        Text(a.topic + " · " + Dates.dayAndTime(a.at), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(topics.joinToString(", ") + " · " + Dates.dayAndTime(a.at), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         Text(a.line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
                         Text(
                             "לא בנושא", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 2.dp).clickable {
-                                io.github.tpinchasi.perfectspouse.TopicAlerts.markOffTopic(context, name, a.topic, a.line)
+                                topics.forEach { io.github.tpinchasi.perfectspouse.TopicAlerts.markOffTopic(context, name, it, a.line) }
                                 Jobs.changes.value++
-                                nav.tell("נלמד: הודעות כאלה לא על ״${a.topic}״")
+                                nav.tell("נלמד: הודעות כאלה לא על " + topics.joinToString(" או ") { "״$it״" })
                             }.padding(vertical = 6.dp),
                         )
                     }

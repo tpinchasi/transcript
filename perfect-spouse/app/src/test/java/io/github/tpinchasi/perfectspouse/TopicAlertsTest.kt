@@ -16,14 +16,17 @@ class TopicAlertsTest {
     )
 
     @Test
-    fun eachMessageOnceUnderItsFirstTopic() {
+    fun eachMessageUnderEachOfItsTopics() {
         val asked = mutableListOf<String>()
-        // The model's numbers: messages 1 and 3 are about stocks, 1 about SanDisk too.
+        // The model's numbers: messages 1 and 3 are about stocks, 1 about SanDisk too: under both.
         val found = TopicAlerts.look(listOf("מניות", "SanDisk"), "עם תומר עקירב", lines, { t -> if (t == "SanDisk") listOf("אני: מה עם טל?") else emptyList() }) { _, user ->
             asked += user
             if ("\"מניות\"" in user) "1, 3" else "1"
         }
-        assertEquals(listOf("מניות" to "אני: ראית סנדיסק? 880", "מניות" to "תומר עקירב: 800 לדעתי זה רף תחתון"), found)
+        assertEquals(
+            listOf("מניות" to "אני: ראית סנדיסק? 880", "מניות" to "תומר עקירב: 800 לדעתי זה רף תחתון", "SanDisk" to "אני: ראית סנדיסק? 880"),
+            found,
+        )
         // The day's line isn't numbered; what a topic isn't is given with it.
         assertTrue(asked[0].contains("1. אני: ראית סנדיסק? 880") && asked[0].contains("--- יום רביעי"))
         assertFalse(asked[0].contains("אינן בנושא"))
@@ -59,5 +62,16 @@ class TopicAlertsTest {
             Kinds.outcome(p, group = false, notifySummaries = true).map { it.first },
         )
         assertTrue(Kinds.outcome(p, false, true).last().second.contains("״SanDisk״"))
+    }
+
+    @Test
+    fun eachAlertAtItsOwnMessage() {
+        val at = { s: String -> java.time.LocalDateTime.parse(s).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }
+        val messages = listOf(
+            ChatMessage(at("2026-11-05T16:00"), "דני", "SanDisk ב-880, נכנסים?"),
+            ChatMessage(at("2026-11-05T17:10"), "דני", "טוב, נדבר"),
+        )
+        assertEquals(at("2026-11-05T16:00"), TopicAlerts.timeOf("דני: SanDisk ב-880, נכנסים?", messages))
+        assertEquals(null, TopicAlerts.timeOf("דני: משהו אחר", messages))
     }
 }

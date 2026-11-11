@@ -74,9 +74,9 @@ fun shownRelationship(p: io.github.tpinchasi.perfectspouse.ContactProfile): Stri
     if (p.relationship.isEmpty() || p.about.isBlank() || io.github.tpinchasi.perfectspouse.Kinds.of(p.relationship) != null) p.relationship
     else p.about.lineSequence().first().trim()
 
-/** "רק התראות: מניות · SanDisk" under their name, when that's chosen (TopicAlerts): never quiet unseen. */
+/** "רק התראות: מניות, SanDisk" under their name, when that's chosen (TopicAlerts): never quiet unseen. */
 fun alertsBadge(p: io.github.tpinchasi.perfectspouse.ContactProfile): String? =
-    if (p.alertsOnly) "רק התראות: " + p.topics.joinToString(" · ") else null
+    if (p.alertsOnly) "רק התראות: " + p.topics.joinToString(", ") else null
 
 /** Follows `name` (calls, WhatsApp and SMS), with their number if picked
  *  from the contacts; their messages still showing are read right away. */

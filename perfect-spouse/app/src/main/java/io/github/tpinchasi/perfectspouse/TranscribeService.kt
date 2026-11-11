@@ -873,7 +873,7 @@ class TranscribeService : Service() {
         val s = Summarizer(this, modelFile, Device.summaryThreads())
         summarizer = s
         // "רק התראות על נושאים": the new messages looked through for the topics first (TopicAlerts).
-        if (profile.alertsOnly) TopicAlerts.check(this, s, name, chat, profile, Chats.newLines(lines), messages.last().time)
+        if (profile.alertsOnly) TopicAlerts.check(this, s, name, chat, profile, Chats.newLines(lines)) { TopicAlerts.timeOf(it, messages) ?: messages.last().time }
         val asEarlier = when {
             rolling != null -> Summarizer.Earlier.ROLLING
             earlier.isNotEmpty() -> Summarizer.Earlier.CONTEXT
@@ -1180,7 +1180,7 @@ class TranscribeService : Service() {
             // "רק התראות על נושאים": the call looked through for the topics (TopicAlerts).
             if (profile.alertsOnly) {
                 val (_, callLines) = Summarizer.callInput(recording.title, recording.time, transcript, Summarizer.isHebrew(transcript), profile.about, MyVoice.load(this).name, emptyList())
-                TopicAlerts.check(this, s, contact, Chats.load(this, contact) ?: Chat(contact), profile, callLines, start)
+                TopicAlerts.check(this, s, contact, Chats.load(this, contact) ?: Chat(contact), profile, callLines) { start }
             }
             // "רק התראה על מה שחשוב לי": what the call said about it, on top (Watch).
             val found = if (profile.show == ContactProfile.Show.ALERT && profile.focus.isNotBlank()) {
