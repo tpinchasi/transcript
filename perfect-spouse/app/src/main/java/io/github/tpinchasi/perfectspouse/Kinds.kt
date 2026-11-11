@@ -100,15 +100,31 @@ object Kinds {
     fun outcome(p: ContactProfile, group: Boolean, notifySummaries: Boolean): List<Pair<Line, String>> {
         val focus = p.focus.trim().replace('\n', ' ')
         val remind = p.remind.trim().replace('\n', ' ')
-        // "משימות ואירועים" off, or topics to alert of (TopicAlerts): each said.
-        if (p.noTasks || p.alertsOn) {
+        // Something kept, notified or alerted of not as for everyone (ContactProfile.custom): each said.
+        if (p.custom) {
             val topics = if (p.alertsOn) "התראה קופצת כשמדברים על: " + p.topics.joinToString(", ") { "״$it״" } else null
             val what = if (group) "סיכום של ההודעות" else "סיכום של כל שיחה והודעות"
+            val tasks = when {
+                p.onlyMine -> "תזכורת רק על מה שעליך לעשות"
+                group -> "תזכורת על מה שביקשו ממך בקבוצה"
+                else -> "תזכורת על כל מה שביקשו ממך או שהבטחת לעשות"
+            }
+            val new = when {
+                p.noNewAlerts || !notifySummaries || p.noTasks && p.noEvents -> null
+                p.noEvents -> "התראה על משימות חדשות"
+                p.noTasks -> "התראה על אירועים חדשים"
+                else -> "התראה על משימות ואירועים חדשים"
+            }
             return listOf(
                 // As anyone's (UX capture of 0.9.52: "סיכומים, בדף הזה" for a contact with tasks on).
                 Line.SUMMARY to if (focus.isEmpty()) what else "$what, בעיקר על: ״$focus״",
-                Line.REMINDERS to if (p.noTasks) "בלי משימות ואירועים" else if (group) "תזכורת על מה שביקשו ממך בקבוצה" else "תזכורת על כל מה שביקשו ממך או שהבטחת לעשות",
-                Line.NOTIFY to listOfNotNull(if (p.noTasks || !notifySummaries) null else "התראה על משימות ואירועים חדשים", topics).joinToString("; ").ifEmpty { "בלי התראות" },
+                Line.REMINDERS to when {
+                    p.noTasks && p.noEvents -> "בלי משימות ואירועים"
+                    p.noTasks -> "רק אירועים, בלי משימות"
+                    p.noEvents -> "$tasks; בלי אירועים"
+                    else -> tasks
+                },
+                Line.NOTIFY to listOfNotNull(new, topics).joinToString("; ").ifEmpty { "בלי התראות" },
             ) + calendar(p)
         }
         // "רק מה שביקשתי לדעת": on their page, never notified (22.10.2026).

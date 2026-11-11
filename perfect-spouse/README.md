@@ -2465,6 +2465,23 @@ model. What's not as for everyone is said under their name ("בלי משימות
 - "מה יגיע אליך" with tasks on says the summaries as for anyone ("סיכום של
   כל שיחה והודעות"), not "סיכומים, בדף הזה".
 
+## Which events, which tasks, what to alert of (0.9.54)
+
+A contact's settings ask three questions, in the user's words (11.11.2026),
+in place of 0.9.52's two switches:
+- "אילו אירועים לשמור?" הכול / בלי (`noEvents`).
+- "אילו משימות לשמור?" הכול / רק שלי / בלי (`noTasks`, `onlyMine`). "רק
+  שלי" keeps what's the user's to do (Reminders.isMine) and a group's for
+  everyone with a day, judged once who's to do each is known.
+- "על מה להתריע לך?": new tasks and events from them (`noNewAlerts`; Settings'
+  switch is still for everyone), and topics (TopicAlerts).
+
+Events and tasks are dropped by kind as soon as they're read
+(`ContactProfile.keepsKind`), so the checks after don't ask about them;
+"רק שלי" after MessageTasks or CallTasks (`keeps`). With both off nothing
+is read for them (`noReminders`), as before. "מה יגיע אליך" and the line
+under their name say each that's not as for everyone (`custom`).
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

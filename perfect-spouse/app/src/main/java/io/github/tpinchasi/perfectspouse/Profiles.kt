@@ -32,24 +32,43 @@ data class ContactProfile(
     /** What a family member (Kinds' family) is called in messages and sheets
      *  ("עופרי", "נועל׳ה"): their contact's name often isn't ("חיים שלי"). */
     val nicknames: List<String> = emptyList(),
-    /** "משימות ואירועים" turned off: none from them (the user, 11.11.2026: both on by default, each
-     *  turned off on its own). Said under their name, unlike the "what to show" modes that went quiet
-     *  unseen (28.10.2026). */
+    /** "אילו משימות לשמור?" "בלי": no tasks from them (the user, 11.11.2026: everything on by
+     *  default, each turned off on its own). Said under their name, unlike the "what to show" modes
+     *  that went quiet unseen (28.10.2026). Events are [noEvents]. */
     val noTasks: Boolean = false,
     /** "התראות על נושאים" turned off (TopicAlerts): on by default, alerting once there are [topics]. */
     val noTopicAlerts: Boolean = false,
     /** What to be alerted of when their messages or calls are about it, in the user's words ("מניות", "SanDisk"). */
     val topics: List<String> = emptyList(),
+    /** "אילו אירועים לשמור?" "בלי": no events from them (the user, 11.11.2026, asked apart from tasks). */
+    val noEvents: Boolean = false,
+    /** "אילו משימות לשמור?" "רק שלי": only what's the user's to do (Reminders.isMine), not what
+     *  they'll do themselves. */
+    val onlyMine: Boolean = false,
+    /** "על מה להתריע לך?" "משימות ואירועים חדשים" off: kept, but not notified of (Settings'
+     *  notifySummaries is the same for everyone). */
+    val noNewAlerts: Boolean = false,
 ) {
     val isEmpty: Boolean get() = about.isBlank() && focus.isBlank() && remind.isBlank() && show == Show.ALL && !shopping && family.isEmpty() && calendar == null &&
-        email.isBlank() && nicknames.isEmpty() && !noTasks && !noTopicAlerts && topics.isEmpty()
+        email.isBlank() && nicknames.isEmpty() && !noTasks && !noTopicAlerts && topics.isEmpty() && !noEvents && !onlyMine && !noNewAlerts
 
     /** Their messages and calls are looked through for topics (TopicAlerts): on, with a topic to look for. */
     val alertsOn: Boolean get() = !noTopicAlerts && topics.isNotEmpty()
 
     /** No reminders or events from them: chosen ("רק סיכומים", an alert), or
      *  said in "על מה להזכיר לך" ("בלי התראות", "לא להזכיר כלום"). */
-    val noReminders: Boolean get() = show == Show.SUMMARIES || show == Show.ALERT || noTasks || Watch.saysNone(remind)
+    val noReminders: Boolean get() = show == Show.SUMMARIES || show == Show.ALERT || (noTasks && noEvents) || Watch.saysNone(remind)
+
+    /** Something of theirs isn't as for everyone (kept, notified, alerted of): said where they're set and under their name. */
+    val custom: Boolean get() = noTasks || noEvents || onlyMine || noNewAlerts || alertsOn
+
+    /** Whether a task or event of theirs is kept, by its kind alone: as soon as it's read, before who's to do it is known. */
+    fun keepsKind(t: ParsedTask): Boolean = if (t.event) !noEvents else !noTasks
+
+    /** Whether a task or event of theirs is kept, once who's to do it is known (`owner`, the user's name):
+     *  "רק שלי" keeps what's the user's, and a group's for everyone with a day (Reminders.isMine). */
+    fun keeps(t: ParsedTask, owner: String): Boolean = keepsKind(t) &&
+        (t.event || !onlyMine || Reminders.isMine(t.who, owner) || t.who.trim() == Chats.EVERYONE && t.due != null)
 
     /** Where a summary of theirs appears: "מה חדש" and its notification (it's
      *  always on their page). */
@@ -98,6 +117,9 @@ object Profiles {
                 o.optBoolean("noTasks"),
                 o.optBoolean("noTopicAlerts"),
                 (o.optJSONArray("topics") ?: org.json.JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } },
+                o.optBoolean("noEvents"),
+                o.optBoolean("onlyMine"),
+                o.optBoolean("noNewAlerts"),
             )
         }
     }.getOrNull()
@@ -111,6 +133,9 @@ object Profiles {
                 if (p.noTasks) put("noTasks", true)
                 if (p.noTopicAlerts) put("noTopicAlerts", true)
                 if (p.topics.isNotEmpty()) put("topics", org.json.JSONArray(p.topics))
+                if (p.noEvents) put("noEvents", true)
+                if (p.onlyMine) put("onlyMine", true)
+                if (p.noNewAlerts) put("noNewAlerts", true)
             }.toString()
 
     fun save(context: Context, name: String, p: ContactProfile) {

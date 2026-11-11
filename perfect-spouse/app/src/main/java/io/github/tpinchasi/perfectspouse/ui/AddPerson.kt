@@ -74,11 +74,21 @@ fun shownRelationship(p: io.github.tpinchasi.perfectspouse.ContactProfile): Stri
     if (p.relationship.isEmpty() || p.about.isBlank() || io.github.tpinchasi.perfectspouse.Kinds.of(p.relationship) != null) p.relationship
     else p.about.lineSequence().first().trim()
 
-/** Under their name, what's not as for everyone: "בלי משימות ואירועים", "התראות: מניות, SanDisk"
+/** Under their name, what's not as for everyone: "בלי אירועים", "רק משימות שלי", "התראות: מניות, SanDisk"
  *  (TopicAlerts). Never quiet unseen. */
 fun alertsBadge(p: io.github.tpinchasi.perfectspouse.ContactProfile): String? =
     listOfNotNull(
-        if (p.noTasks) "בלי משימות ואירועים" else null,
+        when {
+            p.noTasks && p.noEvents -> "בלי משימות ואירועים"
+            p.noEvents -> "בלי אירועים"
+            else -> null
+        },
+        when {
+            p.noTasks && !p.noEvents -> "בלי משימות"
+            p.onlyMine && !p.noTasks -> "רק משימות שלי"
+            else -> null
+        },
+        if (p.noNewAlerts && !(p.noTasks && p.noEvents)) "בלי התראה על חדשים" else null,
         if (p.alertsOn) "התראות: " + p.topics.joinToString(", ") else null,
     ).joinToString(" · ").ifEmpty { null }
 
