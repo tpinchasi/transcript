@@ -258,9 +258,13 @@ private fun ReviewRow(item: People.Item, owner: String, modifier: Modifier = Mod
     Column(modifier) {
         Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
             Text(taskText(item.task, owner), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
+            // Its day (an event's, B13 of 0.9.55's capture, showed none) on a line of its own: beside where
+            // it's from ("מיכל · היום"), two times on one line read as if the event were today (0.9.56's).
+            whenLine(item.task, System.currentTimeMillis())?.let { w ->
+                Text(w, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
             Text(
-                // Its day (an event's, B13 of 0.9.55's capture, showed none), then where it's from.
-                listOfNotNull(whenLine(item.task, System.currentTimeMillis()), Reminders.origin(item.person, item.task, item.via)).joinToString(" · "),
+                Reminders.origin(item.person, item.task, item.via),
                 Modifier.padding(top = 2.dp),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

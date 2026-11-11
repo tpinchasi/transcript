@@ -2495,6 +2495,12 @@ prompt ("נושאים שחשוב שנשים לב אליהם") is gone.
 - Their page's section is "התראות שביקשת" (the notification channel too).
 - The tour has a step for each of the two questions.
 
+## Found capturing 0.9.56's screens (0.9.57)
+
+- The tour's tasks step lights the question's row, as the events step does.
+- The events step says "את מה שכתבת", not "אותן".
+- A row in "לבדיקה" has its day on a line of its own, apart from when it came.
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

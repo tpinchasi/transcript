@@ -205,7 +205,7 @@ private fun ModeChoice(name: String, group: Boolean, p: ContactProfile, @Suppres
         )
         question("אילו משימות לשמור?", !p.noTasks, "person:tasks") { onChange(p.copy(noTasks = !it)) }
         if (!p.noTasks) OutlinedTextField(
-            p.tasks, { onChange(p.copy(tasks = it)) }, Modifier.fillMaxWidth().spot("person:tasks"),
+            p.tasks, { onChange(p.copy(tasks = it)) }, Modifier.fillMaxWidth(),
             placeholder = { Text(Kinds.ALL) }, supportingText = { Text("למשל: ${if (group) "רק תשלומים וציוד להביא" else "רק מה שביקשו ממני לקנות או לשלם"}. ריק או ״${Kinds.ALL}״: כל המשימות $from") },
         )
         question("על מה להתריע לך?", p.alertOn, "person:alerts") { onChange(p.copy(alertOn = it)) }
