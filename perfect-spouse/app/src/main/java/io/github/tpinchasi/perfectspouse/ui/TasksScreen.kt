@@ -261,7 +261,11 @@ private fun ReviewRow(item: People.Item, owner: String, modifier: Modifier = Mod
             // Its day (an event's, B13 of 0.9.55's capture, showed none) on a line of its own: beside where
             // it's from ("מיכל · היום"), two times on one line read as if the event were today (0.9.56's).
             whenLine(item.task, System.currentTimeMillis())?.let { w ->
-                Text(w, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                // As ReminderRow's: an event's in tertiary, a task's plain; the brick red there is lateness (0.9.57's capture).
+                Text(
+                    w, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.labelMedium,
+                    color = if (item.task.event) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             Text(
                 Reminders.origin(item.person, item.task, item.via),

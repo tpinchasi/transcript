@@ -2500,6 +2500,7 @@ prompt ("נושאים שחשוב שנשים לב אליהם") is gone.
 - The tour's tasks step lights the question's row, as the events step does.
 - The events step says "את מה שכתבת", not "אותן".
 - A row in "לבדיקה" has its day on a line of its own, apart from when it came.
+- That day is coloured as a reminder row's (an event's tertiary), not in the red of lateness (0.9.58).
 
 ## Not done yet
 
