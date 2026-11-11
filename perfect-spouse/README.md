@@ -2465,22 +2465,24 @@ model. What's not as for everyone is said under their name ("בלי משימות
 - "מה יגיע אליך" with tasks on says the summaries as for anyone ("סיכום של
   כל שיחה והודעות"), not "סיכומים, בדף הזה".
 
-## Which events, which tasks, what to alert of (0.9.54)
+## Three questions, in the user's words (0.9.55)
 
-A contact's settings ask three questions, in the user's words (11.11.2026),
-in place of 0.9.52's two switches:
-- "אילו אירועים לשמור?" הכול / בלי (`noEvents`).
-- "אילו משימות לשמור?" הכול / רק שלי / בלי (`noTasks`, `onlyMine`). "רק
-  שלי" keeps what's the user's to do (Reminders.isMine) and a group's for
-  everyone with a day, judged once who's to do each is known.
-- "על מה להתריע לך?": new tasks and events from them (`noNewAlerts`; Settings'
-  switch is still for everyone), and topics (TopicAlerts).
-
-Events and tasks are dropped by kind as soon as they're read
-(`ContactProfile.keepsKind`), so the checks after don't ask about them;
-"רק שלי" after MessageTasks or CallTasks (`keeps`). With both off nothing
-is read for them (`noReminders`), as before. "מה יגיע אליך" and the line
-under their name say each that's not as for everyone (`custom`).
+0.9.54's chips weren't what the user meant (11.11.2026): each question is
+the user's own words, set by what the contact is (Kinds), and the general
+prompt ("נושאים שחשוב שנשים לב אליהם") is gone.
+- "אילו אירועים לשמור?" and "אילו משימות לשמור?": a switch, on, and the
+  words (`events`, `tasks`; Kind.events, Kind.tasks, "הכול" for a spouse).
+  Each event and task is asked about its kind's words (`Wanted`: P("כן")
+  ≥ 0.5 kept, < 0.03 left out, between to "לבדיקה"), with who the messages
+  are with and who's to do it. On the Mac (WantedMacTest, 42 cases): 27 of
+  28 wanted kept and 1 to review; of 14 unwanted, 11 out, 2 to review, 1
+  kept. Thresholds set on that same set.
+- "על מה להתריע לך?": off; on, it must be written (saved off when not),
+  and TopicAlerts looks for what's written. Suggested topics are added to
+  it with a tap.
+- Summaries lean on what's written for each kind that's on (`summaryFocus`).
+- Saved before: the kind's words; an "על מה להזכיר לך" of the user's own
+  becomes the tasks' words. focus and remind are no longer read.
 
 ## Not done yet
 

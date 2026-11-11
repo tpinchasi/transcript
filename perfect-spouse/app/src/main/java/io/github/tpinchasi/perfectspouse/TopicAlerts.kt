@@ -11,16 +11,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * "התראות על נושאים" (ContactProfile.topics; asked for, 10.11.2026:
+ * "על מה להתריע לך?" (ContactProfile.alertAbout; asked for, 10.11.2026:
  * "contacts I don't want tasks or events from, only notifications for
  * topics I'm interested in, that jump at me when found"). Per person, in
- * their settings, beside "משימות ואירועים": both on by default, each turned
- * off on its own (the user, 11.11.2026). The topics are in the user's words,
- * offered from what their messages are about ([suggest]).
+ * their settings, the third of three questions (the user, 11.11.2026): off
+ * by default, and when on, to be written, in the user's words; topics their
+ * messages are about are offered to add ([suggest]).
  *
  * Their messages are summarized as anyone's, when they go quiet a minute
  * (ChatSummaryJob), and kept on their page, with tasks and events unless
- * those are off (ContactProfile.noTasks).
+ * those are off (ContactProfile.noTasks, noEvents).
  * Before the summary, each topic is looked for in the new messages, as
  * "רק מה שביקשתי לדעת" did (Watch: the model gives the numbers of the
  * messages about it; asked so, it found all of them on the Mac, quoting
@@ -93,14 +93,18 @@ object TopicAlerts {
 
     /** Alerts remembered as told, per person. */
     private const val MAX_TOLD = 500
+    /** Where what's not on topic is kept (offTopic). */
+    private const val OFF = "*"
 
-    /** What `topic` isn't, as the user said ("לא בנושא"). */
-    fun offTopic(context: Context, person: String, topic: String): List<String> = strings(load(context, person).optJSONObject("off")?.optJSONArray(topic))
+    /** What `topic` isn't, as the user said ("לא בנושא"). Kept for the person, not the words: what's
+     *  written is edited (ContactProfile.alertAbout), what it isn't stays. */
+    fun offTopic(context: Context, person: String, @Suppress("UNUSED_PARAMETER") topic: String): List<String> =
+        strings(load(context, person).optJSONObject("off")?.optJSONArray(OFF))
 
     /** "לא בנושא": `line` kept as what `topic` isn't, and its alert gone. */
     fun markOffTopic(context: Context, person: String, topic: String, line: String) = change(context, person) { o ->
         val off = o.optJSONObject("off") ?: JSONObject()
-        off.put(topic, JSONArray((strings(off.optJSONArray(topic)) + line).distinct().takeLast(MAX_OFF)))
+        off.put(OFF, JSONArray((strings(off.optJSONArray(OFF)) + line).distinct().takeLast(MAX_OFF)))
         o.put("off", off)
         val a = o.optJSONArray("alerts") ?: JSONArray()
         o.put("alerts", JSONArray((0 until a.length()).map { a.getJSONObject(it) }.filterNot { it.getString("topic") == topic && it.getString("line") == line }))
@@ -166,10 +170,10 @@ ${numbered.joinToString("\n")}
     /** `lines` of `person`'s (new messages, or a call) looked through for their topics; each found is alerted. */
     fun check(context: Context, s: Summarizer, person: String, chat: Chat, profile: ContactProfile, lines: List<String>, at: (String) -> Long) {
         if (!profile.alertsOn || lines.isEmpty()) return
-        val found = theirs(look(profile.topics, where(chat), lines, { offTopic(context, person, it) }) { system, user ->
+        val found = theirs(look(listOf(profile.alertAbout.trim()), where(chat), lines, { offTopic(context, person, it) }) { system, user ->
             s.ask(system, user, MAX_NUMBERS, Summarizer.CONTEXT_TOKENS)
         })
-        Trail.note(context, "topics ($person): ${profile.topics.size} looked for, ${found.size} of theirs found" +
+        Trail.note(context, "topics ($person): ${found.size} of theirs found" +
             found.groupingBy { it.first }.eachCount().entries.joinToString("") { "; ${it.key}: ${it.value}" })
         if (found.isEmpty()) return
         val alerts = add(context, person, found.map { (topic, line) -> Alert(at(line), topic, line) })

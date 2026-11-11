@@ -16,56 +16,59 @@ data class Kind(
     val about: String,
     val group: Boolean = false,
     val show: Show = Show.ALL,
-    val focus: String = "",
-    val remind: String = "",
+    /** "אילו אירועים לשמור?" by default (ContactProfile.events). */
+    val events: String = Kinds.ALL,
+    /** "אילו משימות לשמור?" by default (ContactProfile.tasks). */
+    val tasks: String = Kinds.ALL,
     val shopping: Boolean = false,
     /** Family (Family): what a group says of them comes to the user, and a
      *  sheet's row with their name is the user's (21.10.2026: no list of its own). */
     val family: Boolean = false,
+    /** What "על מה להזכיר לך" was by default, before it went: a profile saved with it isn't the user's words. */
+    val remind: String = "",
 )
 
 object Kinds {
-    private const val HOME = "הבית, הילדים, קניות ותוכניות משותפות"
-    private const val PARENT = "בריאות, ביקורים, אירועים משפחתיים ובמה צריך לעזור"
-    private const val CHILD = "בית ספר, חוגים, הסעות, ומה שצריך לקנות, לשלם או לחתום"
+    /** Every one of a kind: none asked about (Wanted). */
+    const val ALL = "הכול"
     private const val FAMILY = "אירועים משפחתיים, ביקורים ותוכניות"
-    private const val FRIEND = "תוכניות, מפגשים ומה שחשוב להם"
-    private const val WORK = "משימות, פגישות ודדליינים"
+    private const val MEET = "מפגשים ותוכניות"
+    private const val WORK = "פגישות ודדליינים"
 
     val PEOPLE = listOf(
-        Kind("אשתי", "אשתי", focus = HOME, shopping = true, family = true),
-        Kind("בעלי", "בעלי", focus = HOME, shopping = true, family = true),
-        Kind("בת הזוג שלי", "בת הזוג שלי", focus = HOME, shopping = true, family = true),
-        Kind("בן הזוג שלי", "בן הזוג שלי", focus = HOME, shopping = true, family = true),
-        Kind("אמא", "אמא שלי", focus = PARENT, family = true),
-        Kind("אבא", "אבא שלי", focus = PARENT, family = true),
-        Kind("הבת שלי", "הבת שלי", focus = CHILD, family = true),
-        Kind("הבן שלי", "הבן שלי", focus = CHILD, family = true),
-        Kind("אח", "אח שלי", focus = FAMILY, family = true),
-        Kind("אחות", "אחותי", focus = FAMILY, family = true),
-        Kind("חבר", "חבר קרוב", focus = FRIEND),
-        Kind("חברה", "חברה קרובה", focus = FRIEND),
-        Kind("עמית/ה לעבודה", "מישהו מהעבודה", focus = WORK, remind = "משימות שביקשו ממני, פגישות ודדליינים"),
-        Kind("מנהל/ת", "המנהל/ת שלי בעבודה", focus = "משימות, עדיפויות, פגישות ודדליינים"),
+        Kind("אשתי", "אשתי", shopping = true, family = true),
+        Kind("בעלי", "בעלי", shopping = true, family = true),
+        Kind("בת הזוג שלי", "בת הזוג שלי", shopping = true, family = true),
+        Kind("בן הזוג שלי", "בן הזוג שלי", shopping = true, family = true),
+        Kind("אמא", "אמא שלי", events = "ביקורים, תורים לרופא ואירועים משפחתיים", tasks = "במה צריך לעזור, בריאות וסידורים", family = true),
+        Kind("אבא", "אבא שלי", events = "ביקורים, תורים לרופא ואירועים משפחתיים", tasks = "במה צריך לעזור, בריאות וסידורים", family = true),
+        Kind("הבת שלי", "הבת שלי", events = "בית ספר, חוגים, הסעות ואירועים", tasks = "מה שצריך לקנות, לשלם, לחתום, להביא או להסיע", family = true),
+        Kind("הבן שלי", "הבן שלי", events = "בית ספר, חוגים, הסעות ואירועים", tasks = "מה שצריך לקנות, לשלם, לחתום, להביא או להסיע", family = true),
+        Kind("אח", "אח שלי", events = FAMILY, family = true),
+        Kind("אחות", "אחותי", events = FAMILY, family = true),
+        Kind("חבר", "חבר קרוב", events = MEET),
+        Kind("חברה", "חברה קרובה", events = MEET),
+        Kind("עמית/ה לעבודה", "מישהו מהעבודה", events = WORK, tasks = "משימות שביקשו ממני ודדליינים", remind = "משימות שביקשו ממני, פגישות ודדליינים"),
+        Kind("מנהל/ת", "המנהל/ת שלי בעבודה", events = WORK, tasks = "משימות ועדיפויות שביקשו ממני"),
     )
 
     val GROUPS = listOf(
         Kind(
-            "הורי הכיתה", "קבוצת ההורים של הכיתה", true, Show.ALL,
-            "אירועים, תשלומים, טפסים, ציוד ושינויים במערכת", "אירועים, תשלומים, טפסים לחתום וציוד להביא",
+            "הורי הכיתה", "קבוצת ההורים של הכיתה", true, events = "אירועים, טיולים ושינויים במערכת",
+            tasks = "תשלומים, טפסים לחתום וציוד להביא", remind = "אירועים, תשלומים, טפסים לחתום וציוד להביא",
         ),
-        Kind("ילדי הכיתה", "קבוצת הילדים של הכיתה", true, Show.ALL, "שיעורי בית, מבחנים, ציוד ואירועים", "מבחנים, ציוד להביא ואירועים"),
-        Kind("חוג", "קבוצה של חוג", true, Show.ALL, "שינויים בזמנים, ביטולים, תשלומים וציוד"),
-        Kind("עבודה", "קבוצה מהעבודה", true, Show.ALL, "החלטות, משימות ודדליינים"),
-        Kind("משפחה", "קבוצה של המשפחה", true, Show.ALL, FAMILY),
-        Kind("חברים", "קבוצת חברים", true, Show.ALL, "מפגשים ותוכניות"),
-        Kind("הבניין", "קבוצת השכנים בבניין", true, Show.ALL, "תקלות, תשלומים והחלטות"),
+        Kind("ילדי הכיתה", "קבוצת הילדים של הכיתה", true, events = "מבחנים ואירועים", tasks = "שיעורי בית וציוד להביא", remind = "מבחנים, ציוד להביא ואירועים"),
+        Kind("חוג", "קבוצה של חוג", true, events = "שינויים בזמנים, ביטולים ואירועים", tasks = "תשלומים וציוד"),
+        Kind("עבודה", "קבוצה מהעבודה", true, events = WORK, tasks = "משימות שהוטלו עליי"),
+        Kind("משפחה", "קבוצה של המשפחה", true, events = FAMILY),
+        Kind("חברים", "קבוצת חברים", true, events = MEET),
+        Kind("הבניין", "קבוצת השכנים בבניין", true, events = "עבודות, תקלות ואסיפות בבניין", tasks = "תשלומים ומה שמבקשים מכל דייר"),
     )
 
     fun of(label: String): Kind? = (PEOPLE + GROUPS).firstOrNull { it.label == label }
 
-    /** None chosen yet: what a profile starts with. */
-    private val NONE = Kind("", "")
+    /** None chosen yet: what a profile starts with (blank: all). */
+    private val NONE = Kind("", "", events = "", tasks = "")
 
     /** `k`'s defaults over the kind chosen until now: what was changed by hand stays. */
     fun apply(p: ContactProfile, k: Kind): ContactProfile {
@@ -74,8 +77,8 @@ object Kinds {
         return p.copy(
             relationship = k.label,
             about = if (p.about.isBlank() || p.about.trim() == before.about) k.about else p.about,
-            focus = keep(p.focus.trim(), before.focus, k.focus),
-            remind = keep(p.remind.trim(), before.remind, k.remind),
+            events = keep(p.events.trim(), before.events, k.events),
+            tasks = keep(p.tasks.trim(), before.tasks, k.tasks),
             show = keep(p.show, before.show, k.show),
             shopping = keep(p.shopping, before.shopping, k.shopping),
         )
@@ -83,11 +86,11 @@ object Kinds {
 
     /** All of `k`'s defaults ("להחזיר את ברירות המחדל"), the user's "who are they" kept. */
     fun reset(p: ContactProfile, k: Kind): ContactProfile =
-        p.copy(relationship = k.label, about = p.about.ifBlank { k.about }, focus = k.focus, remind = k.remind, show = k.show, shopping = k.shopping)
+        p.copy(relationship = k.label, about = p.about.ifBlank { k.about }, events = k.events, tasks = k.tasks, noEvents = false, noTasks = false, show = k.show, shopping = k.shopping)
 
     /** Whether `p` differs from its kind's defaults (what "להחזיר" would change). */
     fun changed(p: ContactProfile, k: Kind): Boolean =
-        p.focus.trim() != k.focus || p.remind.trim() != k.remind || p.show != k.show || (!k.group && p.shopping != k.shopping)
+        p.events.trim() != k.events || p.tasks.trim() != k.tasks || p.noEvents || p.noTasks || p.show != k.show || (!k.group && p.shopping != k.shopping)
 
     enum class Line { SUMMARY, REMINDERS, NOTIFY, CALENDAR }
 
@@ -98,60 +101,27 @@ object Kinds {
      * does. `notifySummaries`: Settings' switch for all summaries.
      */
     fun outcome(p: ContactProfile, group: Boolean, notifySummaries: Boolean): List<Pair<Line, String>> {
-        val focus = p.focus.trim().replace('\n', ' ')
-        val remind = p.remind.trim().replace('\n', ' ')
-        // Something kept, notified or alerted of not as for everyone (ContactProfile.custom): each said.
-        if (p.custom) {
-            val topics = if (p.alertsOn) "התראה קופצת כשמדברים על: " + p.topics.joinToString(", ") { "״$it״" } else null
-            val what = if (group) "סיכום של ההודעות" else "סיכום של כל שיחה והודעות"
-            val tasks = when {
-                p.onlyMine -> "תזכורת רק על מה שעליך לעשות"
-                group -> "תזכורת על מה שביקשו ממך בקבוצה"
-                else -> "תזכורת על כל מה שביקשו ממך או שהבטחת לעשות"
-            }
-            val new = when {
-                p.noNewAlerts || !notifySummaries || p.noTasks && p.noEvents -> null
-                p.noEvents -> "התראה על משימות חדשות"
-                p.noTasks -> "התראה על אירועים חדשים"
-                else -> "התראה על משימות ואירועים חדשים"
-            }
-            return listOf(
-                // As anyone's (UX capture of 0.9.52: "סיכומים, בדף הזה" for a contact with tasks on).
-                Line.SUMMARY to if (focus.isEmpty()) what else "$what, בעיקר על: ״$focus״",
-                Line.REMINDERS to when {
-                    p.noTasks && p.noEvents -> "בלי משימות ואירועים"
-                    p.noTasks -> "רק אירועים, בלי משימות"
-                    p.noEvents -> "$tasks; בלי אירועים"
-                    else -> tasks
-                },
-                Line.NOTIFY to listOfNotNull(new, topics).joinToString("; ").ifEmpty { "בלי התראות" },
-            ) + calendar(p)
-        }
-        // "רק מה שביקשתי לדעת": on their page, never notified (22.10.2026).
-        if (p.show == Show.ALERT) return listOf(
-            Line.SUMMARY to if (focus.isEmpty()) "סיכומים, בדף הזה" else "רק מה שנאמר על ״$focus״, בדף הזה",
-            Line.REMINDERS to "בלי משימות ואירועים",
-            Line.NOTIFY to "בלי התראות",
-        ) + calendar(p)
         val what = if (group) "סיכום של ההודעות" else "סיכום של כל שיחה והודעות"
-        val reminders = when {
-            p.show == Show.SUMMARIES -> "בלי תזכורות"
-            Watch.saysNone(remind) -> "בלי תזכורות, כמו שהוגדר"
-            remind.isEmpty() -> if (group) "תזכורת על מה שביקשו ממך בקבוצה" else "תזכורת על כל מה שביקשו ממך או שהבטחת לעשות"
-            else -> "תזכורת רק על: ״$remind״"
+        val focus = p.summaryFocus
+        fun kept(off: Boolean, words: String, all: String, some: String) = when {
+            off -> null
+            words.isBlank() || words.trim() == ALL -> all
+            else -> "$some: ״${words.trim().replace('\n', ' ')}״"
         }
-        val notify = when {
-            Watch.saysNoNotifications(remind) -> "בלי התראות, כמו שהוגדר"
+        val events = kept(p.noEvents, p.events, "כל האירועים", "אירועים")
+        val tasks = kept(p.noTasks, p.tasks, "כל המשימות", "משימות")
+        val new = when {
             !notifySummaries -> "בלי התראות על משימות ואירועים חדשים (כבוי בהגדרות)"
-            // A summary alone isn't notified (TranscribeService.notifyChatDone, notifyDone).
-            p.show == Show.SUMMARIES -> "בלי התראות: הסיכומים מחכים בדף הזה"
-            // The designer's words (UX review round 3, 27.10.2026: H8).
-            else -> "נשלח לך התראות רק על משימות ואירועים חדשים שנוספו"
+            events == null && tasks == null -> null
+            events == null -> "התראה על משימות חדשות"
+            tasks == null -> "התראה על אירועים חדשים"
+            else -> "התראה על משימות ואירועים חדשים"
         }
         return listOf(
-            Line.SUMMARY to (if (focus.isEmpty()) what else "$what, בעיקר על: ״$focus״"),
-            Line.REMINDERS to reminders,
-            Line.NOTIFY to notify,
+            Line.SUMMARY to if (focus.isEmpty()) what else "$what, בעיקר על: ״$focus״",
+            Line.REMINDERS to (listOfNotNull(events, tasks).joinToString("; ").ifEmpty { "בלי משימות ואירועים" }),
+            Line.NOTIFY to listOfNotNull(new, if (p.alertsOn) "התראה קופצת כשמדברים על: ״${p.alertAbout.trim()}״" else null)
+                .joinToString("; ").ifEmpty { "בלי התראות" },
         ) + calendar(p)
     }
 

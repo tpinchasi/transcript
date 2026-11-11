@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,9 +63,11 @@ internal val ProfileSaver = Saver<ContactProfile, String>({ Profiles.json(it) },
 internal fun saveProfile(context: Context, name: String, edit: ContactProfile) {
     val now = Profiles.load(context, name)
     val next = now.copy(
-        relationship = edit.relationship, about = edit.about, focus = edit.focus, remind = edit.remind,
+        relationship = edit.relationship, about = edit.about,
         show = edit.show, shopping = edit.shopping, calendar = edit.calendar, email = edit.email.trim(),
-        noTasks = edit.noTasks, noEvents = edit.noEvents, onlyMine = edit.onlyMine, noNewAlerts = edit.noNewAlerts, noTopicAlerts = edit.noTopicAlerts, topics = edit.topics.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+        noTasks = edit.noTasks, noEvents = edit.noEvents, events = edit.events.trim(), tasks = edit.tasks.trim(),
+        // "על מה להתריע לך?" must be written (the user, 11.11.2026): on with nothing written, it's saved off.
+        alertOn = edit.alertOn && edit.alertAbout.isNotBlank(), alertAbout = edit.alertAbout.trim(),
         nicknames = edit.nicknames.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
     )
     if (next != now) {
@@ -127,13 +130,13 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             )
         }
 
-        // Which events, which tasks, and what to alert of (TopicAlerts; asked for, 10.11.2026): all on, each
-        // turned off here on its own (11.11.2026), and said under their name when it is.
+        // Which events, which tasks, and what to alert of, each in the user's words (the user, 11.11.2026):
+        // set by what they are, changed here; alerts off until turned on and written.
         Box(Modifier.spot("person:mode")) { ModeChoice(name, group, p, notifySummaries, onChange) }
 
         // Everyone shows everything otherwise: no choice of what to show, a contact's (the user, 28.10.2026) or a
         // group's (UX review round 3, 27.10.2026: E9b). What comes of a group's, or of alerts only, said.
-        if (group || p.custom) Outcome(Kinds.outcome(p, group, notifySummaries))
+        Outcome(Kinds.outcome(p, group, notifySummaries))
 
         // The rest (UX review round 2, 24.10.2026: E6), in a drawer, closed until its title is
         // tapped (round 3, 27.10.2026: E7); open while a guide shows what's in it.
@@ -147,17 +150,7 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             Icon(if (advanced) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (advanced) {
-        OutlinedTextField(
-            p.focus, { onChange(p.copy(focus = it)) }, Modifier.fillMaxWidth().spot("person:focus"), minLines = 2,
-            label = {
-                Text(
-                    // Round 3 (E9b): "במידה" in the note, read as "במיוחד".
-                    if (group) "נושאים שחשוב שנשים לב אליהם במיוחד בהתכתבויות הקבוצה"
-                    else "נושאים שחשוב שנשים לב אליהם בתקשורת שלך עם איש הקשר",
-                )
-            },
-            placeholder = { Text("למשל: הבית, הילדים וקניות") },
-        )
+        // "נושאים שחשוב שנשים לב אליהם" went (the user, 11.11.2026): summaries lean on the three questions' words.
 
         // "על מה להזכיר לך" went (UX review, 21.10.2026: "מיותר"); a kind's own (עמית/ה לעבודה) still applies, as "מה יגיע אליך" says.
 
@@ -183,59 +176,55 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
 }
 
 /**
- * Three questions, in the user's words (11.11.2026): "אילו אירועים לשמור?",
- * "אילו משימות לשמור?", "על מה להתריע לך?". Everything on by default, each
- * off on its own. Under the last, the new ones (unless none are kept), and
- * topics: the user's own, and, asked for ("להציע נושאים"), the ones their
- * messages are about (TopicAlerts.suggest, by the service: the model, so not
- * for every contact opened).
+ * Three questions, each a switch and the user's words (the user, 11.11.2026):
+ * "אילו אירועים לשמור?" and "אילו משימות לשמור?", on, with what they are's
+ * words (Kinds) to change; "על מה להתריע לך?", off, and when on, to be
+ * written. Under the last, topics their messages are about, asked for
+ * ("להציע נושאים", by the service: the model, so not for every contact
+ * opened), each added to the words with a tap.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ModeChoice(name: String, group: Boolean, p: ContactProfile, notifySummaries: Boolean, onChange: (ContactProfile) -> Unit) {
+private fun ModeChoice(name: String, group: Boolean, p: ContactProfile, @Suppress("UNUSED_PARAMETER") notifySummaries: Boolean, onChange: (ContactProfile) -> Unit) {
     val context = LocalContext.current
     val refresh = rememberRefresh()
     @Composable
-    fun switchRow(title: String, note: String, on: Boolean, set: (Boolean) -> Unit) = Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(on, role = Role.Switch) { set(it) },
+    fun question(title: String, on: Boolean, spot: String? = null, set: (Boolean) -> Unit) = Row(
+        (if (spot == null) Modifier else Modifier.spot(spot)).fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch) { set(it) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
         Switch(checked = on, onCheckedChange = null)
     }
-    @Composable
-    fun choice(question: String, options: List<Pair<String, Boolean>>, pick: (Int) -> Unit) {
-        Text(question, style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEachIndexed { i, (label, on) -> FilterChip(selected = on, onClick = { pick(i) }, label = { Text(label) }) }
-        }
-    }
+    val from = if (group) "מהקבוצה" else "מ${Dates.bidi(name)}"
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        choice("אילו אירועים לשמור?", listOf("הכול" to !p.noEvents, "בלי" to p.noEvents)) { onChange(p.copy(noEvents = it == 1)) }
-        choice(
-            "אילו משימות לשמור?",
-            listOf("הכול" to (!p.noTasks && !p.onlyMine), "רק שלי" to (!p.noTasks && p.onlyMine), "בלי" to p.noTasks),
-        ) { onChange(p.copy(noTasks = it == 2, onlyMine = it == 1)) }
-        if (!p.noTasks && p.onlyMine) SmallNote("רק מה שעליך לעשות, לא מה ש${if (group) "אחרים בקבוצה" else Dates.bidi(name)} יעשו")
-        Text("על מה להתריע לך?", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
-        if (!(p.noTasks && p.noEvents)) {
-            switchRow(
-                when { p.noEvents -> "משימות חדשות"; p.noTasks -> "אירועים חדשים"; else -> "משימות ואירועים חדשים" },
-                if (notifySummaries) "בכל פעם שנוספים כאלה מ${if (group) "הקבוצה" else Dates.bidi(name)}" else "כבוי לכולם בהגדרות",
-                !p.noNewAlerts,
-            ) { onChange(p.copy(noNewAlerts = !it)) }
+        question("אילו אירועים לשמור?", !p.noEvents, "person:events") { onChange(p.copy(noEvents = !it)) }
+        if (!p.noEvents) OutlinedTextField(
+            p.events, { onChange(p.copy(events = it)) }, Modifier.fillMaxWidth(),
+            placeholder = { Text(Kinds.ALL) }, supportingText = { Text("למשל: ביקורים ואירועים משפחתיים. ריק או ״${Kinds.ALL}״: כל האירועים $from") },
+        )
+        question("אילו משימות לשמור?", !p.noTasks) { onChange(p.copy(noTasks = !it)) }
+        if (!p.noTasks) OutlinedTextField(
+            p.tasks, { onChange(p.copy(tasks = it)) }, Modifier.fillMaxWidth().spot("person:tasks"),
+            placeholder = { Text(Kinds.ALL) }, supportingText = { Text("למשל: רק מה שביקשו ממני לקנות או לשלם. ריק או ״${Kinds.ALL}״: כל המשימות $from") },
+        )
+        question("על מה להתריע לך?", p.alertOn, "person:alerts") { onChange(p.copy(alertOn = it)) }
+        if (!p.alertOn) {
+            SmallNote("התראה קופצת כשמדברים על משהו שחשוב לך, גם בלי משימה או אירוע")
+            return@Column
         }
-        switchRow("נושאים", "התראה קופצת כשמדברים על נושא שבחרת", !p.noTopicAlerts) { onChange(p.copy(noTopicAlerts = !it)) }
-        if (p.noTopicAlerts) return@Column
+        OutlinedTextField(
+            p.alertAbout, { onChange(p.copy(alertAbout = it)) }, Modifier.fillMaxWidth(),
+            placeholder = { Text("למשל: מניות, הסעות, שינויים בתוכניות") }, isError = p.alertAbout.isBlank(),
+            supportingText = { Text(if (p.alertAbout.isBlank()) "חובה לכתוב על מה להתריע. בלי זה ההתראות לא יופעלו" else "התראה קופצת כשמדברים על זה, גם בלי משימה או אירוע") },
+        )
         val suggested = remember(refresh) { io.github.tpinchasi.perfectspouse.TopicAlerts.suggested(context, name) }
         var asked by remember(name) { mutableStateOf(false) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            (p.topics + suggested.orEmpty().filter { s -> p.topics.none { it.equals(s, ignoreCase = true) } }).forEach { t ->
-                val on = t in p.topics
-                FilterChip(selected = on, onClick = { onChange(p.copy(topics = if (on) p.topics - t else p.topics + t)) }, label = { Text(t) })
+        val written = p.alertAbout.split(',', '،').map { it.trim() }.filter { it.isNotEmpty() }
+        val offered = suggested.orEmpty().filter { s -> written.none { it.equals(s, ignoreCase = true) } }
+        if (offered.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            offered.forEach { t ->
+                AssistChip(onClick = { onChange(p.copy(alertAbout = (written + t).joinToString(", "))) }, label = { Text("+ $t") })
             }
         }
         when {
@@ -244,21 +233,8 @@ private fun ModeChoice(name: String, group: Boolean, p: ContactProfile, notifySu
                 asked = true
                 runCatching { io.github.tpinchasi.perfectspouse.TranscribeService.suggestTopics(context, name) }
             }) { Text("להציע נושאים מההודעות") }
-            suggested.isEmpty() && p.topics.isEmpty() -> SmallNote("לא מצאנו נושאים בהודעות האחרונות. אפשר לכתוב נושא משלך.")
+            suggested.isEmpty() -> SmallNote("לא מצאנו נושאים בהודעות האחרונות.")
         }
-        var own by remember(name) { mutableStateOf("") }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                own, { own = it }, Modifier.weight(1f), singleLine = true,
-                label = { Text("נושא משלך") }, placeholder = { Text("למשל: מניות, הסעות, SanDisk") },
-            )
-            TextButton(enabled = own.isNotBlank(), onClick = {
-                val t = own.trim()
-                if (p.topics.none { it.equals(t, ignoreCase = true) }) onChange(p.copy(topics = p.topics + t))
-                own = ""
-            }) { Text("להוסיף") }
-        }
-        if (p.topics.isEmpty()) SmallNote("בלי נושא, לא יגיעו התראות על נושאים.")
     }
 }
 

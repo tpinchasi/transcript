@@ -1895,6 +1895,8 @@ object Chats {
             c.copy(review = c.review.filterNot { it.id == task.id }, tasks = if (c.tasks.any { it.id == task.id }) c.tasks else c.tasks + task)
         }.tasks
         Reminders.sync(context, name, before, after)
+        // An event (Wanted's, 0.9.55): into their calendar too, if theirs go to one.
+        if (task.event) CalendarSync.later(context, name)
     }
 
     /** "לא משימה": gone, from "לבדיקה" or the tasks, and not made again from what's summarized later. */

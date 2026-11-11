@@ -147,7 +147,12 @@ fun TasksScreen(padding: PaddingValues) {
                     val c = io.github.tpinchasi.perfectspouse.Chats
                     if (keep) c.keepReview(context, item.person, item.task) else c.dismiss(context, item.person, item.task)
                     Jobs.changes.value++
-                    nav.tell(if (keep) "נוספה למשימות: " + item.task.what else "לא משימה. לא ניצור אותה שוב") {
+                    nav.tell(
+                        when {
+                            item.task.event -> if (keep) "נוסף לאירועים: " + item.task.what else "לא נשמר. לא ניצור אותו שוב"
+                            else -> if (keep) "נוספה למשימות: " + item.task.what else "לא משימה. לא ניצור אותה שוב"
+                        },
+                    ) {
                         c.backToReview(context, item.person, item.task); Jobs.changes.value++
                     }
                 }
@@ -258,7 +263,7 @@ private fun ReviewRow(item: People.Item, owner: String, modifier: Modifier = Mod
         }
         Row(Modifier.fillMaxWidth()) {
             androidx.compose.material3.TextButton(onClick = { onAnswer(true) }) { Text("להשאיר") }
-            androidx.compose.material3.TextButton(onClick = { onAnswer(false) }) { Text("לא משימה") }
+            androidx.compose.material3.TextButton(onClick = { onAnswer(false) }) { Text(if (item.task.event) "לא לשמור" else "לא משימה") }
         }
         Hairline()
     }

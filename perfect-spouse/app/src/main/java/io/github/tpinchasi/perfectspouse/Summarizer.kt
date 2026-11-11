@@ -478,7 +478,7 @@ class Summarizer(
     ): Result {
         val hebrew = isHebrew(transcript)
         val (header, lines) = callInput(recording.title, recording.time, transcript, hebrew, profile.about, me, open)
-        val style = withChanges(withProfile(if (hebrew) CALL_HE else CALL_EN, hebrew, call = true, profile.focus.trim(), profile.remind.trim()), hebrew, open.isNotEmpty(), call = true)
+        val style = withChanges(withProfile(if (hebrew) CALL_HE else CALL_EN, hebrew, call = true, profile.summaryFocus, ""), hebrew, open.isNotEmpty(), call = true)
         return run(style, header, lines, progress)
     }
 

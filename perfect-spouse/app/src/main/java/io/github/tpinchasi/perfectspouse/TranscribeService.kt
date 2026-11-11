@@ -880,10 +880,10 @@ class TranscribeService : Service() {
             else -> Summarizer.Earlier.NONE
         }
         // Today's, or the Planner's (agents, a beta in מתקדם), with the same prompt.
-        val (system, user) = Summarizer.chatPrompt(header, lines, hebrew, profile.focus, profile.remind, open.isNotEmpty(), chat.group, chat.service, asEarlier)
+        val (system, user) = Summarizer.chatPrompt(header, lines, hebrew, profile.summaryFocus, "", open.isNotEmpty(), chat.group, chat.service, asEarlier)
         val r = io.github.tpinchasi.perfectspouse.agents.Agents.chat(this, s, name, system, user, open, hebrew, { progress("מסכמים…", it) }) {
             s.summarizeChat(
-                header, lines, hebrew, profile.focus, profile.remind, progress, changes = open.isNotEmpty(), group = chat.group, service = chat.service,
+                header, lines, hebrew, profile.summaryFocus, "", progress, changes = open.isNotEmpty(), group = chat.group, service = chat.service,
                 earlier = asEarlier,
             )
         }
@@ -938,8 +938,8 @@ class TranscribeService : Service() {
         val whose = MessageTasks.check(this, s, sourced, chat, open, me, day)
         // The last check, on each of the user's (RealTask): a task, not sure (to review), or not one.
         val sure = RealTask.check(this, Misheard.asker(s), whose, me, name) { t -> t.sources.map { l -> if (me.isNotBlank() && l.startsWith("$me: ")) "אני: " + l.removePrefix("$me: ") else l } }
-            // "אילו משימות לשמור?" "רק שלי": now that who's to do each is known.
-            .filter { profile.keeps(it, me) }
+            // "אילו אירועים / משימות לשמור?": each asked about the words written for its kind (Wanted).
+            .let { Wanted.check(this, Misheard.asker(s), it, profile, me, name) }
         val checked = Dedup.run(this, s, name, sure, progress = { progress(it, 0.97f) }) {
             it.person == name && it.task.source == "" && it.task.from >= messages.first().time && it.task.to <= messages.last().time
         }
@@ -1026,8 +1026,7 @@ class TranscribeService : Service() {
         // about events and tasks scheduled to now"). The rest is on their page
         // and in "מה חדש". The one exception, asked for on 24.10.2026: a sheet
         // to sign up in, told of once, on its own when nothing was created.
-        // "על מה להתריע לך?": new ones from them not notified; a sheet still is.
-        if (fromThis.isEmpty() || profile.noNewAlerts) {
+        if (fromThis.isEmpty()) {
             sheets.forEach { notifySignUp(chat, it) }
             told(chat, sheets)
             return
@@ -1175,7 +1174,7 @@ class TranscribeService : Service() {
             else Lists.fromTasks(this, s, contact, Chats.withoutChanged(parsed, changes), MyVoice.load(this).name, start)
             val kept = Shopping.fromTasks(this, contact, listed, MyVoice.load(this).name, start)
             // An event the same as one saved on its day (anyone's) isn't made again (Dedup).
-            val checked = Dedup.run(this, s, contact, if (profile.noReminders) emptyList() else kept.filter { profile.keeps(it, MyVoice.load(this).name) }, progress = { progressFor(recording, summarizing = true)(it, 0.97f) }) {
+            val checked = Dedup.run(this, s, contact, if (profile.noReminders) emptyList() else Wanted.check(this, Misheard.asker(s), kept.filter(profile::keepsKind), profile, MyVoice.load(this).name, recording.fileName), progress = { progressFor(recording, summarizing = true)(it, 0.97f) }) {
                 it.person == contact && it.task.source == Chats.callSource(recording)
             }
             Dedup.apply(this, checked.changed)
@@ -1274,7 +1273,7 @@ class TranscribeService : Service() {
         // "רק מה שביקשתי לדעת": what the call said about it is on their page; nothing is created, so nothing notified.
         if (profile.show == ContactProfile.Show.ALERT) return
         if (Watch.saysNoNotifications(profile.remind)) return
-        if (mine.isEmpty() || profile.noNewAlerts) return
+        if (mine.isEmpty()) return
         val id = recording.id.toInt() + 1000
         val all = Chats.load(this, person)?.tasks.orEmpty()
         val fromCall = all.filter { it.source == source }

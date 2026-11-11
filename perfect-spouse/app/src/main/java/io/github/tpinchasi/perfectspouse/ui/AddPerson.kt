@@ -74,22 +74,17 @@ fun shownRelationship(p: io.github.tpinchasi.perfectspouse.ContactProfile): Stri
     if (p.relationship.isEmpty() || p.about.isBlank() || io.github.tpinchasi.perfectspouse.Kinds.of(p.relationship) != null) p.relationship
     else p.about.lineSequence().first().trim()
 
-/** Under their name, what's not as for everyone: "בלי אירועים", "רק משימות שלי", "התראות: מניות, SanDisk"
- *  (TopicAlerts). Never quiet unseen. */
+/** Under their name, what's not as for everyone: "בלי אירועים", "בלי משימות", "התראות: מניות, SanDisk"
+ *  (TopicAlerts). Never quiet unseen; the words for each kind are in their settings. */
 fun alertsBadge(p: io.github.tpinchasi.perfectspouse.ContactProfile): String? =
     listOfNotNull(
         when {
             p.noTasks && p.noEvents -> "בלי משימות ואירועים"
             p.noEvents -> "בלי אירועים"
+            p.noTasks -> "בלי משימות"
             else -> null
         },
-        when {
-            p.noTasks && !p.noEvents -> "בלי משימות"
-            p.onlyMine && !p.noTasks -> "רק משימות שלי"
-            else -> null
-        },
-        if (p.noNewAlerts && !(p.noTasks && p.noEvents)) "בלי התראה על חדשים" else null,
-        if (p.alertsOn) "התראות: " + p.topics.joinToString(", ") else null,
+        if (p.alertsOn) "התראות: " + p.alertAbout.trim() else null,
     ).joinToString(" · ").ifEmpty { null }
 
 /** Follows `name` (calls, WhatsApp and SMS), with their number if picked

@@ -49,47 +49,42 @@ class TopicAlertsTest {
     }
 
     @Test
-    fun allOnByDefaultEachOffOnItsOwn() {
-        val p = ContactProfile(topics = listOf("מניות", "SanDisk"))
-        // All on: events, tasks, and the topics' alerts.
-        assertTrue(p.alertsOn && !p.noReminders)
-        // No topic yet: nothing to alert of, tasks as ever.
+    fun alertsOffUntilTurnedOnAndWritten() {
         assertFalse(ContactProfile().alertsOn)
-        assertFalse(ContactProfile().custom)
-        assertFalse(p.copy(noTopicAlerts = true).alertsOn)
+        assertFalse(ContactProfile(alertOn = true).alertsOn)
+        assertFalse(ContactProfile(alertAbout = "מניות").alertsOn)
+        val p = ContactProfile(alertOn = true, alertAbout = "מניות, SanDisk")
+        assertTrue(p.alertsOn && !p.noReminders)
         // Tasks off, events kept: still read for them; both off: not.
         assertFalse(p.copy(noTasks = true).noReminders)
         assertTrue(p.copy(noTasks = true, noEvents = true).let { it.alertsOn && it.noReminders })
-        // Kept as chosen, through Profiles.load's forcing of "what to show".
-        for (q in listOf(p.copy(noTasks = true), p.copy(noTopicAlerts = true), p.copy(noEvents = true), p.copy(onlyMine = true), p.copy(noNewAlerts = true)))
+        for (q in listOf(p, p.copy(noTasks = true), p.copy(noEvents = true), p.copy(events = "ביקורים", tasks = "")))
             assertEquals(q, Profiles.parse(Profiles.json(q)))
-        // Said: what's off, and what's alerted of.
-        val alertsOnly = Kinds.outcome(p.copy(noTasks = true, noEvents = true), group = false, notifySummaries = true).toMap()
-        assertEquals("בלי משימות ואירועים", alertsOnly[Kinds.Line.REMINDERS])
-        assertEquals("התראה קופצת כשמדברים על: ״מניות״, ״SanDisk״", alertsOnly[Kinds.Line.NOTIFY])
-        assertTrue(Kinds.outcome(p, false, true).toMap()[Kinds.Line.NOTIFY]!!.startsWith("התראה על משימות ואירועים חדשים; התראה קופצת"))
-        assertEquals("בלי התראות", Kinds.outcome(ContactProfile(noTasks = true, noEvents = true), false, true).toMap()[Kinds.Line.NOTIFY])
-        val eventsOnly = Kinds.outcome(ContactProfile(noTasks = true), false, true).toMap()
-        assertEquals("רק אירועים, בלי משימות", eventsOnly[Kinds.Line.REMINDERS])
-        assertEquals("התראה על אירועים חדשים", eventsOnly[Kinds.Line.NOTIFY])
-        assertEquals("בלי התראות", Kinds.outcome(ContactProfile(noNewAlerts = true), false, true).toMap()[Kinds.Line.NOTIFY])
-        assertEquals("תזכורת רק על מה שעליך לעשות; בלי אירועים", Kinds.outcome(ContactProfile(onlyMine = true, noEvents = true), false, true).toMap()[Kinds.Line.REMINDERS])
+        // Under their name.
+        assertEquals("בלי משימות · התראות: מניות, SanDisk", io.github.tpinchasi.perfectspouse.ui.alertsBadge(p.copy(noTasks = true)))
+        assertEquals(null, io.github.tpinchasi.perfectspouse.ui.alertsBadge(ContactProfile(events = "ביקורים")))
     }
 
     @Test
-    fun whichEventsAndWhichTasks() {
-        val event = ParsedTask("", "חתונה", 1L, event = true)
-        val mine = ParsedTask("אני", "להביא יין", null)
-        val theirs = ParsedTask("דני", "להזמין מקום", null)
-        val everyones = ParsedTask(Chats.EVERYONE, "לשלם לוועד", 1L)
-        val all = listOf(event, mine, theirs, everyones)
-        fun kept(p: ContactProfile) = all.filter { p.keeps(it, "תומר") }
-        assertEquals(all, kept(ContactProfile()))
-        assertEquals(listOf(mine, theirs, everyones), kept(ContactProfile(noEvents = true)))
-        assertEquals(listOf(event), kept(ContactProfile(noTasks = true)))
-        assertEquals(listOf(event, mine, everyones), kept(ContactProfile(onlyMine = true)))
-        // Before who's to do it is known: by kind alone.
-        assertEquals(listOf(event, mine, theirs, everyones), all.filter(ContactProfile(onlyMine = true)::keepsKind))
+    fun eachKindAskedAboutItsOwnWords() {
+        val event = ParsedTask("", "ביקור אצל סבתא", 1L, event = true)
+        val task = ParsedTask("אני", "להביא יין", null)
+        val p = ContactProfile(events = "ביקורים ואירועים משפחתיים", tasks = Kinds.ALL)
+        assertEquals("ביקורים ואירועים משפחתיים", p.wanted(event))
+        // "הכול" or nothing written: not asked.
+        assertEquals(null, p.wanted(task))
+        assertEquals(null, ContactProfile().wanted(event))
+        assertTrue(p.keepsKind(task) && !p.copy(noEvents = true).keepsKind(event))
+        val q = Wanted.question(task, "רק מה שצריך לקנות", "תומר")
+        assertTrue(q.contains("רק משימות כאלה: \"רק מה שצריך לקנות\"") && q.contains("משימה שבעל הטלפון צריך לעשות: \"להביא יין\""))
+        assertTrue(Wanted.question(event, "ביקורים", "תומר").contains("אירוע: \"ביקור אצל סבתא\""))
+        // Who they are, and a group's for everyone said as the user's too.
+        assertTrue(Wanted.question(event, "ביקורים", "תומר", "אמא שלי").contains("לשמור מהשיחות וההודעות עם אמא שלי רק אירועים"))
+        assertTrue(Wanted.question(ParsedTask(Chats.EVERYONE, "להביא כובע", 1L), "ציוד", "תומר").contains("שכל אחד צריך לעשות, גם בעל הטלפון"))
+        assertEquals("אשתי", Wanted.with(ContactProfile(about = "אשתי. עובדת בהייטק")))
+        // What summaries lean on: what's written for each kind that's on.
+        assertEquals("ביקורים ואירועים משפחתיים", p.summaryFocus)
+        assertEquals("", p.copy(noEvents = true).summaryFocus)
     }
 
     @Test

@@ -200,7 +200,7 @@ fun PersonScreen(name: String) {
             }
             // Nothing said yet about who they are or what matters: ask (AboutScreen,
             // their settings full screen). The answers steer the summaries.
-            if (!service && d.profile.about.isBlank() && d.profile.focus.isBlank() && d.profile.remind.isBlank()) item {
+            if (!service && d.profile.about.isBlank()) item {
                 Column(
                     Modifier.padding(top = 10.dp).fillMaxWidth()
                         .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp)).padding(14.dp),
@@ -238,7 +238,7 @@ fun PersonScreen(name: String) {
             // What their topics' alerts found, newest first, each with "לא בנושא".
             if (d.profile.alertsOn || alerts.isNotEmpty()) {
                 item { SectionTitle("התראות על נושאים") }
-                if (alerts.isEmpty()) item { Pending("כשידברו על " + d.profile.topics.joinToString(" או ") { "״$it״" } + " — תקפוץ לך התראה, והיא תופיע כאן") }
+                if (alerts.isEmpty()) item { Pending("כשידברו על ״${d.profile.alertAbout.trim()}״ — תקפוץ לך התראה, והיא תופיע כאן") }
                 // A message about two topics is one row, with both.
                 items(alerts.groupBy { it.line }.values.take(10).toList(), key = { "alert${it.first().at}${it.first().line.hashCode()}" }) { same ->
                     val a = same.first()
@@ -753,8 +753,9 @@ private fun AddNoteDialog(name: String, onDismiss: () -> Unit) {
 private fun AboutView(name: String, p: ContactProfile) {
     val shown = listOf(
         "מי ${Dates.bidi(name)} עבורך" to p.about,
-        "למה לשים לב בתקשורת שלך עם איש הקשר" to p.focus,
-        "על מה להזכיר לך?" to p.remind,
+        "אילו אירועים לשמור?" to if (p.noEvents) "בלי" else p.events,
+        "אילו משימות לשמור?" to if (p.noTasks) "בלי" else p.tasks,
+        "על מה להתריע לך?" to if (p.alertsOn) p.alertAbout else "",
     ).filter { it.second.isNotBlank() }
     if (shown.isEmpty()) {
         Pending("עוד לא נכתב כלום.")
