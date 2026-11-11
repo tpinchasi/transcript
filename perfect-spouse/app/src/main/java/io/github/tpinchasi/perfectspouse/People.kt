@@ -233,6 +233,7 @@ object People {
             .forEach { Store.delete(context, it) }
         Chats.delete(context, person)
         Profiles.delete(context, person)
+        TopicAlerts.forget(context, person)
         unfollow(context, person)
     }
 
@@ -254,7 +255,7 @@ object People {
         File(context.filesDir, "transcripts").deleteRecursively()
         File(context.filesDir, "voice.json").delete()
         dropKeptMessages(context)
-        listOf("settings", "profiles", "whatsapp_seen", "whatsapp_groups", "sms_seen", "email_seen", "health", "backlog", "onboarding", "calendar", "google", "cutCalls", "hints", "sharing").forEach {
+        listOf("settings", "profiles", "whatsapp_seen", "whatsapp_groups", "sms_seen", "email_seen", "health", "backlog", "onboarding", "calendar", "google", "cutCalls", "hints", "sharing", "topic_alerts").forEach {
             context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply()
         }
     }

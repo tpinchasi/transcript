@@ -143,6 +143,7 @@ fun PersonScreen(name: String) {
     }
     val preparing = remember(refresh) { Models.summaryModelFile(context) == null }
     val tasks = d.chat?.tasks.orEmpty()
+    val alerts = remember(d, refresh) { io.github.tpinchasi.perfectspouse.TopicAlerts.alerts(context, name) }
     // What's for an event is in the event's row.
     val mine = tasks.filter { !it.done && !it.event && Reminders.isMine(it, d.owner) && Chats.eventOf(it, tasks) == null }.sortedBy { it.due ?: Long.MAX_VALUE }
     val others = tasks.filter { !it.done && !it.event && !Reminders.isMine(it, d.owner) && Chats.eventOf(it, tasks) == null }
@@ -178,6 +179,13 @@ fun PersonScreen(name: String) {
                             if (!callsOk && !d.group && !service) Text(
                                 " · שיחות לא מחוברות", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.clickable { nav.fix(SetupStep.CALLS) },
+                            )
+                        }
+                        // "רק התראות על נושאים": said, and tapped to change (TopicAlerts).
+                        alertsBadge(d.profile)?.let { badge ->
+                            Text(
+                                badge, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 2.dp).clickable(onClickLabel = "לשנות") { settings = true },
                             )
                         }
                         // Everyone's is "הכול" (28.10.2026); a group's line stays (round 3, H8).
@@ -227,6 +235,25 @@ fun PersonScreen(name: String) {
             if (!d.following && !service) item { Pending("לא עוקבים יותר אחרי ${Dates.bidi(name)}: שיחות והודעות חדשות לא נשמרות.") }
             if (service && ignored) item { Pending("הודעות חדשות מ-${Dates.bidi(name)} לא נקראות.") }
 
+            // What their topics' alerts found, newest first, each with "לא בנושא".
+            if (d.profile.alertsOnly || alerts.isNotEmpty()) {
+                item { SectionTitle("התראות על נושאים") }
+                if (alerts.isEmpty()) item { Pending("כשידברו על " + d.profile.topics.joinToString(" או ") { "״$it״" } + " — תקפוץ לך התראה, והיא תופיע כאן") }
+                items(alerts.take(10), key = { "alert${it.at}${it.topic}${it.line.hashCode()}" }) { a ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Text(a.topic + " · " + Dates.dayAndTime(a.at), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(a.line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
+                        Text(
+                            "לא בנושא", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp).clickable {
+                                io.github.tpinchasi.perfectspouse.TopicAlerts.markOffTopic(context, name, a.topic, a.line)
+                                Jobs.changes.value++
+                                nav.tell("נלמד: הודעות כאלה לא על ״${a.topic}״")
+                            }.padding(vertical = 6.dp),
+                        )
+                    }
+                }
+            }
             item {
                 SectionTitle("משימות") {
                     Text("+ להוסיף", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

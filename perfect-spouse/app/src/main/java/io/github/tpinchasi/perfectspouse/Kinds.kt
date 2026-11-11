@@ -100,6 +100,12 @@ object Kinds {
     fun outcome(p: ContactProfile, group: Boolean, notifySummaries: Boolean): List<Pair<Line, String>> {
         val focus = p.focus.trim().replace('\n', ' ')
         val remind = p.remind.trim().replace('\n', ' ')
+        // "רק התראות על נושאים" (TopicAlerts): an alert each time one of them comes up, nothing to do.
+        if (p.alertsOnly) return listOf(
+            Line.SUMMARY to "סיכומים, בדף הזה",
+            Line.REMINDERS to "בלי משימות ואירועים",
+            Line.NOTIFY to "התראה קופצת כשמדברים על: " + p.topics.joinToString(", ") { "״$it״" },
+        )
         // "רק מה שביקשתי לדעת": on their page, never notified (22.10.2026).
         if (p.show == Show.ALERT) return listOf(
             Line.SUMMARY to if (focus.isEmpty()) "סיכומים, בדף הזה" else "רק מה שנאמר על ״$focus״, בדף הזה",

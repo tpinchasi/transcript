@@ -86,7 +86,8 @@ fun PeopleScreen(padding: PaddingValues) {
         val last = People.lastActivity(context, s)
         val items = People.items(context)
         fun row(name: String) = PersonRow(
-            name, shownRelationship(Profiles.load(context, name)), Chats.isGroup(context, name), last[name] ?: 0, nextWith(name, items, owner),
+            name, Profiles.load(context, name).let { p -> listOfNotNull(shownRelationship(p).ifEmpty { null }, alertsBadge(p)).joinToString(" · ") },
+            Chats.isGroup(context, name), last[name] ?: 0, nextWith(name, items, owner),
         )
         // Followed, by when something last happened (a call counts too); the
         // ones no longer followed; services that sent appointments by SMS.

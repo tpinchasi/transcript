@@ -1,0 +1,63 @@
+package io.github.tpinchasi.perfectspouse
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** "רק התראות על נושאים" (TopicAlerts, ContactProfile.topicsOnly). */
+class TopicAlertsTest {
+    private val lines = listOf(
+        "--- יום רביעי 2026-11-05 ---",
+        "אני: ראית סנדיסק? 880",
+        "תומר עקירב: וואו מטורף",
+        "תומר עקירב: 800 לדעתי זה רף תחתון",
+        "אני: מה עם טל?",
+    )
+
+    @Test
+    fun eachMessageOnceUnderItsFirstTopic() {
+        val asked = mutableListOf<String>()
+        // The model's numbers: messages 1 and 3 are about stocks, 1 about SanDisk too.
+        val found = TopicAlerts.look(listOf("מניות", "SanDisk"), "עם תומר עקירב", lines, { t -> if (t == "SanDisk") listOf("אני: מה עם טל?") else emptyList() }) { _, user ->
+            asked += user
+            if ("\"מניות\"" in user) "1, 3" else "1"
+        }
+        assertEquals(listOf("מניות" to "אני: ראית סנדיסק? 880", "מניות" to "תומר עקירב: 800 לדעתי זה רף תחתון"), found)
+        // The day's line isn't numbered; what a topic isn't is given with it.
+        assertTrue(asked[0].contains("1. אני: ראית סנדיסק? 880") && asked[0].contains("--- יום רביעי"))
+        assertFalse(asked[0].contains("אינן בנושא"))
+        assertTrue(asked[1].contains("הודעות כמו אלה אינן בנושא הזה:\n- אני: מה עם טל?"))
+        // "0": none.
+        assertEquals(emptyList<Pair<String, String>>(), TopicAlerts.look(listOf("מניות"), "", lines, { emptyList() }) { _, _ -> "0" })
+    }
+
+    @Test
+    fun onlyWhatTheyWrote() {
+        assertEquals(listOf("מניות" to "תומר עקירב: 800"), TopicAlerts.theirs(listOf("מניות" to "אני: ראית סנדיסק?", "מניות" to "תומר עקירב: 800")))
+    }
+
+    @Test
+    fun topicsOfferedAreShortLines() {
+        assertEquals(
+            listOf("מניות", "האלגוריתם", "IFocus", "החיבור לשרת"),
+            TopicAlerts.parseSuggested("- מניות\n2. האלגוריתם\n* תומר עקירב: IFocus\nהחיבור לשרת.\nנושא ארוך מדי שיש בו הרבה יותר מדי מילים\n\nמניות"),
+        )
+    }
+
+    @Test
+    fun chosenAndSaidNeverQuietUnseen() {
+        val p = ContactProfile(topicsOnly = true, topics = listOf("מניות", "SanDisk"))
+        assertTrue(p.alertsOnly && p.noReminders)
+        // Chosen but no topic yet: tasks and events as before, not silence.
+        assertFalse(p.copy(topics = emptyList()).alertsOnly)
+        assertFalse(p.copy(topics = emptyList()).noReminders)
+        // Kept as chosen; and Profiles.load's forcing of "what to show" leaves it alone.
+        assertEquals(p, Profiles.parse(Profiles.json(p)))
+        assertEquals(
+            listOf(Kinds.Line.SUMMARY, Kinds.Line.REMINDERS, Kinds.Line.NOTIFY),
+            Kinds.outcome(p, group = false, notifySummaries = true).map { it.first },
+        )
+        assertTrue(Kinds.outcome(p, false, true).last().second.contains("״SanDisk״"))
+    }
+}

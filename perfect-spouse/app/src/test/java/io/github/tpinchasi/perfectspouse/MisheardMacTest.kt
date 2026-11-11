@@ -90,4 +90,37 @@ class MisheardMacTest {
             out.appendText("${item.who}: ${item.what}  ->  ${got?.let { "${it.who}: ${it.what}" } ?: "left out"}\n" + trail.joinToString("\n") + "\n\n")
         }
     }
+
+    /** The S25's rewrites of 1–5.11.2026 that made wrong tasks (0.9.49): the item, the sentences the trail
+     *  traced it to, and what must not come of it. Not written again from a sentence it only shares a word with. */
+    @Test
+    fun theS25Rewrites() {
+        val url = System.getenv("MISHEARD_LLAMA") ?: return
+        val list = System.getenv("MISHEARD_WORDS") ?: return
+        val words = Words(Words.parse(File(list).bufferedReader().lineSequence()), names)
+        val out = File(System.getenv("MISHEARD_OUT") ?: "build/misheard-s25.txt").apply { parentFile?.mkdirs() }
+        fun said(who: String, s: String) = Misheard.Said(who, s, s)
+        val cases = listOf(
+            Triple(
+                ParsedTask("אני", "לבדוק את הבעיות הקיימות בתוכנה"),
+                listOf(said("תומר עקירב", "לא, אני רוצה לבדוק אותך, כי ראית פעם שעברה לך דברים כאלה."), said("אני", "תבדוק, אחי, אם עוד בעיות יש לי, תגיד לי, ננסה לחשוב על פתרונות.")),
+                "בעל הטלפון",
+            ),
+            Triple(
+                ParsedTask("תומר עקירב", "לסדר את ההפעלה מחדש של המערכת לאחר שהצד השני יספק את המידע"),
+                listOf(
+                    said("תומר עקירב", "טוב, בסדר."),
+                    said("תומר עקירב", "קיצור, הוא כתב לי מאה אחוז ישלם, מפעיל מטעם, אני עושה הפעלה מחדש, מה אתה צריך?"),
+                    said("תומר עקירב", "עכשיו הוא התקין איזה תיקון, גם לא יודע לקפוץ לתיקון האחרון, חשב שזה, לא, אתה יודע, הראשון, השני, השלישי."),
+                ),
+                "להמשיך בשיחה",
+            ),
+            Triple(ParsedTask("תומר", "להכין פיצה טהרה"), listOf(said("עופריקי", "אני יודעת שאתה מכין פיצה טהרה.")), "בעל הטלפון"),
+        )
+        for ((item, sentences, bad) in cases) {
+            val (fixed, trail) = Misheard.item(Server(url), words, item, sentences)
+            val got = fixed?.let { "${it.who}: ${it.what}" } ?: "left out"
+            out.appendText("${if (bad in got) "BAD" else "OK "} ${item.who}: ${item.what}  ->  $got\n" + trail.joinToString("\n") + "\n\n")
+        }
+    }
 }

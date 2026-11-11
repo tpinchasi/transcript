@@ -41,6 +41,7 @@ class TranscribeService : Service() {
         private const val EXTRA_CHAT = "chat"
         private const val EXTRA_SINCE = "since"
         private const val EXTRA_UNTIL = "until"
+        private const val EXTRA_TOPICS = "topics"
         /** "background" since 21.10.2026, at the least importance; "progress" before (a channel's importance can't change). */
         const val CHANNEL_PROGRESS = "background"
         const val CHANNEL_DONE = "done"
@@ -116,6 +117,17 @@ class TranscribeService : Service() {
                     .putExtra(EXTRA_UNTIL, until)
                     .putExtra(EXTRA_AUTO, auto)
                     .putExtra(EXTRA_BACKGROUND, background),
+            )
+        }
+
+        /** What `chat`'s messages of the last two weeks are about, to offer as topics to be alerted of (TopicAlerts.suggest). */
+        fun suggestTopics(context: Context, chat: String) {
+            context.startForegroundService(
+                Intent(context, TranscribeService::class.java)
+                    .setAction(ACTION_CHAT)
+                    .putExtra(EXTRA_CHAT, chat)
+                    .putExtra(EXTRA_SINCE, System.currentTimeMillis() - TopicAlerts.SUGGEST_DAYS * 86_400_000L)
+                    .putExtra(EXTRA_TOPICS, true),
             )
         }
 
@@ -313,9 +325,10 @@ class TranscribeService : Service() {
                     val job = Jobs.ChatJob(
                         intent.getStringExtra(EXTRA_CHAT), intent.getLongExtra(EXTRA_SINCE, 0), intent.getBooleanExtra(EXTRA_AUTO, false),
                         intent.getLongExtra(EXTRA_UNTIL, Long.MAX_VALUE), intent.getBooleanExtra(EXTRA_BACKGROUND, false),
+                        intent.getBooleanExtra(EXTRA_TOPICS, false),
                     )
                     // A chat's earlier messages (CatchUp) are summarized apart from its new ones.
-                    Jobs.chats.value = Jobs.chats.value.filter { it.chat != job.chat || it.auto != job.auto } + job
+                    Jobs.chats.value = Jobs.chats.value.filter { it.chat != job.chat || it.auto != job.auto || it.topics != job.topics } + job
                     if (!job.background) hurry()
                 }
                 ACTION_CANCEL -> {
@@ -634,6 +647,10 @@ class TranscribeService : Service() {
             return
         }
         val settings = Settings.load(this)
+        if (job.topics) {
+            job.chat?.let { suggestTopics(it, job.since) }
+            return
+        }
         val progress = progressForChat(job.chat, Jobs.Work.VOICE)
         try {
             progress("מחפשים הודעות קוליות…", 0f)
@@ -799,6 +816,32 @@ class TranscribeService : Service() {
         }
     }
 
+    /** The topics `name`'s messages from `since` are about, offered in their settings (TopicAlerts.suggest). */
+    private fun suggestTopics(name: String, since: Long) {
+        val modelFile = Models.summaryModelFile(this) ?: return
+        val chat = Chats.load(this, name) ?: return
+        val messages = chat.messages.filter { it.time >= since }
+        try {
+            if (messages.isEmpty()) {
+                TopicAlerts.saveSuggested(this, name, emptyList())
+                return
+            }
+            val (_, lines) = Chats.summaryInput(chat, messages, true, "", emptyList(), MyVoice.load(this).name)
+            val s = Summarizer(this, modelFile, Device.summaryThreads())
+            summarizer = s
+            progressForChat(name, Jobs.Work.MESSAGES)("מחפשים נושאים בהודעות…", 0.5f)
+            TopicAlerts.saveSuggested(this, name, TopicAlerts.suggest(TopicAlerts.where(chat), lines) { system, user -> s.ask(system, user, 120, Summarizer.CONTEXT_TOKENS) })
+        } catch (e: CancellationException) {
+            Log.i(TAG, "finding topics cancelled $name")
+        } catch (e: Throwable) {
+            Log.e(TAG, "finding topics failed $name", e)
+            TopicAlerts.saveSuggested(this, name, emptyList())
+        } finally {
+            summarizer = null
+            Jobs.changes.value++
+        }
+    }
+
     private fun summarizeChat(name: String, since: Long, until: Long, settings: Settings, progress: (String, Float) -> Unit) {
         val modelFile = Models.summaryModelFile(this) ?: return
         val chat = Chats.load(this, name) ?: return
@@ -829,6 +872,8 @@ class TranscribeService : Service() {
         )
         val s = Summarizer(this, modelFile, Device.summaryThreads())
         summarizer = s
+        // "רק התראות על נושאים": the new messages looked through for the topics first (TopicAlerts).
+        if (profile.alertsOnly) TopicAlerts.check(this, s, name, chat, profile, Chats.newLines(lines), messages.last().time)
         val asEarlier = when {
             rolling != null -> Summarizer.Earlier.ROLLING
             earlier.isNotEmpty() -> Summarizer.Earlier.CONTEXT
@@ -1132,6 +1177,11 @@ class TranscribeService : Service() {
             }
             Dedup.apply(this, checked.changed)
             val tasks = checked.tasks
+            // "רק התראות על נושאים": the call looked through for the topics (TopicAlerts).
+            if (profile.alertsOnly) {
+                val (_, callLines) = Summarizer.callInput(recording.title, recording.time, transcript, Summarizer.isHebrew(transcript), profile.about, MyVoice.load(this).name, emptyList())
+                TopicAlerts.check(this, s, contact, Chats.load(this, contact) ?: Chat(contact), profile, callLines, start)
+            }
             // "רק התראה על מה שחשוב לי": what the call said about it, on top (Watch).
             val found = if (profile.show == ContactProfile.Show.ALERT && profile.focus.isNotBlank()) {
                 val (_, callLines) = Summarizer.callInput(recording.title, recording.time, transcript, Summarizer.isHebrew(transcript), profile.about, MyVoice.load(this).name, emptyList())

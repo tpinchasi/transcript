@@ -2397,6 +2397,44 @@ to fix them, and many tasks were irrelevant or plainly wrong.
   and its words aren't made into a task in that chat again
   (`Chat.dismissed`).
 
+## Only alerts on topics, per person (0.9.50)
+
+Asked for on 10.11.2026: some people's messages should make no tasks or
+events, only an alert, one that jumps out, when they talk about something
+the user cares about. Per person (the user's word), and easy to set up.
+
+- **Chosen in their settings:** "מה לעשות עם ההודעות של X?": "משימות
+  ואירועים" (as everyone) or "רק התראות על נושאים"
+  (`ContactProfile.topicsOnly`, `topics`). Then "על מה להתריע לך?": the
+  topics their last two weeks of messages are about, looked for once in the
+  background (`TranscribeService.suggestTopics`, `TopicAlerts.suggest`) and
+  offered as chips, and the user's own. With no topic chosen nothing
+  changes: tasks and events go on (`ContactProfile.alertsOnly`).
+- **Said where it shows:** "רק התראות: מניות · SanDisk" under their name in
+  אנשי קשר and on their page, and "מה יגיע אליך" in their settings. The
+  "what to show" modes that went in 0.9.27 went quiet unseen; this one is
+  chosen, shown, and alerts.
+- **Each time they go quiet a minute** (as summaries, ChatSummaryJob), the
+  new messages are looked through for each topic before the summary, the
+  way "רק מה שביקשתי לדעת" did (Watch: the model gives the numbers of the
+  messages about it, which are then quoted as written). A call with them is
+  looked through the same way. The summary is kept on their page; no tasks
+  or events come of them.
+- **The alert:** one for the burst, heads-up, on a channel of its own
+  ("התראות על נושאים"): "מניות, SanDisk · תומר עקירב" and what they wrote
+  about it (not the user's own messages); "לפתוח" and "לא בנושא". "לא
+  בנושא" (there, or on their page's "התראות על נושאים" list) keeps those
+  messages as examples of what the topic isn't, given with the question
+  from then on (`TopicAlerts.markOffTopic`).
+- **On the Mac** (`TopicAlertsMacTest`, the user's real chat of 1–7.11,
+  "מניות | SanDisk | האלגו", a day at a time): one alert a day at most, on
+  the days they talked of them; one message marked "לא בנושא" (a forex
+  position under "מניות") took 4.11's 27 lines to 6. Alerting on every
+  message, with the user's own, had been 40 alerts on 4.11 alone. Offered
+  for that chat: סנדיסק, פאונד, אלגואים, זהב, ריצות…; asked for "topics",
+  the model first gave categories ("התנהלות משפחתית"), so it's asked for
+  the thing itself, as the messages name it.
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

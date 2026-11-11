@@ -69,6 +69,8 @@
 
         <!-- "לא לקרוא יותר מ…" on a service's notification (BlockSender). -->
         <receiver android:name=".BlockSender" android:exported="false" />
+        <!-- "לא בנושא" on a topic's alert (TopicAlerts.OffTopic). -->
+        <receiver android:name=".TopicAlerts$OffTopic" android:exported="false" />
 
         <!-- "תזכורת קולית" on the home screen: opens the app, recording. -->
         <receiver

@@ -39,9 +39,11 @@ object Jobs {
      *  (CatchUp): done after the rest, gently (Device.gentle). */
     data class ChatJob(
         val chat: String?, val since: Long = 0, val auto: Boolean = false, val until: Long = Long.MAX_VALUE, val background: Boolean = false,
+        /** Only the topics its messages are about, to offer for alerts (TopicAlerts.suggest); no summary. */
+        val topics: Boolean = false,
     ) {
         /** Which one, to take it off the queue (TranscribeService.remove). */
-        val key: String get() = listOf(chat, since, auto, until, background).joinToString("|")
+        val key: String get() = listOf(chat, since, auto, until, background, topics).joinToString("|")
     }
 
     val queue = MutableStateFlow<List<Long>>(emptyList())
@@ -121,10 +123,11 @@ object Jobs {
     fun callJson(id: Long, flags: List<String>): JSONObject = JSONObject().put("id", id).put("flags", JSONArray(flags))
 
     fun chatJson(c: ChatJob): JSONObject = JSONObject().put("chat", c.chat ?: JSONObject.NULL).put("since", c.since)
-        .put("auto", c.auto).put("until", c.until).put("background", c.background)
+        .put("auto", c.auto).put("until", c.until).put("background", c.background).put("topics", c.topics)
 
     fun chatOf(o: JSONObject) = ChatJob(
         if (o.isNull("chat")) null else o.getString("chat"), o.getLong("since"), o.getBoolean("auto"), o.getLong("until"), o.getBoolean("background"),
+        o.optBoolean("topics"),
     )
 
     /** Saves what's queued, and `current` (the job being done, as [callJson] or [chatJson]). Jobs locked. */
