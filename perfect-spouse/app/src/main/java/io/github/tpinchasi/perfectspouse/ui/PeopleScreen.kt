@@ -51,6 +51,9 @@ private data class PersonRow(
     val next: String,
     /** Family without a phone (Family.kept): their page is Family's. */
     val phoneless: Boolean = false,
+    /** What's not as for everyone ("בלי משימות ואירועים · התראות: מניות"; alertsBadge), on a line of its own:
+     *  beside the name, it pushed the name out of the row (UX capture of 0.9.52). */
+    val badge: String? = null,
 )
 
 /** What's open with `name`, and the next thing with a day. */
@@ -86,8 +89,8 @@ fun PeopleScreen(padding: PaddingValues) {
         val last = People.lastActivity(context, s)
         val items = People.items(context)
         fun row(name: String) = PersonRow(
-            name, Profiles.load(context, name).let { p -> listOfNotNull(shownRelationship(p).ifEmpty { null }, alertsBadge(p)).joinToString(" · ") },
-            Chats.isGroup(context, name), last[name] ?: 0, nextWith(name, items, owner),
+            name, shownRelationship(Profiles.load(context, name)),
+            Chats.isGroup(context, name), last[name] ?: 0, nextWith(name, items, owner), badge = alertsBadge(Profiles.load(context, name)),
         )
         // Followed, by when something last happened (a call counts too); the
         // ones no longer followed; services that sent appointments by SMS.
@@ -199,8 +202,9 @@ private fun PersonListRow(p: PersonRow, onOpen: () -> Unit) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(p.name, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     val who = if (p.group) "קבוצת וואטסאפ" else p.relationship
-                    if (who.isNotEmpty()) Text(" · $who", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    if (who.isNotEmpty()) Text(" · $who", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                p.badge?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 val sub = p.next.ifEmpty { if (p.last > 0) Dates.ago(p.last) else "" }
                 if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

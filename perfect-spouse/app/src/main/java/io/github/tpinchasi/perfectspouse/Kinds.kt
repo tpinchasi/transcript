@@ -103,8 +103,10 @@ object Kinds {
         // "משימות ואירועים" off, or topics to alert of (TopicAlerts): each said.
         if (p.noTasks || p.alertsOn) {
             val topics = if (p.alertsOn) "התראה קופצת כשמדברים על: " + p.topics.joinToString(", ") { "״$it״" } else null
+            val what = if (group) "סיכום של ההודעות" else "סיכום של כל שיחה והודעות"
             return listOf(
-                Line.SUMMARY to "סיכומים, בדף הזה",
+                // As anyone's (UX capture of 0.9.52: "סיכומים, בדף הזה" for a contact with tasks on).
+                Line.SUMMARY to if (focus.isEmpty()) what else "$what, בעיקר על: ״$focus״",
                 Line.REMINDERS to if (p.noTasks) "בלי משימות ואירועים" else if (group) "תזכורת על מה שביקשו ממך בקבוצה" else "תזכורת על כל מה שביקשו ממך או שהבטחת לעשות",
                 Line.NOTIFY to listOfNotNull(if (p.noTasks || !notifySummaries) null else "התראה על משימות ואירועים חדשים", topics).joinToString("; ").ifEmpty { "בלי התראות" },
             ) + calendar(p)

@@ -2458,6 +2458,13 @@ are topics (`alertsOn`). Topics are offered from their messages when asked
 model. What's not as for everyone is said under their name ("בלי משימות
 ואירועים · התראות: מניות, SanDisk") and in "מה יגיע אליך".
 
+## Found capturing 0.9.52's screens (0.9.53)
+
+- In אנשי קשר, what's not as for everyone is a line of its own under the
+  name: beside it, a long one pushed the name out of the row.
+- "מה יגיע אליך" with tasks on says the summaries as for anyone ("סיכום של
+  כל שיחה והודעות"), not "סיכומים, בדף הזה".
+
 ## Not done yet
 
 The UX review suggested these follow-ups:
