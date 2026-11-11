@@ -186,7 +186,7 @@ ${numbered.joinToString("\n")}
 
     private fun channel(context: Context) {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "התראות על נושאים", NotificationManager.IMPORTANCE_HIGH).apply {
+            NotificationChannel(CHANNEL, "התראות שביקשת", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "כשמישהו שבחרת מדבר על נושא שביקשת"
             },
         )

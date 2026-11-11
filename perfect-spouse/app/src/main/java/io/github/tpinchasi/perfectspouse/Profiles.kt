@@ -108,8 +108,6 @@ object Profiles {
             val focus = o.optString("focus")
             val show = runCatching { ContactProfile.Show.valueOf(o.optString("show")) }.getOrDefault(ContactProfile.Show.ALL)
             val kind = Kinds.of(o.optString("relationship"))
-            // "על מה להזכיר לך", written before it went (21.10.2026): what tasks to keep, unless the questions were saved.
-            val remind = o.optString("remind").trim().takeUnless { it.isEmpty() || it == kind?.remind }
             ContactProfile(
                 // focus and remind: no longer used (0.9.55); kept, they'd steer unseen.
                 o.optString("about"), "", "", o.optString("relationship"),
@@ -123,7 +121,9 @@ object Profiles {
                 o.optBoolean("noEvents"),
                 // Saved before the questions (0.9.55): what they are says it.
                 if (o.has("events")) o.optString("events") else kind?.events.orEmpty(),
-                if (o.has("tasks")) o.optString("tasks") else remind ?: kind?.tasks.orEmpty(),
+                // An old "על מה להזכיר לך" isn't carried over: it was of events and tasks alike ("אירועים
+                // ותשלומים" as a class group's tasks, UX capture of 0.9.55: E35), and went as "מיותר" (21.10.2026).
+                if (o.has("tasks")) o.optString("tasks") else kind?.tasks.orEmpty(),
                 o.optBoolean("alertOn"),
                 o.optString("alertAbout"),
             )

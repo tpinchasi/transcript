@@ -2484,6 +2484,17 @@ prompt ("נושאים שחשוב שנשים לב אליהם") is gone.
 - Saved before: the kind's words; an "על מה להזכיר לך" of the user's own
   becomes the tasks' words. focus and remind are no longer read.
 
+## Found capturing 0.9.55's screens (0.9.56)
+
+- An old "על מה להזכיר לך" isn't carried over into the tasks' words: it
+  was of events and tasks alike ("אירועים ותשלומים" as a class group's
+  tasks). The kind's words instead.
+- "מה יגיע אליך" says the words once, and says what's off ("בלי אירועים").
+- The examples under the fields are a group's for a group.
+- "לבדיקה" says events when there are some, and each row its day.
+- Their page's section is "התראות שביקשת" (the notification channel too).
+- The tour has a step for each of the two questions.
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

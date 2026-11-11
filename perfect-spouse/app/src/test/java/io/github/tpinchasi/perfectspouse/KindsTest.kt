@@ -43,7 +43,7 @@ class KindsTest {
         assertEquals("דנה, ראש הצוות", Kinds.apply(own, kind("מנהל/ת")).about)
     }
 
-    /** Saved before the questions: what they are says them, and an old "על מה להזכיר לך" of their own is the tasks'. */
+    /** Saved before the questions: what they are says them; an old "על מה להזכיר לך" isn't carried over. */
     @Test
     fun savedBeforeTheQuestions() {
         val old = """{"about":"קבוצת ההורים של הכיתה","focus":"אירועים, תשלומים, טפסים, ציוד ושינויים במערכת","remind":"אירועים, תשלומים, טפסים לחתום וציוד להביא","relationship":"הורי הכיתה","show":"ALL","chosen":true}"""
@@ -53,7 +53,7 @@ class KindsTest {
         assertEquals("", p.focus)
         assertEquals("", p.remind)
         val own = Profiles.parse("""{"relationship":"חבר","remind":"רק כסף שאני חייב","show":"ALL","chosen":true}""")!!
-        assertEquals("רק כסף שאני חייב", own.tasks)
+        assertEquals(Kinds.ALL, own.tasks)
         assertEquals("מפגשים ותוכניות", own.events)
         // Cleared by hand: kept cleared.
         assertEquals("", Profiles.parse(Profiles.json(p.copy(events = "")))!!.events)
@@ -77,13 +77,13 @@ class KindsTest {
         val parents = Kinds.apply(ContactProfile(), kind("הורי הכיתה"))
         assertEquals(
             listOf(
-                "סיכום של ההודעות, בעיקר על: ״אירועים, טיולים ושינויים במערכת; תשלומים, טפסים לחתום וציוד להביא״",
+                "סיכום של ההודעות, בעיקר על מה שביקשת לשמור",
                 "אירועים: ״אירועים, טיולים ושינויים במערכת״; משימות: ״תשלומים, טפסים לחתום וציוד להביא״",
                 "התראה על משימות ואירועים חדשים",
             ),
             lines(parents, group = true),
         )
-        assertEquals(listOf("כל המשימות", "התראה על משימות חדשות"), lines(ContactProfile(noEvents = true)).drop(1))
+        assertEquals(listOf("בלי אירועים; כל המשימות", "התראה על משימות חדשות"), lines(ContactProfile(noEvents = true)).drop(1))
         assertEquals(listOf("בלי משימות ואירועים", "בלי התראות"), lines(ContactProfile(noEvents = true, noTasks = true)).drop(1))
         assertEquals("בלי התראות על משימות ואירועים חדשים (כבוי בהגדרות)", lines(ContactProfile(), notify = false)[2])
         // Alerts: only on and written.

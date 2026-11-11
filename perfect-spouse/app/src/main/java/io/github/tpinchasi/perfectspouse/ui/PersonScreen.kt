@@ -237,7 +237,7 @@ fun PersonScreen(name: String) {
 
             // What their topics' alerts found, newest first, each with "לא בנושא".
             if (d.profile.alertsOn || alerts.isNotEmpty()) {
-                item { SectionTitle("התראות על נושאים") }
+                item { SectionTitle("התראות שביקשת") }
                 if (alerts.isEmpty()) item { Pending("כשידברו על ״${d.profile.alertAbout.trim()}״ — תקפוץ לך התראה, והיא תופיע כאן") }
                 // A message about two topics is one row, with both.
                 items(alerts.groupBy { it.line }.values.take(10).toList(), key = { "alert${it.first().at}${it.first().line.hashCode()}" }) { same ->

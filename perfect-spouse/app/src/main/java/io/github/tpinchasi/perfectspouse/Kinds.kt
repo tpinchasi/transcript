@@ -24,8 +24,6 @@ data class Kind(
     /** Family (Family): what a group says of them comes to the user, and a
      *  sheet's row with their name is the user's (21.10.2026: no list of its own). */
     val family: Boolean = false,
-    /** What "על מה להזכיר לך" was by default, before it went: a profile saved with it isn't the user's words. */
-    val remind: String = "",
 )
 
 object Kinds {
@@ -48,16 +46,16 @@ object Kinds {
         Kind("אחות", "אחותי", events = FAMILY, family = true),
         Kind("חבר", "חבר קרוב", events = MEET),
         Kind("חברה", "חברה קרובה", events = MEET),
-        Kind("עמית/ה לעבודה", "מישהו מהעבודה", events = WORK, tasks = "משימות שביקשו ממני ודדליינים", remind = "משימות שביקשו ממני, פגישות ודדליינים"),
+        Kind("עמית/ה לעבודה", "מישהו מהעבודה", events = WORK, tasks = "משימות שביקשו ממני ודדליינים"),
         Kind("מנהל/ת", "המנהל/ת שלי בעבודה", events = WORK, tasks = "משימות ועדיפויות שביקשו ממני"),
     )
 
     val GROUPS = listOf(
         Kind(
             "הורי הכיתה", "קבוצת ההורים של הכיתה", true, events = "אירועים, טיולים ושינויים במערכת",
-            tasks = "תשלומים, טפסים לחתום וציוד להביא", remind = "אירועים, תשלומים, טפסים לחתום וציוד להביא",
+            tasks = "תשלומים, טפסים לחתום וציוד להביא",
         ),
-        Kind("ילדי הכיתה", "קבוצת הילדים של הכיתה", true, events = "מבחנים ואירועים", tasks = "שיעורי בית וציוד להביא", remind = "מבחנים, ציוד להביא ואירועים"),
+        Kind("ילדי הכיתה", "קבוצת הילדים של הכיתה", true, events = "מבחנים ואירועים", tasks = "שיעורי בית וציוד להביא"),
         Kind("חוג", "קבוצה של חוג", true, events = "שינויים בזמנים, ביטולים ואירועים", tasks = "תשלומים וציוד"),
         Kind("עבודה", "קבוצה מהעבודה", true, events = WORK, tasks = "משימות שהוטלו עליי"),
         Kind("משפחה", "קבוצה של המשפחה", true, events = FAMILY),
@@ -118,8 +116,13 @@ object Kinds {
             else -> "התראה על משימות ואירועים חדשים"
         }
         return listOf(
-            Line.SUMMARY to if (focus.isEmpty()) what else "$what, בעיקר על: ״$focus״",
-            Line.REMINDERS to (listOfNotNull(events, tasks).joinToString("; ").ifEmpty { "בלי משימות ואירועים" }),
+            // The words once, below (UX capture of 0.9.55: E29, E33 said them twice).
+            Line.SUMMARY to if (focus.isEmpty()) what else "$what, בעיקר על מה שביקשת לשמור",
+            Line.REMINDERS to when {
+                events == null && tasks == null -> "בלי משימות ואירועים"
+                // Off, said (E31: events off went unsaid).
+                else -> listOf(events ?: "בלי אירועים", tasks ?: "בלי משימות").joinToString("; ")
+            },
             Line.NOTIFY to listOfNotNull(new, if (p.alertsOn) "התראה קופצת כשמדברים על: ״${p.alertAbout.trim()}״" else null)
                 .joinToString("; ").ifEmpty { "בלי התראות" },
         ) + calendar(p)

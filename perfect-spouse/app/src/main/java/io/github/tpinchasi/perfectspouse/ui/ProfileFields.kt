@@ -201,12 +201,12 @@ private fun ModeChoice(name: String, group: Boolean, p: ContactProfile, @Suppres
         question("אילו אירועים לשמור?", !p.noEvents, "person:events") { onChange(p.copy(noEvents = !it)) }
         if (!p.noEvents) OutlinedTextField(
             p.events, { onChange(p.copy(events = it)) }, Modifier.fillMaxWidth(),
-            placeholder = { Text(Kinds.ALL) }, supportingText = { Text("למשל: ביקורים ואירועים משפחתיים. ריק או ״${Kinds.ALL}״: כל האירועים $from") },
+            placeholder = { Text(Kinds.ALL) }, supportingText = { Text("למשל: ${if (group) "טיולים, ביטולים ושינויים בזמנים" else "ביקורים ואירועים משפחתיים"}. ריק או ״${Kinds.ALL}״: כל האירועים $from") },
         )
-        question("אילו משימות לשמור?", !p.noTasks) { onChange(p.copy(noTasks = !it)) }
+        question("אילו משימות לשמור?", !p.noTasks, "person:tasks") { onChange(p.copy(noTasks = !it)) }
         if (!p.noTasks) OutlinedTextField(
             p.tasks, { onChange(p.copy(tasks = it)) }, Modifier.fillMaxWidth().spot("person:tasks"),
-            placeholder = { Text(Kinds.ALL) }, supportingText = { Text("למשל: רק מה שביקשו ממני לקנות או לשלם. ריק או ״${Kinds.ALL}״: כל המשימות $from") },
+            placeholder = { Text(Kinds.ALL) }, supportingText = { Text("למשל: ${if (group) "רק תשלומים וציוד להביא" else "רק מה שביקשו ממני לקנות או לשלם"}. ריק או ״${Kinds.ALL}״: כל המשימות $from") },
         )
         question("על מה להתריע לך?", p.alertOn, "person:alerts") { onChange(p.copy(alertOn = it)) }
         if (!p.alertOn) {

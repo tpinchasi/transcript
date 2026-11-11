@@ -137,7 +137,9 @@ fun TasksScreen(padding: PaddingValues) {
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     Caption("לבדיקה · ${data.review.size}")
                     Text(
-                        "לא היינו בטוחים שאלה משימות שלך. מה שתשאיר יקבל תזכורת כמו כל משימה.",
+                        // An event among them (Wanted, 0.9.55): said too (UX capture of 0.9.55: B13).
+                        if (data.review.none { it.task.event }) "לא היינו בטוחים שאלה משימות שלך. מה שתשאיר יקבל תזכורת כמו כל משימה."
+                        else "לא היינו בטוחים שאת אלה רצית לשמור. מה שתשאיר יקבל תזכורת כמו כל משימה ואירוע.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
                     )
                 }
@@ -257,7 +259,9 @@ private fun ReviewRow(item: People.Item, owner: String, modifier: Modifier = Mod
         Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
             Text(taskText(item.task, owner), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
             Text(
-                Reminders.origin(item.person, item.task, item.via), Modifier.padding(top = 2.dp),
+                // Its day (an event's, B13 of 0.9.55's capture, showed none), then where it's from.
+                listOfNotNull(whenLine(item.task, System.currentTimeMillis()), Reminders.origin(item.person, item.task, item.via)).joinToString(" · "),
+                Modifier.padding(top = 2.dp),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

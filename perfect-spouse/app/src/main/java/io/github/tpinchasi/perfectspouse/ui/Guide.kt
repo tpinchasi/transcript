@@ -150,7 +150,8 @@ fun personTour(name: String, group: Boolean): List<GuideStep> = listOfNotNull(
     GuideStep(if (group) "איזו קבוצה זו?" else "איך נגדיר אותם?", "כך נבין מי אומר מה ולמי כל בקשה, ונציע את ההגדרות שמתאימות.", "person:kind"),
     GuideStep(if (group) "על מה הקבוצה" else "מי איש הקשר עבורך", "כמה מילים, למשל ״הבת שלי, בכיתה ג׳״. עוזר להבין שמות ובקשות.", "person:about"),
     // A group's choice of what to show went too (UX review round 3, 27.10.2026: E9b).
-    GuideStep("אילו אירועים ומשימות לשמור?", "במילים שלך, לפי מי הם עבורך; אפשר גם לכבות. הסיכום ישים אותן בראש.", "person:events"),
+    GuideStep("אילו אירועים לשמור?", "במילים שלך, לפי מי הם עבורך; אפשר גם לכבות. הסיכום ישים אותן בראש.", "person:events"),
+    GuideStep("אילו משימות לשמור?", "כך גם המשימות: במילים שלך, או לכבות.", "person:tasks"),
     GuideStep("על מה להתריע לך?", "כבוי בהתחלה. מדליקים וכותבים על מה, ותקפוץ התראה כשמדברים על זה.", "person:alerts"),
     if (!group) GuideStep("איש קשר רלוונטי לרשימת קניות", "מה שאיש הקשר הזה יבקש ממך לקנות ייכנס לרשימת הקניות", "person:shopping") else null,
     GuideStep("לסנכרן עם יומן Google", "האירועים שלהם ייכנסו ליומן שתבחר, ויתעדכנו איתנו.", "person:calendar"),
