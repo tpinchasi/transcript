@@ -2525,6 +2525,8 @@ forwarded it. WhatsApp says a message was forwarded only to a linked device
   "הועברה על ידי מיכל: «…»", not the model's mark; a "לבדיקה" row says why
   it waits ("מהודעה שהועברה: לא ביקשו ממך במפורש", or not sure it's the
   user's) and, tapped, shows what made it before it's kept.
+- 0.9.61: "מה יצר?" in the link colour; what made it shows under where it's
+  from, not between.
 
 ## Not done yet
 

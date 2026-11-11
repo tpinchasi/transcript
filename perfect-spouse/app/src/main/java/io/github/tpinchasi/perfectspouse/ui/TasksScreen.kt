@@ -7,6 +7,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -266,18 +267,24 @@ private fun ReviewRow(item: People.Item, owner: String, modifier: Modifier = Mod
                 .then(if (made) Modifier.clickable(onClickLabel = if (open) "להסתיר מה יצר" else "מה יצר") { open = !open } else Modifier),
         ) {
             Text(taskText(item.task, owner), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
+            // "מה יצר?" in the link colour, to be seen as tapped (0.9.60's capture: B16, grey as the rest).
+            val link = MaterialTheme.colorScheme.primary
             Text(
-                when {
-                    t.sources.isNotEmpty() && t.sources.all(io.github.tpinchasi.perfectspouse.Chats::fromForwarded) -> "מהודעה שהועברה: לא ביקשו ממך במפורש"
-                    t.event -> "לא בטוח שרצית לשמור את האירוע"
-                    else -> "לא בטוח שזו משימה שלך"
-                } + if (made && !open) " · מה יצר?" else "",
+                androidx.compose.ui.text.buildAnnotatedString {
+                    append(
+                        when {
+                            t.sources.isNotEmpty() && t.sources.all(io.github.tpinchasi.perfectspouse.Chats::fromForwarded) -> "מהודעה שהועברה: לא ביקשו ממך במפורש"
+                            t.event -> "לא בטוח שרצית לשמור את האירוע"
+                            else -> "לא בטוח שזו משימה שלך"
+                        },
+                    )
+                    if (made) {
+                        append(" · ")
+                        withStyle(androidx.compose.ui.text.SpanStyle(color = link)) { append(if (open) "להסתיר" else "מה יצר?") }
+                    }
+                },
                 Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (open) Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                t.why?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                t.sources.forEach { Text(io.github.tpinchasi.perfectspouse.Chats.shownSource(it), style = MaterialTheme.typography.bodySmall) }
-            }
             // Its day (an event's, B13 of 0.9.55's capture, showed none) on a line of its own: beside where
             // it's from ("מיכל · היום"), two times on one line read as if the event were today (0.9.56's).
             whenLine(item.task, System.currentTimeMillis())?.let { w ->
@@ -292,6 +299,11 @@ private fun ReviewRow(item: People.Item, owner: String, modifier: Modifier = Mod
                 Modifier.padding(top = 2.dp),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // Last, under where it's from: before it, "מיכל · היום" read as the quote's (0.9.60's capture: B16).
+            if (open) Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                t.why?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                t.sources.forEach { Text(io.github.tpinchasi.perfectspouse.Chats.shownSource(it), style = MaterialTheme.typography.bodySmall) }
+            }
         }
         Row(Modifier.fillMaxWidth()) {
             androidx.compose.material3.TextButton(onClick = { onAnswer(true) }) { Text("להשאיר") }
