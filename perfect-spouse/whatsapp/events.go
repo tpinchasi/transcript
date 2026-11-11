@@ -59,6 +59,9 @@ type message struct {
 	FileName string `json:"file_name,omitempty"`
 	// What it answers, if it's a reply.
 	Quote string `json:"quote,omitempty"`
+	// Forwarded: someone else wrote it, the sender passed it on (the user,
+	// 11.11.2026: read as the sender's own words).
+	Forwarded bool `json:"forwarded,omitempty"`
 	// To fetch a voice message, picture or document (Download).
 	Media string `json:"media,omitempty"`
 }
@@ -155,6 +158,7 @@ func convert(evt *events.Message, n namer) (message, bool) {
 	if !content(evt.Message, &m, evt.IsViewOnce) {
 		return message{}, false
 	}
+	m.Forwarded = contextOf(evt.Message).GetIsForwarded()
 	m.Name, m.Phone = n.chat(chat)
 	if m.Name == "" {
 		return message{}, false
@@ -255,6 +259,34 @@ func poll(msg *waE2E.Message) *waE2E.PollCreationMessage {
 		if p != nil {
 			return p
 		}
+	}
+	return nil
+}
+
+// contextOf is what's said about the message beside its content (whether
+// it was forwarded, what it answers), for each kind that has it; nil if none.
+func contextOf(msg *waE2E.Message) *waE2E.ContextInfo {
+	switch {
+	case msg == nil:
+		return nil
+	case msg.GetExtendedTextMessage() != nil:
+		return msg.GetExtendedTextMessage().GetContextInfo()
+	case msg.GetImageMessage() != nil:
+		return msg.GetImageMessage().GetContextInfo()
+	case msg.GetVideoMessage() != nil:
+		return msg.GetVideoMessage().GetContextInfo()
+	case msg.GetAudioMessage() != nil:
+		return msg.GetAudioMessage().GetContextInfo()
+	case msg.GetDocumentMessage() != nil:
+		return msg.GetDocumentMessage().GetContextInfo()
+	case msg.GetLocationMessage() != nil:
+		return msg.GetLocationMessage().GetContextInfo()
+	case msg.GetContactMessage() != nil:
+		return msg.GetContactMessage().GetContextInfo()
+	case msg.GetContactsArrayMessage() != nil:
+		return msg.GetContactsArrayMessage().GetContextInfo()
+	case msg.GetEventMessage() != nil:
+		return msg.GetEventMessage().GetContextInfo()
 	}
 	return nil
 }

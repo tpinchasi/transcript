@@ -2502,6 +2502,26 @@ prompt ("נושאים שחשוב שנשים לב אליהם") is gone.
 - A row in "לבדיקה" has its day on a line of its own, apart from when it came.
 - That day is coloured as a reminder row's (an event's tertiary), not in the red of lateness (0.9.58).
 
+## Forwarded WhatsApp messages (0.9.59)
+
+The user (11.11.2026): a forwarded message was read as the words of whoever
+forwarded it. WhatsApp says a message was forwarded only to a linked device
+(ContextInfo.IsForwarded, whatsapp/events.go); its notifications don't.
+- `ChatMessage.forwarded`, from the link; a message saved from its
+  notification is marked when the link brings it (addHistory).
+- What the model reads: `דנה: [העביר/ה הודעה שמישהו אחר כתב:] «…»`, and
+  in the header who "I" and "you" are in it. Sources (its "מה יצר") too.
+  On the Mac a teacher's notice forwarded by a parent was then the
+  teacher's, not "המחנכת דנה".
+- The summary still made a manager's forwarded requests the user's, and
+  so did MessageTasks and RealTask. So `Forwarded`: a task of the user's
+  that only forwarded messages are behind is kept if the one who forwarded
+  it asks it of the user in their own words around it (P("כן") ≥ 0.5),
+  else it goes to "לבדיקה" — never left out. On the Mac (9 cases) only
+  "תוכל לטפל בזה?" came out yes (0.79); the rest at 0.27 or less, the
+  user's or not (a notice to parents or tenants doesn't say whose it is).
+- The message list says "הועברה".
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

@@ -93,6 +93,10 @@ data class ChatMessage(
     val linked: Boolean = false,
     /** An email, from Gmail's notification (Mail.kt): its subject, then its first lines. */
     val email: Boolean = false,
+    /** Forwarded (WhatsApp says so to a linked device only): someone else wrote it, the sender
+     *  passed it on. Marked in what the model reads (the user, 11.11.2026: it was read as the
+     *  sender's own words). */
+    val forwarded: Boolean = false,
 )
 
 /** A reminder from a summary of the messages between `from` and `to`
@@ -276,6 +280,7 @@ data class Chat(
                     if (m.history) put("history", true)
                     if (m.linked) put("linked", true)
                     if (m.email) put("email", true)
+                    if (m.forwarded) put("forwarded", true)
                     m.voice?.let { v ->
                         put("voice", JSONObject().apply {
                             put("seconds", v.seconds ?: JSONObject.NULL)
@@ -367,6 +372,7 @@ data class Chat(
                         m.optBoolean("history"),
                         m.optBoolean("linked"),
                         m.optBoolean("email"),
+                        m.optBoolean("forwarded"),
                     )
                 },
                 // One "summary" in chats saved before there were several.
@@ -709,10 +715,14 @@ object Chats {
      *  notification's time, a little off the SMS's own. Returns those added. */
     fun addHistory(context: Context, name: String, group: Boolean, messages: List<ChatMessage>, service: Boolean = false): List<ChatMessage> {
         var added = emptyList<ChatMessage>()
+        val forwarded = messages.filter { it.forwarded }
         update(context, name) { chat ->
             added = fresh(chat.messages, messages)
-            if (added.isEmpty()) chat
-            else chat.copy(group = group || chat.group, service = service || chat.service, messages = (chat.messages + added).sortedBy { it.time })
+            // Saved from its notification already, and forwarded (WhatsApp says so to the link only): marked.
+            val have = if (forwarded.isEmpty()) chat.messages
+            else chat.messages.map { o -> if (!o.forwarded && forwarded.any { same(o, it) }) o.copy(forwarded = true) else o }
+            if (added.isEmpty() && have == chat.messages) chat
+            else chat.copy(group = group || chat.group, service = service || chat.service, messages = (have + added).sortedBy { it.time })
         }
         return added
     }
@@ -1121,7 +1131,16 @@ object Chats {
                 (if (whole) "" else "Only messages that arrived as notifications were saved, so most of my replies are missing.") +
                 (if (who.isEmpty()) "" else "\nWho ${chat.name} is: $who") +
                 (if (family.isEmpty()) "" else "\nThe group is about my family: $family.")
-        } + saved(open, hebrew)
+        } + saved(open, hebrew) + (
+            // What a forwarded message is (its mark, forwardedMark): another's words, passed on.
+            if ((messages + earlier).none { it.forwarded }) ""
+            else if (hebrew) "\nהודעה במירכאות אחרי $FORWARDED_HE נכתבה על ידי מישהו אחר, ומי ששלח אותה רק העביר אותה. בתוכה, \"אני\" הוא מי שכתב אותה במקור, " +
+                "ו\"אתה\" הוא מי שהיא נשלחה אליו במקור — לא בעל הטלפון. מה שמבקשים בה הוא משימה של בעל הטלפון רק אם היא פונה לכולם (כמו הודעה להורים) " +
+                "או אם השולח מבקש ממנו לטפל בזה; אחרת זה מידע על מה שמבקשים מאחרים."
+            else "\nA message in quotes after $FORWARDED_EN was written by someone else and only passed on by its sender. In it, \"I\" is its writer and \"you\" whoever " +
+                "it was first sent to — not the phone's owner. What it asks is the owner's to do only if it's addressed to everyone (a notice to parents) or the " +
+                "sender asks the owner to see to it; otherwise it's news of what others are asked."
+            )
         val me = if (hebrew) "אני" else "Me"
         val lines = mutableListOf<String>()
         if (earlier.isNotEmpty()) {
@@ -1176,7 +1195,7 @@ object Chats {
                     names.isEmpty() -> if (hebrew) ": ${sheet.total} שורות. הכותרות שלו" else ": ${sheet.total} rows. Its headings"
                     else -> if (hebrew) ": ${sheet.total} שורות, ואני והמשפחה שלי לא מופיעים באף אחת. הכותרות שלו" else ": ${sheet.total} rows, none naming me or my family. Its headings"
                 }
-                lines += "$who: " + annotateDates(said + "[" + documentName(media, hebrew) + part + "]", d)
+                lines += "$who: " + forwarded(m, hebrew, annotateDates(said + "[" + documentName(media, hebrew) + part + "]", d))
                 (sheet?.lines ?: Documents.condense(media.text, names, DOCUMENT_CHARS).lines()).filter { it.isNotBlank() }.forEach { l ->
                     pieces(annotateDates(l, d)).forEach { lines += "> $it" }
                 }
@@ -1202,10 +1221,19 @@ object Chats {
                     who to (if (hebrew) "[הודעה קולית] " else "[voice message] ") + m.voice.transcript
                 else -> who to (if (hebrew) "[הודעה קולית שלא תומללה]" else "[voice message, not transcribed]")
             }
-            pieces(annotateDates(text.replace('\n', ' '), d)).forEach { lines += "$label: $it" }
+            pieces(annotateDates(text.replace('\n', ' '), d)).forEach { lines += "$label: " + forwarded(m, hebrew, it) }
         }
         return lastDay
     }
+
+    /** A forwarded message's words, on each of its lines: quoted, after whose they aren't. As the sender's
+     *  line with a mark before it, a forwarded "שתשלח לי את הדוח" from someone's manager still came out as
+     *  the sender's request (Gemma on the Mac, 11.11.2026). */
+    private fun forwarded(m: ChatMessage, hebrew: Boolean, words: String) =
+        if (!m.forwarded) words else if (hebrew) "$FORWARDED_HE «$words»" else "$FORWARDED_EN «$words»"
+
+    private const val FORWARDED_HE = "[העביר/ה הודעה שמישהו אחר כתב:]"
+    private const val FORWARDED_EN = "[passed on a message someone else wrote:]"
 
     /** A conversation goes on if its last summary ended this long before its new messages, at most:
      *  then it's summarized again, whole (rolling). A minute's quiet is enough to summarize (ChatSummaryJob). */
@@ -1801,7 +1829,7 @@ object Chats {
     }
 
     /** A message as a source reads: "who: what", a picture or document by what was read in it. */
-    private fun sourceLine(m: ChatMessage, me: String): String {
+    internal fun sourceLine(m: ChatMessage, me: String): String {
         val who = m.sender ?: me
         val media = m.media
         val text = when {
@@ -1810,7 +1838,8 @@ object Chats {
             else -> m.text
         }.replace('\n', ' ').trim()
         val cut = if (text.length > SOURCE_CHARS) text.take(SOURCE_CHARS).trimEnd() + "…" else text
-        return "$who: $cut"
+        // Forwarded: marked here too, for the checks asked about it (MessageTasks, RealTask) and its "מה יצר".
+        return "$who: " + forwarded(m, true, cut)
     }
 
     /** The model's time, or none for "00:00": it wrote that for "עד 13:00"

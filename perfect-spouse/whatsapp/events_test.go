@@ -199,3 +199,23 @@ func TestBadMedia(t *testing.T) {
 		t.Fatal("expected an error")
 	}
 }
+
+// Forwarded: marked, so the app doesn't read it as the sender's own words.
+func TestForwarded(t *testing.T) {
+	fwd := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text:        proto.String("מחר יום קצר, לאסוף ב-12"),
+		ContextInfo: &waE2E.ContextInfo{IsForwarded: proto.Bool(true), ForwardingScore: proto.Uint32(1)},
+	}}
+	m, ok := convert(incoming(dana, dana, fwd), stubNames{})
+	if !ok || !m.Forwarded || m.Text != "מחר יום קצר, לאסוף ב-12" {
+		t.Fatalf("got %+v", m)
+	}
+	pic := &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: proto.String("הזמנה"), ContextInfo: &waE2E.ContextInfo{IsForwarded: proto.Bool(true)}}}
+	if m, _ := convert(incoming(dana, dana, pic), stubNames{}); !m.Forwarded {
+		t.Fatalf("picture: got %+v", m)
+	}
+	plain := &waE2E.Message{Conversation: proto.String("בסדר")}
+	if m, _ := convert(incoming(dana, dana, plain), stubNames{}); m.Forwarded {
+		t.Fatalf("plain: got %+v", m)
+	}
+}

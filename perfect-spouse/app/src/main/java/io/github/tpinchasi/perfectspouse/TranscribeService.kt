@@ -938,6 +938,8 @@ class TranscribeService : Service() {
         val whose = MessageTasks.check(this, s, sourced, chat, open, me, day)
         // The last check, on each of the user's (RealTask): a task, not sure (to review), or not one.
         val sure = RealTask.check(this, Misheard.asker(s), whose, me, name) { t -> t.sources.map { l -> if (me.isNotBlank() && l.startsWith("$me: ")) "אני: " + l.removePrefix("$me: ") else l } }
+            // From a forwarded message only: the user's only if the one who passed it on asked so (Forwarded).
+            .let { Forwarded.check(this, Misheard.asker(s), it, messages, me, name) }
             // "אילו אירועים / משימות לשמור?": each asked about the words written for its kind (Wanted).
             .let { Wanted.check(this, Misheard.asker(s), it, profile, me, name) }
         val checked = Dedup.run(this, s, name, sure, progress = { progress(it, 0.97f) }) {

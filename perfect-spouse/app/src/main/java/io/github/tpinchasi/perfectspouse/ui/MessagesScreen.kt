@@ -196,6 +196,11 @@ private fun MessageView(m: ChatMessage, refresh: Int, playing: Boolean, onPlay: 
             Text(m.sender ?: "אני", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.width(8.dp))
             Text(Dates.dayAndTime(m.time), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // As WhatsApp shows it: someone else's words, passed on (read so: Chats.forwardedMark).
+            if (m.forwarded) {
+                Spacer(Modifier.width(8.dp))
+                Text("הועברה", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+            }
         }
         val needFiles: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {

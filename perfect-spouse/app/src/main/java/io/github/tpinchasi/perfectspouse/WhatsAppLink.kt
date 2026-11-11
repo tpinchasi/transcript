@@ -537,8 +537,9 @@ object WhatsAppLink {
         }
         val text = o.optString("text")
         val media = o.optString("media").takeIf { it.isNotEmpty() }?.let { SOURCE + it }
+        val forwarded = o.optBoolean("forwarded")
         fun message(t: String, voice: VoiceNote? = null, note: MediaNote? = null) =
-            ChatMessage(time, sender, t, voice, note, history = history, linked = true)
+            ChatMessage(time, sender, t, voice, note, history = history, linked = true, forwarded = forwarded)
         return when (o.optString("kind")) {
             "voice" -> {
                 val s = o.optInt("seconds")
@@ -560,7 +561,7 @@ object WhatsAppLink {
                 }
                 listOfNotNull(
                     message("📄 " + (file ?: "מסמך"), note = MediaNote("document", file, source = media, error = error)),
-                    text.takeIf { it.isNotEmpty() }?.let { ChatMessage(time + 1, sender, it, history = history, linked = true) },
+                    text.takeIf { it.isNotEmpty() }?.let { ChatMessage(time + 1, sender, it, history = history, linked = true, forwarded = forwarded) },
                 )
             }
             // Watched if short (Chats.MAX_VIDEO_SECONDS): its sound and middle frame.
