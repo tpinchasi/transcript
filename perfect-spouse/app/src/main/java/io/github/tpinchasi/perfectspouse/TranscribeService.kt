@@ -873,7 +873,7 @@ class TranscribeService : Service() {
         val s = Summarizer(this, modelFile, Device.summaryThreads())
         summarizer = s
         // "רק התראות על נושאים": the new messages looked through for the topics first (TopicAlerts).
-        if (profile.alertsOnly) TopicAlerts.check(this, s, name, chat, profile, Chats.newLines(lines)) { TopicAlerts.timeOf(it, messages) ?: messages.last().time }
+        if (profile.alertsOn) TopicAlerts.check(this, s, name, chat, profile, Chats.newLines(lines)) { TopicAlerts.timeOf(it, messages) ?: messages.last().time }
         val asEarlier = when {
             rolling != null -> Summarizer.Earlier.ROLLING
             earlier.isNotEmpty() -> Summarizer.Earlier.CONTEXT
@@ -1178,7 +1178,7 @@ class TranscribeService : Service() {
             Dedup.apply(this, checked.changed)
             val tasks = checked.tasks
             // "רק התראות על נושאים": the call looked through for the topics (TopicAlerts).
-            if (profile.alertsOnly) {
+            if (profile.alertsOn) {
                 val (_, callLines) = Summarizer.callInput(recording.title, recording.time, transcript, Summarizer.isHebrew(transcript), profile.about, MyVoice.load(this).name, emptyList())
                 TopicAlerts.check(this, s, contact, Chats.load(this, contact) ?: Chat(contact), profile, callLines) { start }
             }

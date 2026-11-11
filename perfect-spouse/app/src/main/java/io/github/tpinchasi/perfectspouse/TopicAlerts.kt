@@ -11,14 +11,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * "רק התראות על נושאים" (ContactProfile.topicsOnly; asked for, 10.11.2026:
+ * "התראות על נושאים" (ContactProfile.topics; asked for, 10.11.2026:
  * "contacts I don't want tasks or events from, only notifications for
- * topics I'm interested in, that jump at me when found"). Per person, chosen
- * in their settings, with the topics in the user's words, offered from what
- * their messages are about ([suggest]).
+ * topics I'm interested in, that jump at me when found"). Per person, in
+ * their settings, beside "משימות ואירועים": both on by default, each turned
+ * off on its own (the user, 11.11.2026). The topics are in the user's words,
+ * offered from what their messages are about ([suggest]).
  *
  * Their messages are summarized as anyone's, when they go quiet a minute
- * (ChatSummaryJob), and kept on their page; no tasks or events come of them.
+ * (ChatSummaryJob), and kept on their page, with tasks and events unless
+ * those are off (ContactProfile.noTasks).
  * Before the summary, each topic is looked for in the new messages, as
  * "רק מה שביקשתי לדעת" did (Watch: the model gives the numbers of the
  * messages about it; asked so, it found all of them on the Mac, quoting
@@ -163,7 +165,7 @@ ${numbered.joinToString("\n")}
 
     /** `lines` of `person`'s (new messages, or a call) looked through for their topics; each found is alerted. */
     fun check(context: Context, s: Summarizer, person: String, chat: Chat, profile: ContactProfile, lines: List<String>, at: (String) -> Long) {
-        if (!profile.alertsOnly || lines.isEmpty()) return
+        if (!profile.alertsOn || lines.isEmpty()) return
         val found = theirs(look(profile.topics, where(chat), lines, { offTopic(context, person, it) }) { system, user ->
             s.ask(system, user, MAX_NUMBERS, Summarizer.CONTEXT_TOKENS)
         })

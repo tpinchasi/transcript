@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** "רק התראות על נושאים" (TopicAlerts, ContactProfile.topicsOnly). */
+/** "התראות על נושאים" (TopicAlerts) beside "משימות ואירועים" (ContactProfile.noTasks, noTopicAlerts, topics). */
 class TopicAlertsTest {
     private val lines = listOf(
         "--- יום רביעי 2026-11-05 ---",
@@ -49,19 +49,23 @@ class TopicAlertsTest {
     }
 
     @Test
-    fun chosenAndSaidNeverQuietUnseen() {
-        val p = ContactProfile(topicsOnly = true, topics = listOf("מניות", "SanDisk"))
-        assertTrue(p.alertsOnly && p.noReminders)
-        // Chosen but no topic yet: tasks and events as before, not silence.
-        assertFalse(p.copy(topics = emptyList()).alertsOnly)
-        assertFalse(p.copy(topics = emptyList()).noReminders)
-        // Kept as chosen; and Profiles.load's forcing of "what to show" leaves it alone.
-        assertEquals(p, Profiles.parse(Profiles.json(p)))
-        assertEquals(
-            listOf(Kinds.Line.SUMMARY, Kinds.Line.REMINDERS, Kinds.Line.NOTIFY),
-            Kinds.outcome(p, group = false, notifySummaries = true).map { it.first },
-        )
-        assertTrue(Kinds.outcome(p, false, true).last().second.contains("״SanDisk״"))
+    fun bothOnByDefaultEachOffOnItsOwn() {
+        val p = ContactProfile(topics = listOf("מניות", "SanDisk"))
+        // Both on: tasks and events, and the topics' alerts.
+        assertTrue(p.alertsOn && !p.noReminders)
+        // No topic yet: nothing to alert of, tasks as ever.
+        assertFalse(ContactProfile().alertsOn)
+        assertFalse(p.copy(noTopicAlerts = true).alertsOn)
+        assertTrue(p.copy(noTasks = true).let { it.alertsOn && it.noReminders })
+        // Kept as chosen, through Profiles.load's forcing of "what to show".
+        assertEquals(p.copy(noTasks = true), Profiles.parse(Profiles.json(p.copy(noTasks = true))))
+        assertEquals(p.copy(noTopicAlerts = true), Profiles.parse(Profiles.json(p.copy(noTopicAlerts = true))))
+        // Said: what's off, and what's alerted of.
+        val alertsOnly = Kinds.outcome(p.copy(noTasks = true), group = false, notifySummaries = true).toMap()
+        assertEquals("בלי משימות ואירועים", alertsOnly[Kinds.Line.REMINDERS])
+        assertEquals("התראה קופצת כשמדברים על: ״מניות״, ״SanDisk״", alertsOnly[Kinds.Line.NOTIFY])
+        assertTrue(Kinds.outcome(p, false, true).toMap()[Kinds.Line.NOTIFY]!!.startsWith("התראה על משימות ואירועים חדשים; התראה קופצת"))
+        assertEquals("בלי התראות", Kinds.outcome(ContactProfile(noTasks = true), false, true).toMap()[Kinds.Line.NOTIFY])
     }
 
     @Test

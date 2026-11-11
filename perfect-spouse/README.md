@@ -2446,6 +2446,18 @@ the user cares about. Per person (the user's word), and easy to set up.
 - The badge's topics are "מניות, SanDisk": "·" already parts it from who
   they are.
 
+## Tasks and topic alerts, each on its own (0.9.52)
+
+The user, 11.11.2026, on 0.9.50's choice of one or the other: "by default
+both notifications and events and tasks are enabled; the user can disable
+each separately, or enable all." A person's settings now have two
+switches, both on: "משימות ואירועים" (`ContactProfile.noTasks` when off)
+and "התראות על נושאים" (`noTopicAlerts` when off), which alerts once there
+are topics (`alertsOn`). Topics are offered from their messages when asked
+("להציע נושאים מההודעות"), not each time the settings open: it's the
+model. What's not as for everyone is said under their name ("בלי משימות
+ואירועים · התראות: מניות, SanDisk") and in "מה יגיע אליך".
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

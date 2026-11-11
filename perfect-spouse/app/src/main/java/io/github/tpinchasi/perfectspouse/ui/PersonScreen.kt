@@ -236,7 +236,7 @@ fun PersonScreen(name: String) {
             if (service && ignored) item { Pending("הודעות חדשות מ-${Dates.bidi(name)} לא נקראות.") }
 
             // What their topics' alerts found, newest first, each with "לא בנושא".
-            if (d.profile.alertsOnly || alerts.isNotEmpty()) {
+            if (d.profile.alertsOn || alerts.isNotEmpty()) {
                 item { SectionTitle("התראות על נושאים") }
                 if (alerts.isEmpty()) item { Pending("כשידברו על " + d.profile.topics.joinToString(" או ") { "״$it״" } + " — תקפוץ לך התראה, והיא תופיע כאן") }
                 // A message about two topics is one row, with both.

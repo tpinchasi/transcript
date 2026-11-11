@@ -100,12 +100,15 @@ object Kinds {
     fun outcome(p: ContactProfile, group: Boolean, notifySummaries: Boolean): List<Pair<Line, String>> {
         val focus = p.focus.trim().replace('\n', ' ')
         val remind = p.remind.trim().replace('\n', ' ')
-        // "רק התראות על נושאים" (TopicAlerts): an alert each time one of them comes up, nothing to do.
-        if (p.alertsOnly) return listOf(
-            Line.SUMMARY to "סיכומים, בדף הזה",
-            Line.REMINDERS to "בלי משימות ואירועים",
-            Line.NOTIFY to "התראה קופצת כשמדברים על: " + p.topics.joinToString(", ") { "״$it״" },
-        )
+        // "משימות ואירועים" off, or topics to alert of (TopicAlerts): each said.
+        if (p.noTasks || p.alertsOn) {
+            val topics = if (p.alertsOn) "התראה קופצת כשמדברים על: " + p.topics.joinToString(", ") { "״$it״" } else null
+            return listOf(
+                Line.SUMMARY to "סיכומים, בדף הזה",
+                Line.REMINDERS to if (p.noTasks) "בלי משימות ואירועים" else if (group) "תזכורת על מה שביקשו ממך בקבוצה" else "תזכורת על כל מה שביקשו ממך או שהבטחת לעשות",
+                Line.NOTIFY to listOfNotNull(if (p.noTasks || !notifySummaries) null else "התראה על משימות ואירועים חדשים", topics).joinToString("; ").ifEmpty { "בלי התראות" },
+            ) + calendar(p)
+        }
         // "רק מה שביקשתי לדעת": on their page, never notified (22.10.2026).
         if (p.show == Show.ALERT) return listOf(
             Line.SUMMARY to if (focus.isEmpty()) "סיכומים, בדף הזה" else "רק מה שנאמר על ״$focus״, בדף הזה",

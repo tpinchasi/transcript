@@ -32,22 +32,24 @@ data class ContactProfile(
     /** What a family member (Kinds' family) is called in messages and sheets
      *  ("עופרי", "נועל׳ה"): their contact's name often isn't ("חיים שלי"). */
     val nicknames: List<String> = emptyList(),
-    /** "רק התראות על נושאים" (TopicAlerts; asked for, 10.11.2026): no tasks or events from them; an
-     *  alert as soon as their messages or calls are about one of [topics]. Chosen, and shown on their
-     *  row, unlike the "what to show" modes that went quiet unseen (28.10.2026). */
-    val topicsOnly: Boolean = false,
-    /** What to be alerted of, in the user's words ("מניות", "SanDisk"). */
+    /** "משימות ואירועים" turned off: none from them (the user, 11.11.2026: both on by default, each
+     *  turned off on its own). Said under their name, unlike the "what to show" modes that went quiet
+     *  unseen (28.10.2026). */
+    val noTasks: Boolean = false,
+    /** "התראות על נושאים" turned off (TopicAlerts): on by default, alerting once there are [topics]. */
+    val noTopicAlerts: Boolean = false,
+    /** What to be alerted of when their messages or calls are about it, in the user's words ("מניות", "SanDisk"). */
     val topics: List<String> = emptyList(),
 ) {
     val isEmpty: Boolean get() = about.isBlank() && focus.isBlank() && remind.isBlank() && show == Show.ALL && !shopping && family.isEmpty() && calendar == null &&
-        email.isBlank() && nicknames.isEmpty() && !topicsOnly && topics.isEmpty()
+        email.isBlank() && nicknames.isEmpty() && !noTasks && !noTopicAlerts && topics.isEmpty()
 
-    /** Alerts on topics, and nothing else to do from them: there's a topic to look for. */
-    val alertsOnly: Boolean get() = topicsOnly && topics.isNotEmpty()
+    /** Their messages and calls are looked through for topics (TopicAlerts): on, with a topic to look for. */
+    val alertsOn: Boolean get() = !noTopicAlerts && topics.isNotEmpty()
 
     /** No reminders or events from them: chosen ("רק סיכומים", an alert), or
      *  said in "על מה להזכיר לך" ("בלי התראות", "לא להזכיר כלום"). */
-    val noReminders: Boolean get() = show == Show.SUMMARIES || show == Show.ALERT || alertsOnly || Watch.saysNone(remind)
+    val noReminders: Boolean get() = show == Show.SUMMARIES || show == Show.ALERT || noTasks || Watch.saysNone(remind)
 
     /** Where a summary of theirs appears: "מה חדש" and its notification (it's
      *  always on their page). */
@@ -93,7 +95,8 @@ object Profiles {
                 if (o.has("calendar")) o.optLong("calendar") else null,
                 o.optString("email"),
                 (o.optJSONArray("nicknames") ?: org.json.JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } },
-                o.optBoolean("topicsOnly"),
+                o.optBoolean("noTasks"),
+                o.optBoolean("noTopicAlerts"),
                 (o.optJSONArray("topics") ?: org.json.JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } },
             )
         }
@@ -104,7 +107,11 @@ object Profiles {
             .put("relationship", p.relationship.trim()).put("show", p.show.name).put("chosen", true).put("shopping", p.shopping)
             .put("family", org.json.JSONArray(p.family)).put("email", p.email.trim())
             .apply { if (p.nicknames.isNotEmpty()) put("nicknames", org.json.JSONArray(p.nicknames)); p.calendar?.let { put("calendar", it) } }
-            .apply { if (p.topicsOnly) put("topicsOnly", true); if (p.topics.isNotEmpty()) put("topics", org.json.JSONArray(p.topics)) }.toString()
+            .apply {
+                if (p.noTasks) put("noTasks", true)
+                if (p.noTopicAlerts) put("noTopicAlerts", true)
+                if (p.topics.isNotEmpty()) put("topics", org.json.JSONArray(p.topics))
+            }.toString()
 
     fun save(context: Context, name: String, p: ContactProfile) {
         val e = prefs(context).edit()

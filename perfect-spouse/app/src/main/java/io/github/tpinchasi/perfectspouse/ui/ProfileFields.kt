@@ -64,7 +64,7 @@ internal fun saveProfile(context: Context, name: String, edit: ContactProfile) {
     val next = now.copy(
         relationship = edit.relationship, about = edit.about, focus = edit.focus, remind = edit.remind,
         show = edit.show, shopping = edit.shopping, calendar = edit.calendar, email = edit.email.trim(),
-        topicsOnly = edit.topicsOnly, topics = edit.topics.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+        noTasks = edit.noTasks, noTopicAlerts = edit.noTopicAlerts, topics = edit.topics.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
         nicknames = edit.nicknames.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
     )
     if (next != now) {
@@ -127,13 +127,13 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
             )
         }
 
-        // Tasks and events, or only alerts on topics (TopicAlerts; asked for, 10.11.2026): chosen here, and said
-        // under their name. Not a quieter "what to show" (those went, 28.10.2026): this one alerts.
+        // Tasks and events, and alerts on topics (TopicAlerts; asked for, 10.11.2026): both on, each turned off
+        // here on its own (11.11.2026), and said under their name when it is.
         Box(Modifier.spot("person:mode")) { ModeChoice(name, group, p, onChange) }
 
         // Everyone shows everything otherwise: no choice of what to show, a contact's (the user, 28.10.2026) or a
         // group's (UX review round 3, 27.10.2026: E9b). What comes of a group's, or of alerts only, said.
-        if (group || p.alertsOnly) Outcome(Kinds.outcome(p, group, notifySummaries))
+        if (group || p.noTasks || p.alertsOn) Outcome(Kinds.outcome(p, group, notifySummaries))
 
         // The rest (UX review round 2, 24.10.2026: E6), in a drawer, closed until its title is
         // tapped (round 3, 27.10.2026: E7); open while a guide shows what's in it.
@@ -183,42 +183,35 @@ internal fun ProfileFields(name: String, group: Boolean, p: ContactProfile, onCh
 }
 
 /**
- * "מה לעשות עם ההודעות?": tasks and events (as everyone's), or only alerts on
- * topics; then which topics: the ones their messages are about, offered once
- * looked for (TopicAlerts.suggest, by the service), and the user's own.
+ * "מה לעשות עם ההודעות?": two switches, both on by default, each off on its
+ * own (the user, 11.11.2026): tasks and events; alerts on topics. Under the
+ * second, which topics: the user's own, and, asked for ("להציע נושאים"),
+ * the ones their messages are about (TopicAlerts.suggest, by the service:
+ * the model, so not for every contact opened).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModeChoice(name: String, group: Boolean, p: ContactProfile, onChange: (ContactProfile) -> Unit) {
     val context = LocalContext.current
     val refresh = rememberRefresh()
+    @Composable
+    fun switchRow(title: String, note: String, on: Boolean, set: (Boolean) -> Unit) = Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(on, role = Role.Switch) { set(it) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = on, onCheckedChange = null)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(if (group) "מה לעשות עם ההודעות בקבוצה?" else "מה לעשות עם ההודעות של ${Dates.bidi(name)}?", style = MaterialTheme.typography.titleSmall)
-        listOf(
-            false to ("משימות ואירועים" to "כל מה שמבקשים ממך או שנקבע — כמו אצל כולם"),
-            true to ("רק התראות על נושאים" to "בלי משימות ואירועים. התראה קופצת כשמדברים על נושא שבחרת"),
-        ).forEach { (alerts, text) ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(p.topicsOnly == alerts, role = Role.RadioButton) { onChange(p.copy(topicsOnly = alerts)) },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                androidx.compose.material3.RadioButton(selected = p.topicsOnly == alerts, onClick = null)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(text.first, style = MaterialTheme.typography.bodyLarge)
-                    Text(text.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        if (!p.topicsOnly) return@Column
-        Text("על מה להתריע לך?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+        switchRow("משימות ואירועים", "כל מה שמבקשים ממך או שנקבע, עם תזכורת", !p.noTasks) { onChange(p.copy(noTasks = !it)) }
+        switchRow("התראות על נושאים", "התראה קופצת כשמדברים על נושא שבחרת", !p.noTopicAlerts) { onChange(p.copy(noTopicAlerts = !it)) }
+        if (p.noTopicAlerts) return@Column
         val suggested = remember(refresh) { io.github.tpinchasi.perfectspouse.TopicAlerts.suggested(context, name) }
-        // Looked for once, in the background, the first time this opens.
-        androidx.compose.runtime.LaunchedEffect(name) {
-            if (io.github.tpinchasi.perfectspouse.TopicAlerts.suggested(context, name) == null) {
-                runCatching { io.github.tpinchasi.perfectspouse.TranscribeService.suggestTopics(context, name) }
-            }
-        }
+        var asked by remember(name) { mutableStateOf(false) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             (p.topics + suggested.orEmpty().filter { s -> p.topics.none { it.equals(s, ignoreCase = true) } }).forEach { t ->
                 val on = t in p.topics
@@ -226,7 +219,11 @@ private fun ModeChoice(name: String, group: Boolean, p: ContactProfile, onChange
             }
         }
         when {
-            suggested == null -> SmallNote("מחפשים נושאים בהודעות…")
+            suggested == null && asked -> SmallNote("מחפשים נושאים בהודעות…")
+            suggested == null -> TextButton(onClick = {
+                asked = true
+                runCatching { io.github.tpinchasi.perfectspouse.TranscribeService.suggestTopics(context, name) }
+            }) { Text("להציע נושאים מההודעות") }
             suggested.isEmpty() && p.topics.isEmpty() -> SmallNote("לא מצאנו נושאים בהודעות האחרונות. אפשר לכתוב נושא משלך.")
         }
         var own by remember(name) { mutableStateOf("") }
@@ -241,8 +238,7 @@ private fun ModeChoice(name: String, group: Boolean, p: ContactProfile, onChange
                 own = ""
             }) { Text("להוסיף") }
         }
-        // None chosen: nothing would come of them at all, so tasks and events go on until one is.
-        if (p.topics.isEmpty()) SmallNote("עד שתבחר נושא, משימות ואירועים ממשיכים להגיע כרגיל.")
+        if (p.topics.isEmpty()) SmallNote("בלי נושא, לא יגיעו התראות על נושאים.")
     }
 }
 
