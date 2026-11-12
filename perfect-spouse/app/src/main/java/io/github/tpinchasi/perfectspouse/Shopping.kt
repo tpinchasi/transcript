@@ -346,7 +346,20 @@ object Shopping {
     private const val SENTENCE_SYSTEM = "אתה עוזר לנהל רשימת קניות משותפת."
     /** Tried on the Mac (30.10.2026): 12 of 12 requests, 22 of 24 others;
      *  "החלב שקנית אתמול היה מקולקל" and "הקוטג' שקנית פג תוקף" are taken too. */
-    private const val ASKS_TO_BUY = "ל{n} ולי יש רשימת קניות משותפת, ו{n} מוסיף/ה לה דברים בהודעות. עכשיו {n} כתב/ה לי:\n\"{m}\"\nהאם {n} מבקש/ת בהודעה הזאת להוסיף משהו לרשימה, כדי שאקנה אותו? ענה רק \"כן\" או \"לא\"."
+    private const val ASKS_TO_BUY = "ל{n} ולי יש רשימת קניות משותפת, ו{n} מוסיף/ה לה דברים בהודעות. {before}עכשיו {n} כתב/ה לי:\n\"{m}\"\n{after}" +
+        "האם {n} מבקש/ת בהודעה הזאת להוסיף משהו לרשימה, כדי שאקנה אותו? ענה רק \"כן\" או \"לא\"."
+    /** Each thing it took, asked again in its talk: whether there's some at home already. "יש פירורית", after
+     *  "צריך להכין שניצלים" / "נגמר" and before "נראה לי שכן" / "יש.", went on the list (0.94 alone, S25,
+     *  12.11.2026), and asking the first question otherwise only moved the mistakes elsewhere. This one, on
+     *  the Mac: 0.92 for it, at most 0.02 for each of 23 things asked for (ShoppingMacTest). */
+    private const val AT_HOME = "שיחה ביני לבין {n}:\n{talk}\n\nלפי השיחה, האם כבר יש {t} בבית, כך שלא צריך לקנות? ענה רק \"כן\" או \"לא\"."
+    private const val BEFORE = "ההודעות האחרונות לפני כן:\n{lines}\n"
+    private const val AFTER = "ואחריה:\n{lines}\n"
+    /** Around a message: its last few of the half hour before, and the first few of the ten minutes after. */
+    private const val BEFORE_MS = 30 * 60_000L
+    private const val BEFORE_COUNT = 6
+    private const val AFTER_MS = 10 * 60_000L
+    private const val AFTER_COUNT = 3
     private const val WHAT_TO_BUY = "{n} כתב/ה לי:\n\"{m}\"\nמה {n} מבקש/ת שאקנה? כתוב רק את הדברים, מופרדים בפסיקים, בלי הסברים."
     private const val SENTENCE_WORDS = 40
     /** A list the rules aren't sure of: products, or something else. Tried on the Mac (4.11.2026), with
@@ -382,16 +395,30 @@ object Shopping {
      * word's form, or after a letter: "ולחם"): a thing the answer adds of
      * its own is left.
      */
-    internal fun inSentence(a: Misheard.Asker, person: String, text: String, log: (String) -> Unit = {}): List<String> {
+    internal fun inSentence(
+        a: Misheard.Asker, person: String, text: String, before: List<String> = emptyList(), after: List<String> = emptyList(), log: (String) -> Unit = {},
+    ): List<String> {
         val m = clean(text).replace('\n', ' ')
-        val p = a.yes(SENTENCE_SYSTEM, ASKS_TO_BUY.replace("{n}", person).replace("{m}", m))
+        fun part(t: String, lines: List<String>) = if (lines.isEmpty()) "" else t.replace("{lines}", lines.joinToString("\n"))
+        val p = a.yes(SENTENCE_SYSTEM, ASKS_TO_BUY.replace("{n}", person).replace("{before}", part(BEFORE, before)).replace("{after}", part(AFTER, after)).replace("{m}", m))
         if (p < 0.5f) return emptyList()
         val r = a.ask(SENTENCE_SYSTEM, WHAT_TO_BUY.replace("{n}", person).replace("{m}", m), 40)
         val said = words(m).flatMap { w -> listOfNotNull(stem(w), w.takeIf { it.length > 3 && it[0] in "והלבמשכ" }?.let { stem(it.substring(1)) }) }.toSet()
         val things = r.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().split(',', '،').map { bare(it).trim('"', '״', ' ') }.filter { it.isNotEmpty() }
         val named = things.filter { stems(it).let { s -> s.isNotEmpty() && said.containsAll(s) } }.take(OPEN_LINES)
-        log("${"%.2f".format(p)}, \"$r\" → $named")
-        return named
+        val talk = (before + "$person: $m" + after).joinToString("\n")
+        val home = named.associateWith { a.yes(SENTENCE_SYSTEM, AT_HOME.replace("{n}", person).replace("{talk}", talk).replace("{t}", it)) }
+        val kept = named.filter { home.getValue(it) < 0.5f }
+        log("${"%.2f".format(p)}, \"$r\" → $named" + if (kept != named) "; at home already: " + home.entries.joinToString { (t, q) -> "$t %.2f".format(q) } else "")
+        return kept
+    }
+
+    /** The messages around `m` in `chat`, a line each ("אני: …", "$person: …"): before (BEFORE_MS, BEFORE_COUNT) and after (AFTER_MS, AFTER_COUNT). */
+    internal fun talkAround(chat: List<ChatMessage>, m: ChatMessage, person: String): Pair<List<String>, List<String>> {
+        fun line(b: ChatMessage) = clean(b.voice?.transcript ?: b.text).replace('\n', ' ').trim().takeIf { it.isNotEmpty() }?.let { (if (b.sender == null) "אני" else person) + ": " + it.take(200) }
+        val sorted = chat.sortedBy { it.time }
+        return sorted.filter { it.time < m.time && it.time >= m.time - BEFORE_MS }.takeLast(BEFORE_COUNT).mapNotNull(::line) to
+            sorted.filter { it.time > m.time && it.time <= m.time + AFTER_MS }.take(AFTER_COUNT).mapNotNull(::line)
     }
 
     /** A list the rules aren't sure of (readList): its items, if the model says it asks to buy them. */
@@ -415,6 +442,8 @@ object Shopping {
         val asked = messages.filter { now - it.time <= RECENT_MS }.sortedBy { it.time }
         if (asked.none { it.sender != null }) return emptyList()
         val chat = Chats.load(context, person)?.messages.orEmpty()
+        // The talk around each: the saved chat, with this batch's (not saved yet, or saved already).
+        val talk = (chat + messages).distinctBy { Triple(it.time, it.sender, it.text) }
         val a = Misheard.asker(s)
         val notes = mutableListOf<String>()
         val added = mutableListOf<ShoppingItem>()
@@ -423,7 +452,7 @@ object Shopping {
             val at = java.time.Instant.ofEpochMilli(m.time).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withNano(0)
             val things = try {
                 readList(clean(m.text))?.let { list -> listAsked(a, person, m.text, list) { notes += "$at: $it" } }
-                    ?: inSentence(a, person, m.text) { notes += "$at: $it" }
+                    ?: talkAround(talk, m, person).let { (before, after) -> inSentence(a, person, m.text, before, after) { notes += "$at: $it" } }
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: Exception) {

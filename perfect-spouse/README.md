@@ -2528,6 +2528,31 @@ forwarded it. WhatsApp says a message was forwarded only to a linked device
 - 0.9.61: "מה יצר?" in the link colour; what made it shows under where it's
   from, not between.
 
+## Made-up tasks and "we have some" (0.9.62)
+
+On the S25 (12.11.2026), חיים שלי's chat had two things on the shopping
+list and a task she never wrote:
+- Her 30-line shopping list (21:18) went on the list, and the summary read
+  it as one line, "[רשימת קניות: 30 פריטים — כבר ברשימת הקניות]". From it
+  the phone's Gemma wrote "להכין צלעות לארוחת הערב" (due that morning at
+  9:00) and, most likely, "ירקות בסוקולוב" for the shopping list. Neither
+  word is in any of her messages. Misheard looks for words none of the
+  messages has only in what was heard or read (voice, pictures); typed
+  messages had no such check. So `Grounded`: a task or event none of whose
+  words (three letters or more, by stem; not abbreviations) is in what the
+  summary read (header, earlier lines, new lines) is left out, before a
+  list or the shopping list takes it. It is lenient on purpose: one word
+  read keeps it. It is skipped for a chat that isn't mostly Hebrew. On the
+  Mac (GroundedMacTest, 5 chats × 3 runs) it left out none of 26 real items.
+- "יש פירורית", after "דרך אגב, צריך להכין שניצלים" / "נגמר", went on the
+  list (0.94): the question saw the message alone. It now gets the talk
+  around it (the half hour before, last 6; the ten minutes after, first 3),
+  and each thing taken is asked again: "לפי השיחה, האם כבר יש X בבית, כך
+  שלא צריך לקנות?". On the Mac that's 0.92 for it, and at most 0.02 for
+  each of the 23 things asked for (ShoppingMacTest). Rewording the first
+  question only moved the mistakes elsewhere ("אל תשכח את המפתחות",
+  "קולורבי").
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

@@ -906,7 +906,9 @@ class TranscribeService : Service() {
         // Words heard or read rather than typed (voice notes, pictures, videos):
         // misheard ones repaired, or the item left out (Misheard).
         val heardOrRead = messages.any { it.voice?.transcript != null || it.media?.text != null || !it.media?.speech.isNullOrEmpty() }
-        val parsed = if (heardOrRead) Misheard.items(this, s, sent, emptyList(), name) else sent
+        val parsed = (if (heardOrRead) Misheard.items(this, s, sent, emptyList(), name) else sent)
+            // None of its words in what was read: the summary's own, left out (Grounded) — before a list or the shopping list takes it.
+            .let { Grounded.check(this, it, header + "\n" + lines.joinToString("\n"), name) }
         // A cancellation only if the messages say one (the model may see one that isn't): in a word, or
         // asked (SavedChanges.backed). What the summary lists again at a time they say: moved (relisted).
         val said = Chats.newLines(lines).joinToString("\n")

@@ -84,6 +84,18 @@ class ShoppingMacTest {
         "חתונה" to "",
     )
 
+    /** With what was written around it (Shopping.talkAround): "יש פירורית" went on the list (S25, 12.11.2026). */
+    private val inTalk = listOf(
+        Triple(listOf("אני: דרך אגב, צריך להכין שניצלים", "אני: נגמר", "חיים שלי: 😳"), "יש פירורית\u0000אני: נראה לי שכן\u0000חיים שלי: יש.", ""),
+        Triple(listOf("אני: נגמר לנו הקמח?"), "יש עוד בארון העליון", ""),
+        Triple(listOf("אני: מה נכין לארוחת ערב?"), "יש פסטה ורוטב", ""),
+        Triple(listOf("אני: אני בסופר עכשיו"), "וגם קצת בננות", "בננות"),
+        Triple(listOf("אני: צריך משהו מהסופר?"), "אין לנו חלב", "חלב"),
+        Triple(listOf("חיים שלי: מחר יום הולדת לנועה", "אני: נכון"), "צריך עוגה", "עוגה"),
+        Triple(listOf("אני: דרך אגב, צריך להכין שניצלים", "אני: נגמרה הפירורית"), "אז תקנה פירורית", "פירורית"),
+        Triple(listOf("אני: יש לנו ביצים?"), "יש, קניתי אתמול", ""),
+    )
+
     /** Lists the rules aren't sure of (few groceries): on the list, or not. The notice went on it line by line (4.11.2026). */
     private val lists = listOf(
         "שלום הורים יקרים,\nמחר מתקיים מפגש הכנה:\nמפגש א'-ב' 16:10-17:00\nמפגש ג'-ד' 15:15-16:10\nההגעה והחזרה למפגש באחריות ההורים\nבהצלחה לכולנו" to false,
@@ -108,6 +120,18 @@ class ShoppingMacTest {
             steps.forEach { out.appendText("      $it\n") }
         }
         out.appendText("requests $asks/${cases.count { it.second.isNotEmpty() }}, others $others/${cases.count { it.second.isEmpty() }}\n")
+        var inTalkRight = 0
+        for ((before, said, want) in inTalk) {
+            val steps = mutableListOf<String>()
+            // After the message, its answers (split by \u0000).
+            val (msg, after) = said.split('\u0000').let { it[0] to it.drop(1) }
+            val got = Shopping.inSentence(server, "חיים שלי", msg, before, after) { steps += it }
+            val ok = if (want.isEmpty()) got.isEmpty() else got.map(Shopping::key) == listOf(Shopping.key(want))
+            if (ok) inTalkRight++
+            out.appendText("${if (ok) "OK " else "BAD"} [${before.joinToString(" / ")}] $said -> ${got.ifEmpty { listOf("(none)") }.joinToString(", ")}\n")
+            steps.forEach { out.appendText("      $it\n") }
+        }
+        out.appendText("in talk $inTalkRight/${inTalk.size}\n")
         var right = 0
         for ((text, buy) in lists) {
             val list = Shopping.readList(text)!!

@@ -293,9 +293,10 @@ class ShoppingTest {
     /** Only what the message names goes on: not a thing the model adds of its own. */
     @Test
     fun onlyWhatItNames() {
-        class Fixed(val p: Float, val answer: String) : Misheard.Asker {
+        // `home`: the answer to "is there some at home already?" (Shopping.AT_HOME).
+        class Fixed(val p: Float, val answer: String, val home: Float = 0f) : Misheard.Asker {
             override fun ask(system: String, user: String, maxTokens: Int) = answer
-            override fun yes(system: String, user: String) = p
+            override fun yes(system: String, user: String) = if ("כבר יש" in user) home else p
         }
         val bananas = "ואולי קצת יותר בננות ואז נוכל להוסיף לשייק"
         assertEquals(listOf("בננות"), Shopping.inSentence(Fixed(0.9f, "בננות, תותים"), her, bananas))
@@ -303,5 +304,22 @@ class ShoppingTest {
         assertEquals(listOf("קוטג'"), Shopping.inSentence(Fixed(0.9f, "\"קוטג'\""), her, "היה טוב אם תיקח גם קוטג' לילדים"))
         assertEquals(listOf("לחם"), Shopping.inSentence(Fixed(0.9f, "לחם"), her, "תעבור גם במאפייה ותיקח לחם"))
         assertEquals(emptyList<String>(), Shopping.inSentence(Fixed(0.3f, "בננות"), her, bananas))
+        // Some at home already, by the talk around it: not on the list (S25, 12.11.2026).
+        val before = listOf("אני: דרך אגב, צריך להכין שניצלים", "אני: נגמר")
+        assertEquals(emptyList<String>(), Shopping.inSentence(Fixed(0.9f, "פירורית", home = 0.9f), her, "יש פירורית", before, listOf("אני: נראה לי שכן")))
+    }
+
+    /** The talk around a message: the half hour before (the last few), the ten minutes after (the first few). */
+    @Test
+    fun talkAround() {
+        val min = 60_000L
+        val m = ChatMessage(100 * min, her, "יש פירורית")
+        val chat = listOf(
+            ChatMessage(10 * min, her, "long ago"), ChatMessage(95 * min, null, "צריך להכין שניצלים"), ChatMessage(96 * min, null, "נגמר"),
+            m, ChatMessage(101 * min, null, "נראה לי שכן"), ChatMessage(102 * min, her, "יש."), ChatMessage(130 * min, her, "later"),
+        )
+        val (before, after) = Shopping.talkAround(chat, m, her)
+        assertEquals(listOf("אני: צריך להכין שניצלים", "אני: נגמר"), before)
+        assertEquals(listOf("אני: נראה לי שכן", "$her: יש."), after)
     }
 }
