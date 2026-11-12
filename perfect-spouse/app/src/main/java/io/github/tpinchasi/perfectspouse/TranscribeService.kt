@@ -944,6 +944,8 @@ class TranscribeService : Service() {
             .let { Forwarded.check(this, Misheard.asker(s), it, messages, me, name) }
             // "אילו אירועים / משימות לשמור?": each asked about the words written for its kind (Wanted).
             .let { Wanted.check(this, Misheard.asker(s), it, profile, me, name) }
+            // An event over already (a chat summarized late): nothing to remember it for (Over).
+            .let { Over.check(this, it, name) }
         val checked = Dedup.run(this, s, name, sure, progress = { progress(it, 0.97f) }) {
             it.person == name && it.task.source == "" && it.task.from >= messages.first().time && it.task.to <= messages.last().time
         }
@@ -1178,7 +1180,7 @@ class TranscribeService : Service() {
             else Lists.fromTasks(this, s, contact, Chats.withoutChanged(parsed, changes), MyVoice.load(this).name, start)
             val kept = Shopping.fromTasks(this, contact, listed, MyVoice.load(this).name, start)
             // An event the same as one saved on its day (anyone's) isn't made again (Dedup).
-            val checked = Dedup.run(this, s, contact, if (profile.noReminders) emptyList() else Wanted.check(this, Misheard.asker(s), kept.filter(profile::keepsKind), profile, MyVoice.load(this).name, recording.fileName), progress = { progressFor(recording, summarizing = true)(it, 0.97f) }) {
+            val checked = Dedup.run(this, s, contact, if (profile.noReminders) emptyList() else Over.check(this, Wanted.check(this, Misheard.asker(s), kept.filter(profile::keepsKind), profile, MyVoice.load(this).name, recording.fileName), recording.fileName), progress = { progressFor(recording, summarizing = true)(it, 0.97f) }) {
                 it.person == contact && it.task.source == Chats.callSource(recording)
             }
             Dedup.apply(this, checked.changed)

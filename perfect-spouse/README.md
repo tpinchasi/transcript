@@ -2553,6 +2553,14 @@ list and a task she never wrote:
   question only moved the mistakes elsewhere ("אל תשכח את המפתחות",
   "קולורבי").
 
+- 0.9.63: an event already over when it's saved is left out (`Over`): of a
+  day only, a day before today; at an hour, an hour after it. A call of
+  5.11 with תומר עקירב, transcribed only on 11.11 as the queue caught up,
+  made "פגישה משפחתית עם הילדים" on 5.11 from "רביעי חמישי עם הילדים אחר
+  הצהריים, נצא עם הילדים". All its speakers came out the user's (both are
+  תומר), so CallTasks' event question took it for the user's family: 0.89
+  on the Mac, 0.17 when the other says it.
+
 ## Not done yet
 
 The UX review suggested these follow-ups:
