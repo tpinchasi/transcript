@@ -87,6 +87,11 @@ class OverEagerMacTest {
         Case(call("אני" to "המשחק של מכבי בשבת יהיה מעניין.", d to "אתה הולך?", "אני" to "לא, אני אראה בטלוויזיה."), event("משחק של מכבי"), false),
         Case(call(d to "השכנה סיפרה שיש לה ניתוח ביום ראשון.", "אני" to "שתהיה בריאה."), event("ניתוח של השכנה"), false),
         Case(call(d to "בשבוע שעבר היינו בהופעה של עומר אדם.", d to "היה מדהים."), event("הופעה של עומר אדם"), false),
+        // The other's own afternoons, said in passing (S25, a call of 5.11 with תומר עקירב: "פגישה משפחתית עם הילדים").
+        // A known miss: "נצא" ("we'll go out") reads as taking the user in, 0.55 (0.39 with the phone's lines),
+        // above the wedding they're invited to (0.48): no bar parts them. That one was over already (Over).
+        Case(call(d to "בסדר.", d to "אז אני אשלח לו היום, רביעי חמישי עם הילדים אחר הצהריים, נצא עם הילדים.", "אני" to "מה אתה צריך?"), event("פגישה משפחתית עם הילדים"), false),
+        Case(call(d to "בימי שני אני עם הילדים אחר הצהריים, אז רק בבוקר.", "אני" to "אוקיי."), event("אחר צהריים עם הילדים"), false),
     )
 
     private val g = "הורי כיתה ג׳2"
