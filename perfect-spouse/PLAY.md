@@ -863,12 +863,14 @@ justification saved and the video on YouTube, unlisted):
 >       <account>" (Connected).
 >    d. From another account, send the connected account this email, with
 >       any PDF attached:
->       Subject: הזמנה להצגה של כיתה ד׳2
->       Body: שלום, ההצגה של כיתה ד׳2 תהיה ביום רביעי, 25.11, בשעה 18:00,
->       באולם בית הספר. נא לשלוח חולצה לבנה לבית הספר עד יום חמישי, 19.11.
->       (In English: "Class 4B's play will be on Wednesday, 25.11, at 18:00,
->       in the school hall. Please send a white shirt to school by Thursday,
->       19.11.")
+>       Subject: ההצגה של כיתה ד׳2
+>       Body: שלום, שתי בקשות לקראת ההצגה: תשלח בבקשה חולצה לבנה לבית הספר
+>       עד יום חמישי, 19.11, ותאשר לי בבקשה עד יום שישי, 20.11, כמה מקומות
+>       לשמור לכם. ההצגה תהיה ביום רביעי, 25.11, בשעה 18:00, באולם בית הספר.
+>       (In English: "Two requests ahead of the play: please send a white
+>       shirt to school by Thursday, 19.11, and please confirm to me by
+>       Friday, 20.11, how many seats to keep for you. The play will be on
+>       Wednesday, 25.11, at 18:00, in the school hall.")
 >    e. A few minutes after the email arrives (the app reads it when
 >       Gmail notifies of it, or within 30 minutes if Gmail shows no
 >       notification, then summarizes it), IFocus shows a notification
@@ -889,6 +891,106 @@ justification saved and the video on YouTube, unlisted):
 unlisted), paste the justification, give the reviewer a way to get the app
 (the closed test takes only listed testers: an open-testing link, or Play's
 internal app sharing link), send the reply.
+
+### 13–14.11.2026: Google's second answer, and the fuller video
+
+The reply went out on 11.11 with the video
+(https://www.youtube.com/watch?v=62JbpDBGcaI, unlisted) and the Play
+listing's link. Google answered on 13.11 with the same form letter, cut down
+to the **Demo Video** item alone (the policy, the justification, the
+discrepancy and the test credentials are no longer asked for). Where the
+first letter named `gmail.readonly` it now says only "scopes": an unfilled
+blank, so it doesn't say what was missing. The user asked back the same day
+("what is missing?"); no answer yet.
+
+What the first video didn't show, against their wording ("the maximum extent
+of the user-facing features", "for write permissions, show the changes in the
+user's Google account"): a task made from an email; an email with no Gmail
+notification; anything done with `drive.file` past creating the group; the
+file in Drive.
+
+**The second video, made 14.11.2026:**
+`~/Desktop/PerfectSpouse-Play/ifocus-scopes-demo-v2.mp4` (7:33; the kit's
+`make2.py`). Still in English around the Hebrew app: the panel and the cards.
+New in it, recorded on the emulator's 0.9.61:
+- the notification "אירוע חדש ו-2 משימות חדשות" (the play, the shirt by
+  Thursday, the seats by Friday), with no Gmail notification in the shade;
+- the summary with its tasks and event; the sender's page with both tasks'
+  reminders and the event;
+- sharing one of the tasks with the group "Family" (the task's sheet →
+  "שיתוף" → the group);
+- Drive on the web, searched for "IFocus": the one sheet, "IFocus · Family",
+  modified by the app; and a card on what `drive.file` covers.
+The connecting, both consent screens and the disconnecting are the first
+video's recordings (the same screens in 0.9.61). Still not shown: Google's
+file picker for a sign-up sheet (a phone only), and the sheet's rows
+(Chrome here may not open docs.google.com).
+
+What was learned:
+- **A long email's requests don't become tasks** (0.9.61, as in 0.9.41). The
+  to-do check (`MessageTasks.toDo`) is asked about a task with the message it
+  came from, but a source line holds only the email's first ~230 characters:
+  with the requests further down, it answers "no" and the trail says "only to
+  answer, or news — left out". The same email with the requests in its first
+  lines made both tasks. A reviewer's own email will hit this: to fix in the
+  app (the check should see the lines the task came from).
+- The demo's email therefore opens with the two requests, and the play's
+  date and place come last (text below, and in the reply's step d).
+- The emulator's app data was backed up with `run-as … tar` before, the
+  planted demo chats and group taken out for the recording, and put back
+  after. Gmail was reconnected silently (Google still held the grant) and is
+  left granted at Google; the test group was deleted, its sheet in the trash.
+
+The demo's email (with הזמנה-להצגה.pdf attached; "יונתן" is the test
+user's name in the app):
+
+> Subject: ההצגה של כיתה ד׳2
+>
+> שלום יונתן,
+> שתי בקשות לקראת ההצגה: תשלח בבקשה עם נועה חולצה לבנה חלקה לבית הספר עד
+> יום חמישי, 19.11, ותאשר לי בבקשה עד יום שישי, 20.11, כמה מקומות לשמור
+> לכם באולם.
+> החזרות מתקדמות יפה מאוד והילדים נרגשים. תודה שעזרתם לצבוע את התפאורה
+> בסוף השבוע שעבר, היא נראית נהדר על הבמה.
+> ההצגה עצמה תהיה ביום רביעי, 25.11, בשעה 18:00, באולם בית הספר. ההזמנה
+> המלאה של בית הספר מצורפת כקובץ PDF.
+> תודה, ונתראה בהצגה,
+> תומר
+
+**The next reply** (after the user watches the video and uploads it to
+YouTube, unlisted):
+
+> Hello,
+>
+> Here is a new, fuller demonstration video: <YouTube link>
+>
+> It demonstrates both scopes the project requests, which are exactly the
+> two configured in the Cloud Console:
+>
+> https://www.googleapis.com/auth/gmail.readonly: the OAuth consent screen
+> with the access details expanded; a test email with a PDF attachment; and
+> everything the user gets from it: a notification of the event and the two
+> tasks found in the email (Gmail itself showed no notification for it), the
+> summary written from the whole body, the tasks and the event with their
+> reminders on the sender's page, the attachment's text, and the full email.
+> The app reads only; it requests no write or delete permission for Gmail,
+> so nothing changes in the Gmail account. gmail.metadata would return no
+> body and no attachments, which are what the feature reads.
+>
+> https://www.googleapis.com/auth/drive.file: the consent screen with the
+> access details and "1 service" expanded (both scopes on one screen);
+> creating a sharing group; sharing a task with it; and the change in the
+> user's Google account: Google Drive, showing the one Google Sheet the app
+> created and modified. drive.file is the narrowest Drive scope.
+>
+> The app's interface is in Hebrew; an English panel beside the phone
+> explains each step and translates every Hebrew label and text on screen.
+>
+> If something specific is still missing, please tell us which scope or
+> which of the criteria it concerns.
+>
+> Best regards,
+> Tomer Pinchassi
 
 ## Tried, and not yet
 
