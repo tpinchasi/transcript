@@ -1,6 +1,7 @@
 package io.github.tpinchasi.perfectspouse
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -321,5 +322,16 @@ class ShoppingTest {
         val (before, after) = Shopping.talkAround(chat, m, her)
         assertEquals(listOf("אני: צריך להכין שניצלים", "אני: נגמר"), before)
         assertEquals(listOf("אני: נראה לי שכן", "$her: יש."), after)
+    }
+
+    /** A thing the summary took to buy is kept only if the word it is was written (S25, 12.11.2026: "חצאית ברבע"). */
+    @Test
+    fun written() {
+        assertFalse(Shopping.written("חצאית ברבע", "חיים שלי: תוכל לקחת את קיקי?\nחיים שלי: צריך חצאת ברבע ל"))
+        assertTrue(Shopping.written("לחם", "חיים שלי: תעבור במאפייה ותיקח לחם"))
+        assertTrue(Shopping.written("חלב", "חיים שלי: וחלב"))
+        assertTrue(Shopping.written("בננות", "חיים שלי: תביא גם בננה"))
+        assertTrue(Shopping.written("קוטג'", "חיים שלי: צריך קוטג"))
+        assertTrue(Shopping.written("סבון כלים", "חיים שלי: נגמר הסבון"))
     }
 }

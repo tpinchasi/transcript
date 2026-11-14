@@ -11,7 +11,8 @@ import kotlin.math.exp
  * Shopping.inSentence on the Mac, with the phone's model under llama-server:
  * her sentences while her list is open, and what each adds. Runs only with
  * SHOP_LLAMA (the server, e.g. http://localhost:8111) set; writes each case
- * to SHOP_OUT (build/shopping-sentences.txt).
+ * to SHOP_OUT (build/shopping-sentences.txt). With SHOP_WORDS (FrequencyWords'
+ * he_full.txt), each message's spelling is checked too, as on the phone.
  */
 class ShoppingMacTest {
     private class Server(private val url: String) : Misheard.Asker {
@@ -82,6 +83,11 @@ class ShoppingMacTest {
         "ביטוח" to "",
         "לקלוד" to "",
         "חתונה" to "",
+        // Names the word list lacks: kept, whatever their spelling is taken for.
+        "תביא גם גבנצ" to "גבנצ",
+        "תקנה גם לואקר" to "לואקר",
+        "צריך קרמבו" to "קרמבו",
+        "אז תקנה פירורית" to "פירורית",
     )
 
     /** With what was written around it (Shopping.talkAround): "יש פירורית" went on the list (S25, 12.11.2026). */
@@ -94,6 +100,9 @@ class ShoppingMacTest {
         Triple(listOf("חיים שלי: מחר יום הולדת לנועה", "אני: נכון"), "צריך עוגה", "עוגה"),
         Triple(listOf("אני: דרך אגב, צריך להכין שניצלים", "אני: נגמרה הפירורית"), "אז תקנה פירורית", "פירורית"),
         Triple(listOf("אני: יש לנו ביצים?"), "יש, קניתי אתמול", ""),
+        // A typo: "לצאת" (to leave) at a quarter to; "חצאת ברבע" went on the list (S25, 12.11.2026).
+        Triple(listOf("חיים שלי: תוכל לקחת את קיקי?"), "צריך חצאת ברבע ל", ""),
+        Triple(emptyList(), "צריך לבתוב לה משהו", ""),
     )
 
     /** Lists the rules aren't sure of (few groceries): on the list, or not. The notice went on it line by line (4.11.2026). */
@@ -108,12 +117,14 @@ class ShoppingMacTest {
     fun onTheMac() {
         val url = System.getenv("SHOP_LLAMA") ?: return
         val server = Server(url)
+        val wordList = System.getenv("SHOP_WORDS")?.let { Words(Words.parse(File(it).bufferedReader().lineSequence())) }
+        fun words(m: String) = wordList?.without(Regex("[\u05D0-\u05EA]+").findAll(m).map { it.value }.toList())
         val out = File(System.getenv("SHOP_OUT") ?: "build/shopping-sentences.txt").apply { parentFile?.mkdirs(); writeText("") }
         var asks = 0
         var others = 0
         for ((said, want) in cases) {
             val steps = mutableListOf<String>()
-            val got = Shopping.inSentence(server, "חיים שלי", said) { steps += it }
+            val got = Shopping.inSentence(server, "חיים שלי", said, words = words(said)) { steps += it }
             val ok = if (want.isEmpty()) got.isEmpty() else got.map(Shopping::key) == listOf(Shopping.key(want))
             if (ok && want.isEmpty()) others++ else if (ok) asks++
             out.appendText("${if (ok) "OK " else "BAD"} $said -> ${got.ifEmpty { listOf("(none)") }.joinToString(", ")}\n")
@@ -125,7 +136,7 @@ class ShoppingMacTest {
             val steps = mutableListOf<String>()
             // After the message, its answers (split by \u0000).
             val (msg, after) = said.split('\u0000').let { it[0] to it.drop(1) }
-            val got = Shopping.inSentence(server, "חיים שלי", msg, before, after) { steps += it }
+            val got = Shopping.inSentence(server, "חיים שלי", msg, before, after, words(msg)) { steps += it }
             val ok = if (want.isEmpty()) got.isEmpty() else got.map(Shopping::key) == listOf(Shopping.key(want))
             if (ok) inTalkRight++
             out.appendText("${if (ok) "OK " else "BAD"} [${before.joinToString(" / ")}] $said -> ${got.ifEmpty { listOf("(none)") }.joinToString(", ")}\n")

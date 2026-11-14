@@ -396,12 +396,33 @@ object Shopping {
      * its own is left.
      */
     internal fun inSentence(
-        a: Misheard.Asker, person: String, text: String, before: List<String> = emptyList(), after: List<String> = emptyList(), log: (String) -> Unit = {},
+        a: Misheard.Asker, person: String, text: String, before: List<String> = emptyList(), after: List<String> = emptyList(),
+        words: Words? = null, log: (String) -> Unit = {},
     ): List<String> {
         val m = clean(text).replace('\n', ' ')
         fun part(t: String, lines: List<String>) = if (lines.isEmpty()) "" else t.replace("{lines}", lines.joinToString("\n"))
-        val p = a.yes(SENTENCE_SYSTEM, ASKS_TO_BUY.replace("{n}", person).replace("{before}", part(BEFORE, before)).replace("{after}", part(AFTER, after)).replace("{m}", m))
+        fun asks(s: String) = a.yes(SENTENCE_SYSTEM, ASKS_TO_BUY.replace("{n}", person).replace("{before}", part(BEFORE, before)).replace("{after}", part(AFTER, after)).replace("{m}", s))
+        val p = asks(m)
         if (p < 0.5f) return emptyList()
+        // A typo read as a thing: "צריך חצאת ברבע ל" (to leave, "לצאת", at a quarter to), after "תוכל לקחת
+        // את קיקי?", was "חצאת ברבע" on the list (0.99; S25, 12.11.2026). Its spelling checked as Misheard
+        // checks what was heard (`words`: without the message's own), it's asked again as most likely meant:
+        // each word repaired, and each that isn't a word (and the model says is wrong) as the word that made
+        // more sense of it, if one did — "לצאת", though not enough to repair the cut-off sentence. Both must
+        // say so. A name the list lacks with nothing likelier stays ("פירורית"); its things are still
+        // taken from what was written.
+        val steps = mutableListOf<String>()
+        val spelled = words?.let { w -> Misheard.check(a, w, m, { t -> (before + "$person: $t").joinToString("\n") }) { steps += it } }
+        val meant = spelled?.let { r -> r.fixed + r.wrong.mapNotNull { w -> r.likelier[w]?.let { w to it } } }.orEmpty()
+        if (meant.isNotEmpty()) {
+            val read = meant.entries.fold(m) { t, (w, to) -> t.replace(w, to) }
+            val again = asks(read)
+            if (again < 0.5f) {
+                log("${"%.2f".format(p)}, read as meant $meant: ${"%.2f".format(again)} — not asked")
+                return emptyList()
+            }
+            log("read as meant $meant: ${"%.2f".format(again)}")
+        } else if (steps.isNotEmpty()) log("spelling: " + steps.joinToString("; "))
         val r = a.ask(SENTENCE_SYSTEM, WHAT_TO_BUY.replace("{n}", person).replace("{m}", m), 40)
         val said = words(m).flatMap { w -> listOfNotNull(stem(w), w.takeIf { it.length > 3 && it[0] in "והלבמשכ" }?.let { stem(it.substring(1)) }) }.toSet()
         val things = r.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().split(',', '،').map { bare(it).trim('"', '״', ' ') }.filter { it.isNotEmpty() }
@@ -445,6 +466,7 @@ object Shopping {
         // The talk around each: the saved chat, with this batch's (not saved yet, or saved already).
         val talk = (chat + messages).distinctBy { Triple(it.time, it.sender, it.text) }
         val a = Misheard.asker(s)
+        val words = Words.load(context)
         val notes = mutableListOf<String>()
         val added = mutableListOf<ShoppingItem>()
         for (m in asked) {
@@ -452,7 +474,9 @@ object Shopping {
             val at = java.time.Instant.ofEpochMilli(m.time).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withNano(0)
             val things = try {
                 readList(clean(m.text))?.let { list -> listAsked(a, person, m.text, list) { notes += "$at: $it" } }
-                    ?: talkAround(talk, m, person).let { (before, after) -> inSentence(a, person, m.text, before, after) { notes += "$at: $it" } }
+                    ?: talkAround(talk, m, person).let { (before, after) ->
+                        inSentence(a, person, m.text, before, after, words?.without(Regex("[\u05D0-\u05EA]+").findAll(m.text).map { it.value }.toList())) { notes += "$at: $it" }
+                    }
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -469,13 +493,26 @@ object Shopping {
      * `tasks` from a summary of `person`'s messages or call, at `time`: the
      * user's reminders to buy something go on the list instead, item by
      * item, if the user marked the person and it's recent. `said`: what they
-     * wrote (see shoppingTasks). Returns the rest.
+     * wrote (see shoppingTasks). `read`: every message, the user's too (see
+     * written); none for a call. Returns the rest.
      */
-    fun fromTasks(context: Context, person: String, tasks: List<ParsedTask>, owner: String, time: Long, said: String = ""): List<ParsedTask> {
+    fun fromTasks(context: Context, person: String, tasks: List<ParsedTask>, owner: String, time: Long, said: String = "", read: String = ""): List<ParsedTask> {
         if (!Profiles.load(context, person).shopping || System.currentTimeMillis() - time > RECENT_MS) return tasks
-        val (buy, rest) = shoppingTasks(tasks, owner, time, said)
+        val (all, rest) = shoppingTasks(tasks, owner, time, said)
+        val (buy, unwritten) = if (read.isBlank()) all to emptyList() else all.partition { written(it, read) }
+        if (unwritten.isNotEmpty()) Trail.note(context, "shopping, $person's summary: ${unwritten.size} thing(s) not written in the messages — left out")
         if (buy.isNotEmpty()) add(context, buy.map { Entry(it) }, person, time)
         return rest
+    }
+
+    /**
+     * Whether a thing the summary took to buy is in what was written (`read`): the word it is (its first,
+     * as a stem), in a word's form or after a letter ("ולחם"), as inSentence's things. The summary spelled
+     * "צריך חצאת ברבע ל" (to leave at a quarter to) as a thing, "חצאית ברבע" — a skirt (S25, 12.11.2026).
+     */
+    internal fun written(thing: String, read: String): Boolean {
+        val head = stems(thing).firstOrNull() ?: return true
+        return words(read).any { w -> stem(w) == head || w.length > 3 && w[0] in "והלבמשכ" && stem(w.substring(1)) == head }
     }
 
     /**

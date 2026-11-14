@@ -928,6 +928,7 @@ class TranscribeService : Service() {
         val kept = Shopping.fromTasks(
             this, name, listed, MyVoice.load(this).name, messages.last().time,
             messages.filter { it.sender != null }.joinToString("\n") { it.voice?.transcript ?: it.text },
+            header + "\n" + lines.joinToString("\n"),
         )
         // "רק סיכומים", "בלי התראות": no reminders from them.
         val tasks = if (profile.noReminders) emptyList() else kept.filter(profile::keepsKind)

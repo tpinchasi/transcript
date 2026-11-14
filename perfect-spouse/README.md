@@ -2557,9 +2557,41 @@ list and a task she never wrote:
   day only, a day before today; at an hour, an hour after it. A call of
   5.11 with תומר עקירב, transcribed only on 11.11 as the queue caught up,
   made "פגישה משפחתית עם הילדים" on 5.11 from "רביעי חמישי עם הילדים אחר
-  הצהריים, נצא עם הילדים". All its speakers came out the user's (both are
-  תומר), so CallTasks' event question took it for the user's family: 0.89
-  on the Mac, 0.17 when the other says it.
+  הצהריים, נצא עם הילדים", said by him. CallTasks' event question let it
+  through at 0.39 on the Mac (the bar is 0.35): "נצא" may include the user.
+  No bar parts it from a real invitation (a wedding's is 0.48), so it's in
+  OverEagerMacTest as a known miss; one on a later day would still come in.
+
+## Typos, and whose an event is (0.9.64)
+
+On the S25 (12–13.11.2026):
+- "צריך חצאת ברבע ל" from חיים שלי (meaning "לצאת", to leave at a quarter
+  to), after "תוכל לקחת את קיקי?", put "חצאת ברבע" on the shopping list
+  (0.98; "צריך לצאת ברבע ל" is 0.02), and the summary's "חצאית ברבע" too.
+  Misheard's spelling repair ran only on what was heard or read, and the
+  word list knows every word of the user's typed chats, her typo too.
+  Now a message the shopping question says yes to is checked as Misheard
+  checks a transcript, with the message's own words not known for it
+  (`Words.without`), and asked again as most likely meant: each word
+  repaired, and each that isn't a word (and the model says is wrong) as
+  the word that made more sense of it, if one did (`Misheard.Result.likelier`:
+  "לצאת" scored 35 against 8, too little to repair the cut-off sentence).
+  Both must say yes; the things are still taken from what was written.
+  ShoppingMacTest with the word list: requests 18/18 (גבנצ, לואקר, קרמבו,
+  פירורית added: names the list lacks stay), others 25/27 (the old two),
+  in talk 10/10 (the typo and "צריך לבתוב לה משהו" added).
+- A thing the summary took to buy is kept only if the word it is (its
+  first, by stem) is in what the summary read (`Shopping.written`): the
+  summary spelled her typo as a skirt.
+- A parents' group's "טקס בנות מצווה שכבת ו׳" came out "טקס בת המצווה של
+  אמליה": the one who wrote it is saved as "מאיה אמא של אמליה". The events
+  line asked "מה, של מי ואיפה", and the slot was filled from the sender's
+  name. It's now "מה ואיפה", and "כש{in} נאמר של מי האירוע, כתוב את זה
+  ב"מה"". Telling it a sender's name isn't whose, or "של מי (רק אם ההודעה
+  אומרת)", made it worse (9/15, 8/15: it named the sender more). On the Mac
+  (EventOwnerMacTest, 6 chats × 5 runs) 30/30, from 26/30: "מסיבת חנוכה
+  לכל הכיתה" from "דנה אמא של יואב" was "של דנה" in 4 of 5; "יום ההולדת
+  שלי", "אחותי מתחתנת" and "יום ההולדת של נועה" keep whose they are.
 
 ## Not done yet
 

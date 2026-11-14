@@ -44,8 +44,12 @@ object Misheard {
         override fun yes(system: String, user: String) = s.yes(system, user)
     }
 
-    /** `text`: as it is, repaired, or null to leave the item out. `fixed`: each word changed, to what. */
-    data class Result(val text: String?, val fixed: Map<String, String> = emptyMap(), val suspects: List<String> = emptyList(), val wrong: List<String> = emptyList()) {
+    /** `text`: as it is, repaired, or null to leave the item out. `fixed`: each word changed, to what.
+     *  `likelier`: a suspect not changed, and the word that made more sense of it, if one did (too little to repair it). */
+    data class Result(
+        val text: String?, val fixed: Map<String, String> = emptyMap(), val suspects: List<String> = emptyList(), val wrong: List<String> = emptyList(),
+        val likelier: Map<String, String> = emptyMap(),
+    ) {
         val changed get() = fixed.isNotEmpty()
     }
 
@@ -89,6 +93,7 @@ object Misheard {
         val done = mutableSetOf<String>()
         val fixed = linkedMapOf<String, String>()
         val wrong = mutableListOf<String>()
+        val likelier = linkedMapOf<String, String>()
         var again = 0
         while (todo.isNotEmpty()) {
             val w = todo.removeFirst()
@@ -111,17 +116,18 @@ object Misheard {
                 fixed[w] = pick
                 // Once: a word that didn't fit only next to the one now repaired.
                 if (again++ < 1) spotted(a, cur)?.takeIf { it !in done && it != pick }?.let { todo += it }
-            } else if (w in unknown && confirmed(a, cur, w)) {
-                wrong += w
+            } else {
+                if (top > base && pick != w) likelier[w] = pick
+                if (w in unknown && confirmed(a, cur, w)) wrong += w
             }
         }
         if (wrong.isNotEmpty()) {
             val whole = sense(cur)
             log("still wrong: $wrong; the sentence makes sense: ${whole.toInt()}")
             // Never for what may be a name ("ומטרנה": 15 to be one).
-            if (whole < 50 && wrong.all { name(it) < 15 }) return Result(null, fixed, nonwords + listOfNotNull(spot), wrong)
+            if (whole < 50 && wrong.all { name(it) < 15 }) return Result(null, fixed, nonwords + listOfNotNull(spot), wrong, likelier)
         }
-        return Result(cur, fixed, nonwords + listOfNotNull(spot), wrong)
+        return Result(cur, fixed, nonwords + listOfNotNull(spot), wrong, likelier)
     }
 
     /** The word the model says doesn't fit, if it confirms it about that word alone. */

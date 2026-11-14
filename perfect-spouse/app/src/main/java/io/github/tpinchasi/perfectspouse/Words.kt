@@ -24,6 +24,10 @@ class Words(private val freq: Map<String, Int>, private val extra: Set<String> =
 
     fun count(w: String): Int = freq[w] ?: 0
 
+    /** The same, but `ws` not known for being typed: a message's own words, to check its spelling
+     *  ("צריך חצאת ברבע ל": "חצאת" is known only from that message, Shopping.inSentence). */
+    fun without(ws: Collection<String>) = Words(freq, extra - ws.map(::bare).toSet())
+
     /** How common, as written or with a prefix taken off (a quarter as much). */
     private fun anyCount(w: String): Int {
         var best = count(w)
