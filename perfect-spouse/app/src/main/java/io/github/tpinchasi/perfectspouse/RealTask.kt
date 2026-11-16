@@ -76,7 +76,8 @@ object RealTask {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "asking failed", e)
-                t
+                // Kept, but said: a release build keeps no log (a task of brackets alone got through, 14.11.2026).
+                t.also { notes += "a task of ${t.what.split(' ').size} words: couldn't ask (${e.javaClass.simpleName}: ${e.message?.take(80)}) — kept" }
             }
         }
         if (notes.isNotEmpty()) Trail.note(context, "real tasks? ($where):\n" + notes.joinToString("\n") { "  $it" })

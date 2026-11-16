@@ -1619,13 +1619,18 @@ object Chats {
     private fun heading(l: String, names: List<String>) = l.trimStart('*', ' ', '#').let { t -> names.any { t.startsWith(it, ignoreCase = true) } }
 
     /** A section's lines: what follows its heading on the same line, then
-     *  the lines up to the next bold heading; bullets and numbers removed. */
+     *  the lines up to the next bold heading; bullets and numbers removed.
+     *  A line wholly in brackets is the model's aside, not an item: one
+     *  became the task "(אירועים חדשים מההודעות)" (S25, 14.11.2026). */
     private fun section(lines: List<String>, start: Int): List<String> {
         val first = lines[start].substringAfter(":", "").trim().trim('*').trim()
         val body = listOf(first) + lines.drop(start + 1).takeWhile { !it.trimStart().startsWith("**") }
         return body.map { it.trim().trimStart('-', '*', '•', ' ').replace(LIST_NUMBER, "").replace("**", "").trim() }
-            .filter { it.isNotEmpty() && !isNothing(it) }
+            .filter { it.isNotEmpty() && !isNothing(it) && !ASIDE.matches(it) }
     }
+
+    /** "(…)" or "[…]", and nothing else: a note in brackets, not something to do. */
+    private val ASIDE = Regex("""\([^()]*\)|\[[^\[\]]*]""")
 
     /** A list's number at a line's start ("1. ", "2)"), not a date's day ("03.11.2026"):
      *  taken for one, the date was cut to "11.2026", and that was the task (3.11.2026). */

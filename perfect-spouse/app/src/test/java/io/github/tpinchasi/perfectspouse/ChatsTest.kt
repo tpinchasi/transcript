@@ -50,6 +50,16 @@ class ChatsTest {
         )
     }
 
+    /** 14.11.2026: "(אירועים חדשים מההודעות)" under the reminders became a task; a line wholly in brackets is an aside. */
+    @Test
+    fun aLineInBracketsIsNotAnItem() {
+        val (_, tasks) = Chats.parseTasks(
+            "**אירועים:**\n- 0\n**תזכורות:**\n- אני: להביא לזוזו מברשת שניים\n(אירועים חדשים מההודעות)\n- [אין]\n- אני: להתקשר לרופא (בבוקר)",
+            utc,
+        )
+        assertEquals(listOf("להביא לזוזו מברשת שניים", "להתקשר לרופא (בבוקר)"), tasks.map { it.what })
+    }
+
     /** A task from a picture I sent is background, though my wife says "משימה" and "אירוע" herself; an invitation I sent is an event still (22.10.2026). */
     @Test
     fun whatISentIsBackgroundWhateverKindItIsCalled() {

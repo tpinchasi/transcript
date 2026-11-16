@@ -2593,6 +2593,20 @@ On the S25 (12–13.11.2026):
   לכל הכיתה" from "דנה אמא של יואב" was "של דנה" in 4 of 5; "יום ההולדת
   שלי", "אחותי מתחתנת" and "יום ההולדת של נועה" keep whose they are.
 
+## A line in brackets isn't a task (0.9.65)
+
+- On the S25 (14.11.2026, 0.9.61) חיים שלי's "כשאתה בא תביא לזוזו מברשת
+  שניים" made, next to the real task, the task "(אירועים חדשים
+  מההודעות)": the model's own aside under the reminders. Not reproduced on
+  the Mac (20 runs). The same chat summarized again 4 minutes later wrote it
+  again, and RealTask left it out (clear 0.12; 0.05 on the Mac); the first
+  time it was kept with nothing in the trail. A check that throws keeps the
+  item, and a release build keeps no log.
+- Chats.parseTasks: a line wholly in brackets, "(…)" or "[…]", is not an
+  item (a task's own brackets, "להתקשר לרופא (בבוקר)", stay).
+- RealTask and Wanted: a question that fails keeps the item, as before, but
+  says so in the trail ("couldn't ask … — kept").
+
 ## Not done yet
 
 The UX review suggested these follow-ups:

@@ -69,7 +69,7 @@ object Wanted {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "asking failed", e)
-                t
+                t.also { notes += "${if (t.event) "an event" else "a task"} of ${t.what.split(' ').size} words: couldn't ask (${e.javaClass.simpleName}: ${e.message?.take(80)}) — kept" }
             }
         }
         if (notes.isNotEmpty()) Trail.note(context, "wanted? ($where):\n" + notes.joinToString("\n") { "  $it" })
